@@ -1,4 +1,4 @@
-/* OAFE loader, STM32F103xC (256 KB flash, 48 KB RAM): the first 16 KB of flash; the app starts at 0x08004000. */
+/* OAC loader, STM32F103xC (256 KB flash, 48 KB RAM): the first 16 KB of flash; the app starts at 0x08004000. */
 ENTRY(Reset_Handler)
 
 MEMORY
@@ -15,9 +15,9 @@ SECTIONS
   {
     . = ALIGN(4);
     KEEP(*(.isr_vector))
-    /* "OAFELDR1" at 0x08000040, after the 16 core vectors: the robin_e3 upload check reads it (scripts/oafe_image.py). */
+    /* "OACMLDR1" at 0x08000040, after the 16 core vectors: the robin_e3 upload check reads it (scripts/oac_image.py). */
     . = 0x40;
-    KEEP(*(.oafe_loader_id))
+    KEEP(*(.oac_loader_id))
     . = ALIGN(4);
   } >FLASH
 

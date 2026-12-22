@@ -5,11 +5,11 @@
 const card = (cards, key) => cards.find((c) => c.key === key)?.value;
 const BAYERS = ["RGGB", "BGGR", "GRBG", "GBRG"];
 
-// The Link writes its frames as 8-bit ADU << 8 (BITPIX 16) and its stacks and masters as mean ADU / 255 (BITPIX -32);
+// Iris writes its frames as 8-bit ADU << 8 (BITPIX 16) and its stacks and masters as mean ADU / 255 (BITPIX -32);
 // both read as 8-bit ADU. Any other file keeps its own values and links a stretch only within its own BITPIX class.
 export function unitOf(cards) {
   const bitpix = Number(card(cards, "BITPIX"));
-  if (String(card(cards, "SWCREATE") ?? "").startsWith("OAFE Link")) {
+  if (String(card(cards, "SWCREATE") ?? "").startsWith("OAC Iris")) {
     if (bitpix === 16) return { unit: "adu", scale: 1 / 256, cls: "adu" };
     if (bitpix === -32) return { unit: "adu", scale: 255, cls: "adu" };
   }

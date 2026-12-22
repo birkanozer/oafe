@@ -1,6 +1,6 @@
 {
-  "name": "OpenAstroFirmware Extended",
-  "short_name": "OAFE",
+  "name": "OpenAstroCam",
+  "short_name": "OAC",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#000000",

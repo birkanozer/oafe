@@ -1,8 +1,8 @@
 // Camera page: the Imaging session card and the Last stack card (POST/GET /api/cam/session: long RAW exposures to the
-// card, stacked on the Link; GET/POST /api/cam/darks: the Frame presets list and its master darks). A session is a Frame
+// card, stacked on Iris; GET/POST /api/cam/darks: the Frame presets list and its master darks). A session is a Frame
 // preset (exposure x gain from the darks list, "· no dark yet" from its check marks), Auto x2/x4 (a probe frame
 // locks the exposure) or Advanced (any exposure, frames, gain, target). Before a preset without a dark the dark box
-// offers to make it; after Auto or Advanced the Link's darkAdvice offers it. Moon (x1, m23): the Link meters the disc
+// offers to make it; after Auto or Advanced Iris's darkAdvice offers it. Moon (x1, m23): Iris meters the disc
 // at the start and shoots 50 or 100 frames (1 from the camera button); no dark, no dither. The last choice is kept per phone. When the
 // mount's target is an object the active optics preset can reach (point.js planFor, m22), its ready-made session is the
 // picker's first option: a Custom body with the plan's frames, dither on over 20 frames, through the same dark box.
@@ -37,7 +37,7 @@ function readyOf() {
   return p && { ...p, id: tg.id };
 }
 const readyChoice = (r) => ({ kind: "ready", exp: r.exp, gain: r.gain, count: r.frames, target: r.id, have: haveOf(r.exp, r.gain), plan: r });
-// Moon (x1): off when the active preset's field is too small for the disc (34' + margins); no optics set: on (the Link decides).
+// Moon (x1): off when the active preset's field is too small for the disc (34' + margins); no optics set: on (Iris decides).
 const kMoonField = 40;
 const moonOff = () => { const o = getOptics(), s = o && o.fovW > 0 ? Math.min(o.fovW, o.fovH) * 60 : 0; return s && s < kMoonField ? o : null; };
 const isMoon = () => $("sesPreset").value === "m:1";
@@ -53,7 +53,7 @@ function fillPresets() {
   opts.push(el("option", { value: "m:1", disabled: !!off }, off ? t("sesMoonSmall", Math.round(off.fovW * 60), Math.round(off.fovH * 60)) : t("sesMoon")));
   let cur = sel.value.startsWith("r:") ? "" : sel.value; // a ready option gone: back to the stored choice
   if (off && cur === "m:1") cur = "";
-  const want = r && (r.id !== readyId || sel.value.startsWith("r:")) ? readyVal(r) : cur || stored("oae-ses-preset");
+  const want = r && (r.id !== readyId || sel.value.startsWith("r:")) ? readyVal(r) : cur || stored("oac-ses-preset");
   readySeen = (r ? readyVal(r) : "") + (off ? "!" : "");
   readyId = r ? r.id : "";
   sel.replaceChildren(...opts);
@@ -67,18 +67,18 @@ function syncShots() {
   if (sel.dataset.m === String(m)) return;
   sel.dataset.m = String(m);
   sel.replaceChildren(...vs.map((v) => el("option", { value: v }, v)));
-  sel.value = stored(m ? "oae-ses-moonshots" : "oae-ses-shots") === vs[1] ? vs[1] : vs[0];
+  sel.value = stored(m ? "oac-ses-moonshots" : "oac-ses-shots") === vs[1] ? vs[1] : vs[0];
   $("sesPreset").dataset.help = m ? "help_sesMoon" : "help_sesPreset";
 }
 syncShots();
-// Dither between frames (v0.22, off by default): the Link's guider moves the star after every 3rd frame. Made here, so
+// Dither between frames (v0.22, off by default): Iris's guider moves the star after every 3rd frame. Made here, so
 // the card's markup stays as it is.
 const dither = el("input", { id: "sesDither", type: "checkbox" });
-dither.checked = stored("oae-ses-dither") === "1";
-dither.onchange = () => store("oae-ses-dither", dither.checked ? "1" : "0");
+dither.checked = stored("oac-ses-dither") === "1";
+dither.onchange = () => store("oac-ses-dither", dither.checked ? "1" : "0");
 $("sesLine").before(el("label", { class: "inline", "data-help": "help_sesDither" }, dither, " ", el("span", { "data-t": "sesDither" }, t("sesDither"))));
-$("sesPreset").onchange = (e) => { if (!e.target.value.startsWith("r:")) store("oae-ses-preset", e.target.value); syncShots(); line(); };
-$("sesShots").onchange = (e) => { store(isMoon() ? "oae-ses-moonshots" : "oae-ses-shots", e.target.value); line(); };
+$("sesPreset").onchange = (e) => { if (!e.target.value.startsWith("r:")) store("oac-ses-preset", e.target.value); syncShots(); line(); };
+$("sesShots").onchange = (e) => { store(isMoon() ? "oac-ses-moonshots" : "oac-ses-shots", e.target.value); line(); };
 
 // The chosen session: {kind: "preset"|"ready"|"auto"|"moon"|"custom", exp, gain, count, target, have}; ready: plan too.
 function choice() {
@@ -140,7 +140,7 @@ function render() {
     $("sesBar").max = n || 1;
     $("sesBar").value = ses.state === "stacking" ? n || 1 : k;
     $("sesSub").textContent = ses.exp > 0 && ses.state !== "stacking" ? t("sesLeft", minutes((n - k) * (moon ? kMoonFrameS : ses.exp + 2))) : "";
-    // More than ~1 % of the last frame at 250 ADU or more (the Link says "over"): shorter exposure or less gain.
+    // More than ~1 % of the last frame at 250 ADU or more (Iris says "over"): shorter exposure or less gain.
     $("sesOver").textContent = run && ses.over ? t("sesOver", ses.sat.toFixed(1)) : "";
   }
   // a Moon refusal (nothing was shot or written) is said as it is; a run that ended early with frames stacked (the
@@ -166,7 +166,7 @@ function showStack(path, key) {
 }
 function renderStack() {
   const end = ses.state === "done" || ses.state === "failed", dir = ses.dir || "";
-  if (!end || !dir || !(ses.done > 0) || /\/DARKRUNS\/|^OAFE\/DARKS\/RUNS\//.test(dir)) return; // kept as it was while the next one runs
+  if (!end || !dir || !(ses.done > 0) || /\/DARKRUNS\/|^OAC\/DARKS\/RUNS\//.test(dir)) return; // kept as it was while the next one runs
   const key = [dir, ses.done, ses.stack, ses.fits, ses.exp, ses.gain].join("|");
   if (key === stackKey) return;
   stackKey = key;
@@ -190,7 +190,7 @@ async function load() {
   if (darks) fillPresets();
   render();
   emit("ses", ses);
-  // The "no dark yet" marks need one check of the card after a list change (or a Link boot): the Link's own task.
+  // The "no dark yet" marks need one check of the card after a list change (or an Iris boot): Iris's own task.
   if (darks && darks.chk && (darks.chk.have || "").length !== pairsOf(darks.pairs).length && checked !== darks.pairs) {
     checked = darks.pairs;
     if (await darkCheck(null)) {
@@ -202,14 +202,14 @@ async function load() {
 }
 
 // ---- Dark frames: the box before a preset without a dark, and the advice after Auto / Advanced ----
-// darkLater {exp, gain} (Later in the dark box) or {advice: true} (Auto, Advanced: the Link's darkAdvice), kept over a
+// darkLater {exp, gain} (Later in the dark box) or {advice: true} (Auto, Advanced: Iris's darkAdvice), kept over a
 // reload; "seen" once its session was seen running, with that session's id (Auto has none while metering), so only
 // that session's end answers it: the status of the session before it, or of a later one, never does.
 let darkLater = null, lightAfterDark = null;
-try { darkLater = JSON.parse(stored("oae-darklater")); } catch (e) { /* none */ }
+try { darkLater = JSON.parse(stored("oac-darklater")); } catch (e) { /* none */ }
 const keepLater = (v) => {
   darkLater = v;
-  try { v ? localStorage.setItem("oae-darklater", JSON.stringify(v)) : localStorage.removeItem("oae-darklater"); } catch (e) { /* not kept */ }
+  try { v ? localStorage.setItem("oac-darklater", JSON.stringify(v)) : localStorage.removeItem("oac-darklater"); } catch (e) { /* not kept */ }
 };
 
 // `light`: the session request that starts once this run is done (the "make it now" choice), else null. A refusal is
@@ -307,13 +307,13 @@ async function startSession(body, msg = $("sesMsg")) {
 }
 
 // The target's common name for the session text: the built-in catalog's English one, else the GoTo's; only plain ASCII
-// that says more than the id (the Link refuses anything else).
+// that says more than the id (Iris refuses anything else).
 function nameOf(id) {
   const n = commonName(id, "en") || (id && S.goto && S.goto.id === id ? S.goto.name : "");
   return n && n !== id && /^[\x20-\x7e]{1,40}$/.test(n) && !/["\\]/.test(n) ? n : "";
 }
 // The session body for choice `c` with `count` frames.
-const moonBody = (count) => ({ moon: true, count, time: utcNow(), tz: -new Date().getTimezoneOffset(), name: "Moon" }); // the Link sets gain 1 and the target
+const moonBody = (count) => ({ moon: true, count, time: utcNow(), tz: -new Date().getTimezoneOffset(), name: "Moon" }); // Iris sets gain 1 and the target
 const bodyOf = (c, count) => c.kind === "moon" ? moonBody(count) : ({ ...(c.kind === "auto" ? { auto: true } : c.kind === "preset" ? { preset: true, exp: c.exp } : { exp: c.exp }),
   gain: c.gain, count, time: utcNow(), tz: -new Date().getTimezoneOffset(), // the session text's local times
   ...(c.target ? { target: c.target } : {}), ...(nameOf(c.target) ? { name: nameOf(c.target) } : {}),
@@ -416,7 +416,7 @@ $("sesBack").onclick = () => {
   line();
 };
 
-// A new status (the 3 s poll, or the Link's push while this page is open).
+// A new status (the 3 s poll, or Iris's push while this page is open).
 function update(s2) {
   const wasDark = darkRunning();
   ses = s2;

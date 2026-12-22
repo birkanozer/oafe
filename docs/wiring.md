@@ -27,8 +27,8 @@ Timers: stepper ISR on TIM6 at the lowest interrupt priority; TMC SoftwareSerial
 
 The Z socket carries AZ and the E socket carries ALT, both bipolar-modded 28BYJ-48 (below). The focuser
 is not on a socket: it is a stock 28BYJ-48 on a ULN2003 board. Since 2026-11-26 that board lives in the
-camera module and is driven by the ESP32 (see "Focus motor in the camera module"); ULN group B on the
-Drive is kept as the fallback.
+camera module and is driven by the ESP32 (see "Focus motor in the camera module"); ULN group B on
+OAC Motus (the mount controller) is kept as the fallback.
 
 Motor connectors XH2.54-4P (Ender-3 order ⚠).
 
@@ -66,23 +66,23 @@ module** (`hardware/camera-cap/`), and the ESP32-S3 CAM drives that board with 4
 
 - Motor plug: a JST-XH 5-pin side-entry header in the module's end wall (cradle and window in the model);
   its five pins are wired to the ULN board's motor socket with a short pigtail.
-- ESP32 pins: IN1..IN4 on four free GPIOs, chosen per board in the Link slice (the camera, the SD slot
-  and the Link UART take many; never the board's own USB pins). ULN 5 V and GND come from the module's
-  own 5.1 V rail (the Mini-360 buck converter, below), not from the Drive.
+- ESP32 pins: IN1..IN4 on four free GPIOs, chosen per board in the OAC Iris (the camera module) slice (the camera, the SD slot
+  and the Iris UART take many; never the board's own USB pins). ULN 5 V and GND come from the module's
+  own 5.1 V rail (the Mini-360 buck converter, below), not from Motus.
 - Power budget: ESP32 with camera and WiFi about 0.5 A + 28BYJ-48 about 0.24 A = about 0.75 A at 5.1 V
-  (3.8 W), which is about 0.3 A at 15 V in the cable (see the Link section).
-- ESP32 pins: IN1 GPIO1, IN2 GPIO14, IN3 GPIO21, IN4 GPIO47 (`firmware/link/include/boards/esp32s3_cam.hpp`). Same half-step
-  coil order as the Drive's ULN2003 focuser below, so a motor that turns the right way there does here too; if it
+  (3.8 W), which is about 0.3 A at 15 V in the cable (see the Iris section).
+- ESP32 pins: IN1 GPIO1, IN2 GPIO14, IN3 GPIO21, IN4 GPIO47 (`firmware/iris/include/boards/esp32s3_cam.hpp`). Same half-step
+  coil order as Motus's ULN2003 focuser below, so a motor that turns the right way there does here too; if it
   turns the wrong way set `kFocusInvert` (or swap IN1 with IN4 and IN2 with IN3). All four pins go low 0.5 s after a
   move.
-- Firmware: the ESP32 serves the LX200 focus commands (`:F...`, `:MXf`) and the LCD Focus axis (the Drive queues
-  LCD focus moves and the ESP32 picks them up with its `:XNF` poll); the robin_e3 example config switches the
-  Drive's focus off (`FOCUS_ON_BRIDGE 1`, `FOCUS_STEPPER_TYPE STEPPER_TYPE_NONE`). The Drive's focus code stays as
+- Firmware: the ESP32 serves the LX200 focus commands (`:F...`, `:MXf`) and the LCD Focus axis (Motus queues
+  LCD focus moves and the ESP32 picks them up with its `:XNF` poll); the robin_e3 example config switches
+  Motus's focus off (`FOCUS_ON_IRIS 1`, `FOCUS_STEPPER_TYPE STEPPER_TYPE_NONE`). Motus's focus code stays as
   a fallback (docs/architecture.md section 6).
 
 ## Focus motor fallback: stock 28BYJ-48 on a ULN2003 board on the Robin E3 (ULN group B)
 
-Still built and tested on the Drive side. The unmodified (unipolar, five-wire) 28BYJ-48 plugs into
+Still built and tested on the Motus side. The unmodified (unipolar, five-wire) 28BYJ-48 plugs into
 its ULN2003 board as shipped. Wire the board to ULN group B:
 
 | ULN2003 board | Robin E3 | Header pin |
@@ -167,10 +167,10 @@ The AT24C32 EEPROM (settings store, 0x50..0x57) is the only device on the bus. T
 optional second one at 0x69 on DEC) was removed in v0.19: a sensor still wired there is ignored; unplug it (a fault on
 its cable that holds SDA or SCL low would also stall the EEPROM).
 
-## OAFE Link (ESP32-S3 CAM, USART2, USB-C serial cable)
+## OAC Iris (ESP32-S3 CAM, USART2, USB-C serial cable)
 
 USART2 (`Serial2`) at 115200 baud, 3.3 V logic both sides, no level shifter. The ESP32-S3 CAM sits
-on the telescope and is linked to the Drive by a **standard, data-capable USB-C (USB 2.0) cable** (a charge-only cable has no D+/D- wires) between two
+on the telescope and is linked to Motus by a **standard, data-capable USB-C (USB 2.0) cable** (a charge-only cable has no D+/D- wires) between two
 USB-C breakout boards that join both contact rows (the plug works either way round). The cable
 carries serial and **15 V** (power for the camera module), **not USB**: see the safety note in the
 [README](../README.md).
@@ -182,18 +182,18 @@ carries serial and **15 V** (power for the camera module), **not USB**: see the 
 | D+ | A6, B6 | PA2 (USART2 TX), NeoPixel header, through 220 Ω | GPIO41 (RX, UART1) |
 | D- | A7, B7 | PA3 (USART2 RX), J24 BLTouch servo (GND, VCC, PA3 ⚠ order), through 220 Ω | GPIO42 (TX, UART1) |
 
-- Bench board (confirmed in the spike): ESP32-S3 rev v0.2, 16 MB flash (XMC, JEDEC 20 70 18), 8 MB PSRAM, native USB only (no UART Link chip; firmware builds use USB CDC for `Serial`).
-- Flash layout: `bridge/partitions_8mb.csv` (two 3 MB OTA app slots + about 1.9 MB LittleFS for data; the phone page is in the firmware image) uses the first 8 MB of the 16 MB; the rest is free. Flash and serial monitor go over the board's own USB-C port (a COM port); unplug the link cable first. Do not open that port with DTR/RTS asserted (it resets the board or enters download mode).
-- XMC bootloader workaround: that flash trips the IDF bootloader's XMC startup check (boot loop), so the build patches `bootloader.bin` (`bridge/tools/patch_xmc_bootloader.py`, dio flash mode) and fails loudly if the bootloader layout changes.
+- Bench board (confirmed in the spike): ESP32-S3 rev v0.2, 16 MB flash (XMC, JEDEC 20 70 18), 8 MB PSRAM, native USB only (no UART bridge chip; firmware builds use USB CDC for `Serial`).
+- Flash layout: `firmware/iris/partitions_8mb.csv` (two 3 MB OTA app slots + about 1.9 MB LittleFS for data; the phone page is in the firmware image) uses the first 8 MB of the 16 MB; the rest is free. Flash and serial monitor go over the board's own USB-C port (a COM port); unplug the link cable first. Do not open that port with DTR/RTS asserted (it resets the board or enters download mode).
+- XMC bootloader workaround: that flash trips the IDF bootloader's XMC startup check (boot loop), so the build patches `bootloader.bin` (`firmware/iris/tools/patch_xmc_bootloader.py`, dio flash mode) and fails loudly if the bootloader layout changes.
 - One 220 Ω series resistor on each data line, at the controller end.
 - The NeoPixel header and J24 both carry 5 V next to PA2 / PA3: meter the pins first with the board powered (the 5 V pin reads 5 V) and wire only PA2 / PA3, never the 5 V pin.
-- ESP32 end: GPIO41 (RX) and GPIO42 (TX) on UART1, never the board's own USB-C port. All Link pins live in
-  `firmware/link/include/boards/esp32s3_cam.hpp` (change them there and here together). Avoided on this Freenove-style
+- ESP32 end: GPIO41 (RX) and GPIO42 (TX) on UART1, never the board's own USB-C port. All Iris pins live in
+  `firmware/iris/include/boards/esp32s3_cam.hpp` (change them there and here together). Avoided on this Freenove-style
   ESP32-S3 WROOM CAM: GPIO 17 and 18 (camera data Y8/Y7; the camera uses 4-13 and 15-18), GPIO 43/44 (UART0: the
-  ROM boot log goes out on 43 at every boot and would reach the Drive), 35-37 (octal PSRAM), 19/20 (USB),
+  ROM boot log goes out on 43 at every boot and would reach Motus), 35-37 (octal PSRAM), 19/20 (USB),
   38-40 (SD card, below) and the strapping pins 0, 3, 45, 46.
 - microSD (the board's own slot): SDMMC 1-bit, CMD GPIO38, CLK GPIO39, D0 GPIO40 (Freenove layout, not yet
-  checked with a card on the bench board); D1-D3 are not used, no card-detect line (the Link re-probes every 3 s).
+  checked with a card on the bench board); D1-D3 are not used, no card-detect line (Iris re-probes every 3 s).
 - Camera (the board's 24-pin DVP socket, driven since `camera-live`; the map that worked in the spike): XCLK GPIO15
   (20 MHz), SCCB SDA GPIO4 / SCL GPIO5, Y2..Y9 = GPIO11, 9, 8, 10, 12, 18, 17, 16, VSYNC GPIO6, HREF GPIO7, PCLK
   GPIO13, no PWDN/RESET line. The driver also takes LEDC timer 0 / channel 0 (XCLK) and I2C port 1 (SCCB).
@@ -201,7 +201,7 @@ carries serial and **15 V** (power for the camera module), **not USB**: see the 
   a clean live view (20 fps on the 15 cm one); a 35 cm extension is detected but its live view freezes after about 5 s.
   Keep the ribbon, extension included, at 15 cm or shorter.
 - Focus ULN2003 IN1-IN4 (camera module): GPIO1, GPIO14, GPIO21, GPIO47.
-- Power: the Drive no longer powers the module. A **Mini-360 buck converter** (MP2307 type, about 17 x 11 x 4 mm,
+- Power: Motus no longer powers the module. A **Mini-360 buck converter** (MP2307 type, about 17 x 11 x 4 mm,
   input up to about 23 V, set to **5.1 V**) sits inside the camera module (`hardware/camera-cap/`). It is
   fed with the system's 15 V (USB-PD trigger output, after the 3 A fuse) over the cable's VBUS and makes 5.1 V
   for the ESP32-S3 CAM (about 0.5 A) and the ULN2003 + 28BYJ-48 (about 0.24 A): about 0.75 A at 5 V, about 0.3 A at
@@ -219,10 +219,10 @@ carries serial and **15 V** (power for the camera module), **not USB**: see the 
   voltage and would destroy the ESP32. On the bench, power the bare board from the 15 V (nothing on its output
   but the meter), turn the trim pot until a meter reads 5.10 V (5.0 to 5.2 V is fine), then **seal the pot**
   (nail varnish or a drop of hot glue). The module has no access hole to the pot.
-- One ground path: the module's ground reaches the Drive only through the cable's GND. Do not tie the
+- One ground path: the module's ground reaches Motus only through the cable's GND. Do not tie the
   module's ground to the telescope, the mount or a second cable; with the ESP32's own USB-C port unplugged there is
   no other path.
-- Use **22 AWG** for the 15 V tap (supply to the cable's Drive-end breakout) and keep it short (it is
+- Use **22 AWG** for the 15 V tap (supply to the cable's Motus-end breakout) and keep it short (it is
   already behind the 3 A fuse). The Mini-360's input limit is about 23 V: use it only with the 15 V supply
   setting, never tap a 20 or 24 V supply.
 - The CC1/CC2 pins carry nothing in this link (the breakouts only join the contact rows), so a breakout's own CC resistors do not matter for the serial link. They can make a USB-C charger switch VBUS on if the cable is plugged into one by mistake, which is why the README says never to.
@@ -232,7 +232,7 @@ carries serial and **15 V** (power for the camera module), **not USB**: see the 
 An **MF52-10K 1 % epoxy bead NTC**, 3 mm (confirm B on the listing: 3950 is assumed, 3435 and 3470 parts exist, so B is
 settable on the phone), on the camera module's back right behind the sensor, read on **GPIO2** (ADC1 channel 1) of the
 ESP32-S3 CAM. On by default (Settings > Camera > Camera temperature sensor switches it Off). With no NTC fitted it shows
-no reading and darks stay `notemp`: every 2 s the Link first turns on the pin's internal pull-down (about 45 kΩ) and
+no reading and darks stay `notemp`: every 2 s Iris first turns on the pin's internal pull-down (about 45 kΩ) and
 reads it, and a pin under 200 mV (floating, or an LED to GND) means "no sensor"; with the divider fitted the pull-down
 only lowers the node a little, and the real reading is taken with it off. A reading counts only after 15 in a row (30 s)
 within 2.0 °C of each other (a step over 3.0 °C, or a value outside -25 to +60 °C, starts the 30 s again); until then the
@@ -265,7 +265,7 @@ page shows "--". The probe is not bench-tested.
   plausible temperature on the pin: the pull-down probe and the 30 s steadiness check are what keep it out of the darks.
 - The 100 nF goes at the pin; only the NTC and its two wires go to the camera (twisted pair, 28-30 AWG silicone wire,
   away from the Mini-360 and the camera ribbon).
-- What the Link does with the reading: the wiki's Camera and Imaging page, Dark frames.
+- What Iris does with the reading: the wiki's Camera and Imaging page, Dark frames.
 
 ## Onboard screen (stock Ender 3 LCD ENH12864Z-1) on the "Ender-3 EXP1" header
 
@@ -300,8 +300,8 @@ filament-runout input is unused).
 
 ## Power hold-up and filtering (optional, not bench-tested)
 
-Optional. A power bank can drop its output for a moment when a second device is plugged into it, and the Drive then
-resets (home, clock and tracking are runtime only) and so does the Link. A diode and a capacitor on the 15 V rail ride
+Optional. A power bank can drop its output for a moment when a second device is plugged into it, and Motus then
+resets (home, clock and tracking are runtime only) and so does Iris. A diode and a capacitor on the 15 V rail ride
 through a short dropout. Nothing here is on the bench yet; the values are estimates and the stage is not needed to run
 the rig.
 
@@ -316,8 +316,8 @@ Power in, and the tap for the link cable). The fuse stays after C1 so a short do
 | TVS (optional) | SMBJ16A | Across C1, **fixed 15 V rail only** | It conducts at 20 V. It limits spikes; it does not protect the Mini-360 (23 V input limit) from a 20 V source. |
 | C2 (optional) | 47 uF 35 V electrolytic + 100 nF 50 V ceramic | Across the Mini-360's IN+ / IN-, in the camera module | Its ESR damps the hot-plug ringing on the cable's VBUS; a ceramic alone can ring to about 2 x the supply. Alternatives: 22-100 uF at 25-35 V (electrolytic or polymer). Skip it if the board already has 22 uF or more at its input. |
 
-- Hold time from 15 V down to about 7 V (where the Mini-360 drops out; the Robin E3's own regulator may reset earlier, so these are upper bounds for the Drive): t ≈ 88 x C[F] / P[W]. At about 4.5 W (Link and camera): 2200 uF about 40 ms,
-  4700 uF about 90 ms, 2 x 4700 uF about 180 ms; roughly half with the Drive tracking (estimate).
+- Hold time from 15 V down to about 7 V (where the Mini-360 drops out; the Robin E3's own regulator may reset earlier, so these are upper bounds for Motus): t ≈ 88 x C[F] / P[W]. At about 4.5 W (Iris and camera): 2200 uF about 40 ms,
+  4700 uF about 90 ms, 2 x 4700 uF about 180 ms; roughly half with Motus tracking (estimate).
 - A USB-PD renegotiation (0.3-1 s, VBUS to 0 V) is not covered by capacitors: that needs a small battery or supercap
   UPS, or a separate bank.
 - Inrush: a large C1 can trip the bank's over-current protection when power comes back. Fit one capacitor first; if the

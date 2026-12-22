@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""OAFE installer: checks or installs the build tools, asks for your configuration, builds and flashes the controller
-(Robin) and/or the ESP32 bridge. Started by install.ps1 / install.sh with the repo's .venv Python; docs/installer.md.
+"""OAC installer: checks or installs the build tools, asks for your configuration, builds and flashes the controller
+(Motus) and/or the ESP32 camera module (Iris). Started by install.ps1 / install.sh with the repo's .venv Python; docs/installer.md.
 
   install.ps1 / install.sh [options]          (or: .venv python tools/installer.py [options])
     --check              only check the tools and the boards' config files; change nothing
     --dry-run            print every command and file write instead of doing it (read-only checks still run)
-    --target T           robin, esp32 or both (asked when not given)
+    --target T           motus, iris or both (asked when not given)
     --defaults           accept every default answer, no questions
     --config FILE        answers from a JSON file (see docs/installer.md); missing answers take their defaults
     --build-only         build, do not flash
@@ -14,7 +14,7 @@
     --port PORT          the ESP32's serial port (else picked by USB id or asked)
 
 Safety: nothing outside the repo's .venv is installed without asking; sudo only after a yes; never writes under
-backup/; the Robin is flashed only with its own supply on (ST-Link target voltage >= 3.0 V). Log: install.log (no
+backup/; Motus is flashed only with its own supply on (ST-Link target voltage >= 3.0 V). Log: install.log (no
 passwords).
 """
 import argparse
@@ -35,18 +35,18 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(os.path.abspath(__file__)).parent.parent  # not resolve(): a junction / symlink path is what the tools see
-ROBIN_DIR = ROOT / "firmware" / "drive"
-ESP_DIR = ROOT / "firmware" / "link"
+MOTUS_DIR = ROOT / "firmware" / "motus"
+IRIS_DIR = ROOT / "firmware" / "iris"
 CORE_DIR = ROOT / ".pio-core"
 VENV = ROOT / ".venv"
 LOG_PATH = ROOT / "install.log"
 ANSWERS_PATH = ROOT / "install-answers.json"
 CACHE_DIR = ROOT / ".installer-cache"
-BRIDGE_DEFAULTS = ESP_DIR / "include" / "Configuration_bridge.hpp"
-BRIDGE_LOCAL = ESP_DIR / "include" / "Configuration_bridge_local.hpp"
+IRIS_DEFAULTS = IRIS_DIR / "include" / "Configuration_iris.hpp"
+IRIS_LOCAL = IRIS_DIR / "include" / "Configuration_iris_local.hpp"
 
 # Windows: the ARM GCC opens unnormalised include paths (<root>\.pio-core\...\bin\../lib/gcc/../../../../...) about
-# 172 characters past the folder and fails past MAX_PATH (260) even with long paths enabled. The Link's ESP-IDF build
+# 172 characters past the folder and fails past MAX_PATH (260) even with long paths enabled. Iris's ESP-IDF build
 # is tighter: CMake makes object folders that hold the folder path twice (...\CMakeFiles\mbedcrypto.dir\D_\<root>\
 # .pio-core\packages\framework-espidf\components\mbedtls\port\crypto_shared_gdma: 2 x root + 174), and a folder path
 # stops at 247 characters without Windows' long paths, so at most 36. 34 leaves a little room. Measured on the
@@ -56,18 +56,18 @@ PIO_VERSION = "6.2.0"  # the version the repo's own .venv runs (wiki Manual Inst
 CRYPTO_VERSION = "46.0.7"  # release signature checks (tools/sign_release.py); CI pins the same
 # Both packages and every dependency, pinned with hashes (tools/requirements.in -> tools/requirements.txt, see its header).
 PIP_HASHED = ["-m", "pip", "install", "--disable-pip-version-check", "--require-hashes", "-r", str(ROOT / "tools" / "requirements.txt")]
-REPO = "birkanozer/oafe"
-PUBLIC_AP_PASS = "oafe12345"  # the documented default (D7): public, so never masked
-MIN_TARGET_VOLTS = 3.0  # ST-Link alone back-powers the Robin at ~2 V: never flash then
+REPO = "birkanozer/openastrocam"
+PUBLIC_AP_PASS = "oac12345"  # the documented default (D7): public, so never masked
+MIN_TARGET_VOLTS = 3.0  # ST-Link alone back-powers Motus at ~2 V: never flash then
 LANGS = ("en", "tr", "fr", "de", "es")
 ESP_VIDS = (0x303A,)  # Espressif native USB (ESP32-S3)
 OTHER_VIDS = {0x1A86: "CH340 (a controller board's USB, or an ESP32 with a CH340)",
               0x10C4: "CP210x (an ESP32 dev board's USB bridge)", 0x0483: "STMicroelectronics (a controller's native USB)"}
 
 # Controller boards (docs/boards.md). env = PlatformIO env = Configuration_local_<env>.hpp. sd_file: the vendor SD-card
-# bootloader's file name (None: no bootloader, ST-Link only). swd_off: the pins file sets OAFE_SWJ_DISABLE (setup() turns SWD off), so OpenOCD must connect under reset (NRST wired to the ST-Link).
-# loader: the OAFE loader's env (firmware/loader, docs/loader-protocol.md): the ST-Link writes loader + app in one image at
-# 0x08000000 (tools/robin_image.py combine); later updates go over the bridge.
+# bootloader's file name (None: no bootloader, ST-Link only). swd_off: the pins file sets OAC_SWJ_DISABLE (setup() turns SWD off), so OpenOCD must connect under reset (NRST wired to the ST-Link).
+# loader: the OAC loader's env (firmware/loader, docs/loader-protocol.md): the ST-Link writes loader + app in one image at
+# 0x08000000 (tools/motus_image.py combine); later updates go over Iris.
 CONTROLLERS = {
     "robin_e3": dict(name="MKS Robin E3 v1.1", tested=True, target="stm32f1x", sd_file=None,
                      loader="robin_e3_loader"),
@@ -76,11 +76,11 @@ CONTROLLERS = {
     "skr_mini_e3_v1_2": dict(name="BIGTREETECH SKR Mini E3 V1.2", tested=False, target="stm32f1x", sd_file="firmware.bin"),
     "robin_nano_v3": dict(name="MKS Robin Nano V3.x", tested=False, target="stm32f4x", sd_file="Robin_nano_v3.bin"),
 }
-BRIDGES = {"esp32s3cam": dict(name="Freenove ESP32-S3 WROOM CAM (and same-pinout clones)", tested=True)}
+IRIS_BOARDS = {"esp32s3cam": dict(name="Freenove ESP32-S3 WROOM CAM (and same-pinout clones)", tested=True)}
 
-# Release assets (CLAUDE.md "Release assets") and where they go. REL_ROBIN is the loader + app image the ST-Link writes
-# at 0x08000000; the app alone (robin-robin_e3-firmware.bin) is the bridge's to install over the UART.
-REL_BRIDGE, REL_ROBIN = "bridge-firmware.bin", "robin-robin_e3-full.bin"
+# Release assets (docs/releasing.md) and where they go. REL_MOTUS is the loader + app image the ST-Link writes
+# at 0x08000000; the app alone (motus-robin_e3-firmware.bin) is Iris's to install over the UART.
+REL_IRIS, REL_MOTUS = "iris-firmware.bin", "motus-robin_e3-full.bin"
 LOADER_DIR = ROOT / "firmware" / "loader"
 ESP_APP_OFFSET, ESP_OTADATA_OFFSET, ESP_OTADATA_SIZE = 0x10000, 0xE000, 0x2000  # partitions_8mb.csv
 
@@ -319,27 +319,27 @@ def num_value(expr, c_semantics=False):
 
 
 # ════ Answers: questions, defaults, validation ════════════════════════════════════════════════════════════════════
-def robin_paths(env):
-    return (ROBIN_DIR / "Configuration_local_examples" / f"Configuration_local_{env}.hpp",
-            ROBIN_DIR / f"Configuration_local_{env}.hpp")
+def motus_paths(env):
+    return (MOTUS_DIR / "Configuration_local_examples" / f"Configuration_local_{env}.hpp",
+            MOTUS_DIR / f"Configuration_local_{env}.hpp")
 
 
-def robin_texts(env):
+def motus_texts(env):
     """(example text, your local file's text or None)."""
-    example, local = robin_paths(env)
+    example, local = motus_paths(env)
     return example.read_text(encoding="utf-8"), (local.read_text(encoding="utf-8") if local.exists() else None)
 
 
-def robin_include(env):
+def motus_include(env):
     return f'#include "Configuration_local_examples/Configuration_local_{env}.hpp"'
 
 
 def is_override_file(text, env):
     """True for a local file that includes the committed example (the installer's format), False for a full copy."""
-    return text is not None and robin_include(env) in text
+    return text is not None and motus_include(env) in text
 
 
-ROBIN_LOCAL_HEAD = """#pragma once
+MOTUS_LOCAL_HEAD = """#pragma once
 
 // Your controller settings (git-ignored; docs/configuration.md). Written by tools/installer.py: the committed example
 // first, then only what differs from it, so a later fix to the example still reaches your build. Own lines go below
@@ -364,10 +364,10 @@ def overlay_defines(defs, text):
     return out
 
 
-def robin_effective(env, example_text=None, local_text=None, read=True):
+def motus_effective(env, example_text=None, local_text=None, read=True):
     """{NAME: (value, active)} the build sees: the example, overlaid with an override file; an old full copy alone."""
     if read:
-        example_text, local_text = robin_texts(env)
+        example_text, local_text = motus_texts(env)
     if local_text is None:
         return parse_defines(example_text)
     if not is_override_file(local_text, env):
@@ -410,14 +410,14 @@ def migrated_lines(example_text, old_text, skip):
     return lines
 
 
-def robin_override_text(env, example_text, values, local_text=None):
+def motus_override_text(env, example_text, values, local_text=None):
     """(text, changes) for the override file: its head kept (a new one, or an old full copy's own changes carried over),
     then the installer block rebuilt with #undef/#define for each value that differs from the example plus the head."""
     if is_override_file(local_text, env):
         head = local_text.split(INSTALLER_BLOCK)[0].rstrip("\n") + "\n"
-        before = robin_effective(env, example_text, local_text, read=False)
+        before = motus_effective(env, example_text, local_text, read=False)
     else:
-        head = ROBIN_LOCAL_HEAD.format(include=robin_include(env))
+        head = MOTUS_LOCAL_HEAD.format(include=motus_include(env))
         if local_text is not None:  # an old full copy: its own edits stay, below the include
             kept = migrated_lines(example_text, local_text, set(values))
             if kept:
@@ -446,24 +446,24 @@ def _val(defs, name, default):
     return defs.get(name, (default, True))[0] or default
 
 
-def defaults_for(env, bridge, robin_text=None, bridge_local_text=None):
+def defaults_for(env, iris, motus_text=None, iris_local_text=None):
     """Default answers, read from the chosen board's current config (the example plus your local file)."""
-    d = robin_effective(env) if robin_text is None else parse_defines(robin_text)
-    b = parse_defines(BRIDGE_DEFAULTS.read_text(encoding="utf-8"))
-    if bridge_local_text is None:
-        bridge_local_text = BRIDGE_LOCAL.read_text(encoding="utf-8") if BRIDGE_LOCAL.exists() else ""
-    bl = {k: v for k, (v, active) in parse_defines(bridge_local_text).items() if active}
+    d = motus_effective(env) if motus_text is None else parse_defines(motus_text)
+    b = parse_defines(IRIS_DEFAULTS.read_text(encoding="utf-8"))
+    if iris_local_text is None:
+        iris_local_text = IRIS_LOCAL.read_text(encoding="utf-8") if IRIS_LOCAL.exists() else ""
+    bl = {k: v for k, (v, active) in parse_defines(iris_local_text).items() if active}
 
     def bval(name, default=""):
         return c_unstring(bl.get(name, b.get(name, (default, True))[0]))
 
-    langs = [x for x in (_val(d, "OAFE_LCD_LANG1", "en"), _val(d, "OAFE_LCD_LANG2", "tr")) if x in LANGS]
+    langs = [x for x in (_val(d, "OAC_LCD_LANG1", "en"), _val(d, "OAC_LCD_LANG2", "tr")) if x in LANGS]
     return {
         "controller": env,
-        "bridge": bridge,
+        "iris": iris,
         "az": _val(d, "AZ_STEPPER_TYPE", "STEPPER_TYPE_ENABLED") != "STEPPER_TYPE_NONE",
         "alt": _val(d, "ALT_STEPPER_TYPE", "STEPPER_TYPE_ENABLED") != "STEPPER_TYPE_NONE",
-        "focus_on_bridge": _flag(d, "FOCUS_ON_BRIDGE", 0),  # fallbacks: Configuration_adv.hpp's defaults
+        "focus_on_iris": _flag(d, "FOCUS_ON_IRIS", 0),  # fallbacks: Configuration_adv.hpp's defaults
         "ra_invert": _flag(d, "RA_INVERT_DIR", 0),
         "dec_invert": _flag(d, "DEC_INVERT_DIR", 0),
         "az_invert": _flag(d, "AZ_INVERT_DIR", 0),
@@ -479,10 +479,10 @@ def defaults_for(env, bridge, robin_text=None, bridge_local_text=None):
         "alt_stepper_spr": _val(d, "ALT_STEPPER_SPR", "2048"),
         "lcd": _flag(d, "USE_LCD_UI", 0),
         "lcd_langs": langs or ["en", "tr"],
-        "ap_ssid": bval("OAFE_AP_SSID", "OAFE-Link"),
-        "ap_pass": bval("OAFE_AP_PASS_DEFAULT", PUBLIC_AP_PASS),
-        "home_ssid": bval("OAFE_HOME_WIFI_SSID", ""),
-        "home_pass": bval("OAFE_HOME_WIFI_PASS", ""),
+        "ap_ssid": bval("OAC_AP_SSID", "OAC-Iris"),
+        "ap_pass": bval("OAC_AP_PASS_DEFAULT", PUBLIC_AP_PASS),
+        "home_ssid": bval("OAC_HOME_WIFI_SSID", ""),
+        "home_pass": bval("OAC_HOME_WIFI_PASS", ""),
         "lat": None,
         "lon": None,
     }
@@ -579,8 +579,8 @@ def _coord(lo, hi):
 
 VALIDATORS = {
     "controller": lambda v: v if v in CONTROLLERS else (_ for _ in ()).throw(ValueError(f"one of {', '.join(CONTROLLERS)}")),
-    "bridge": lambda v: v if v in BRIDGES else (_ for _ in ()).throw(ValueError(f"one of {', '.join(BRIDGES)}")),
-    "az": _bool, "alt": _bool, "focus_on_bridge": _bool,
+    "iris": lambda v: v if v in IRIS_BOARDS else (_ for _ in ()).throw(ValueError(f"one of {', '.join(IRIS_BOARDS)}")),
+    "az": _bool, "alt": _bool, "focus_on_iris": _bool,
     "ra_invert": _bool, "dec_invert": _bool, "az_invert": _bool, "alt_invert": _bool,
     "ra_current_ma": _int_range(100, 2500), "dec_current_ma": _int_range(100, 2500),
     "az_current_ma": _int_range(50, 600), "alt_current_ma": _int_range(50, 600),
@@ -614,7 +614,7 @@ def validate(answers):
 
 
 # ════ Answers -> config files ═════════════════════════════════════════════════════════════════════════════════════
-def robin_values(a, example_text):
+def motus_values(a, example_text):
     """{NAME: value} the controller file should hold for these answers (strings as written in C)."""
     ex = parse_defines(example_text)
     on = "STEPPER_TYPE_ENABLED"
@@ -623,7 +623,7 @@ def robin_values(a, example_text):
         "AZ_DRIVER_TYPE": _val(ex, "AZ_DRIVER_TYPE", "DRIVER_TYPE_TMC2209_UART") if a["az"] else "DRIVER_TYPE_NONE",
         "ALT_STEPPER_TYPE": on if a["alt"] else "STEPPER_TYPE_NONE",
         "ALT_DRIVER_TYPE": _val(ex, "ALT_DRIVER_TYPE", "DRIVER_TYPE_TMC2209_UART") if a["alt"] else "DRIVER_TYPE_NONE",
-        "FOCUS_ON_BRIDGE": "1" if a["focus_on_bridge"] else "0",
+        "FOCUS_ON_IRIS": "1" if a["focus_on_iris"] else "0",
         "RA_INVERT_DIR": str(int(a["ra_invert"])),
         "DEC_INVERT_DIR": str(int(a["dec_invert"])),
         "AZ_INVERT_DIR": str(int(a["az_invert"])),
@@ -643,8 +643,8 @@ def robin_values(a, example_text):
         v["SUPPLY_SENSE"] = "0"  # its Auto setting lives in the LCD settings (ConfigurationValidation.hpp)
     else:
         # LCD languages chosen at build (feature/robin-size): bare codes; "none" = one language, no switch on the LCD.
-        v["OAFE_LCD_LANG1"] = a["lcd_langs"][0]
-        v["OAFE_LCD_LANG2"] = a["lcd_langs"][1] if len(a["lcd_langs"]) > 1 else "none"
+        v["OAC_LCD_LANG1"] = a["lcd_langs"][0]
+        v["OAC_LCD_LANG2"] = a["lcd_langs"][1] if len(a["lcd_langs"]) > 1 else "none"
     if a["lat"] is not None:
         v["NORTHERN_HEMISPHERE"] = "1" if a["lat"] >= 0 else "0"
     return v
@@ -664,31 +664,31 @@ def apply_values(base_text, values):
     return text, changes
 
 
-def bridge_values(a):
+def iris_values(a):
     return {
-        "OAFE_AP_SSID": c_string(a["ap_ssid"]),
-        "OAFE_AP_PASS_DEFAULT": c_string(a["ap_pass"]),
-        "OAFE_FOCUS_ON_BRIDGE": "1" if a["focus_on_bridge"] else "0",
-        "OAFE_HOME_WIFI_SSID": c_string(a["home_ssid"]),
-        "OAFE_HOME_WIFI_PASS": c_string(a["home_pass"]),
+        "OAC_AP_SSID": c_string(a["ap_ssid"]),
+        "OAC_AP_PASS_DEFAULT": c_string(a["ap_pass"]),
+        "OAC_FOCUS_ON_IRIS": "1" if a["focus_on_iris"] else "0",
+        "OAC_HOME_WIFI_SSID": c_string(a["home_ssid"]),
+        "OAC_HOME_WIFI_PASS": c_string(a["home_pass"]),
     }
 
 
-BRIDGE_LOCAL_HEAD = """#pragma once
+IRIS_LOCAL_HEAD = """#pragma once
 
-// Your OAFE Link settings (git-ignored; docs/configuration.md "Link options"). Written by tools/installer.py: only the
-// values that differ from include/Configuration_bridge.hpp. Holds WiFi passwords: never commit or share this file.
+// Your OAC Iris settings (git-ignored; docs/configuration.md "Iris options"). Written by tools/installer.py: only the
+// values that differ from include/Configuration_iris.hpp. Holds WiFi passwords: never commit or share this file.
 """
 
 
-def bridge_text(a, defaults_text, local_text):
+def iris_text(a, defaults_text, local_text):
     """(new text, [(name, old, new)]): your existing file kept, the installer's values set, a value equal to the default
     added only when the file already had that line."""
     dflt = parse_defines(defaults_text)
     have = {k: v for k, (v, act) in parse_defines(local_text).items() if act} if local_text else {}
-    text = local_text or BRIDGE_LOCAL_HEAD
+    text = local_text or IRIS_LOCAL_HEAD
     changes = []
-    for name, new in bridge_values(a).items():
+    for name, new in iris_values(a).items():
         d = dflt.get(name, ('""', True))[0]
         if name in have:
             if same_value(have[name], new):
@@ -723,12 +723,12 @@ def pio_env_option(project_dir, env, key, default=None):
 
 
 def flash_offset(env):
-    """Where `pio run -t upload` writes the env's own image (the app alone behind the OAFE loader on the Robin E3)."""
-    return int(pio_env_option(ROBIN_DIR, env, "board_upload.offset_address", "0x08000000"), 0)
+    """Where `pio run -t upload` writes the env's own image (the app alone behind the OAC loader on the Robin E3)."""
+    return int(pio_env_option(MOTUS_DIR, env, "board_upload.offset_address", "0x08000000"), 0)
 
 
 def install_offset(env):
-    """Where the installer writes: a board with the OAFE loader gets loader + app in one image at 0x08000000."""
+    """Where the installer writes: a board with the OAC loader gets loader + app in one image at 0x08000000."""
     return 0x08000000 if CONTROLLERS.get(env, {}).get("loader") else flash_offset(env)
 
 
@@ -777,12 +777,12 @@ def has_cryptography():  # the repo .venv's interpreter, like the PlatformIO che
 
 
 SIDE_PACKAGES = {
-    "robin": ("platforms/ststm32", "packages/toolchain-gccarmnoneeabi", "packages/framework-arduinoststm32"),
-    "esp32": ("platforms/espressif32", "packages/toolchain-xtensa-esp-elf", "packages/framework-arduinoespressif32",
+    "motus": ("platforms/ststm32", "packages/toolchain-gccarmnoneeabi", "packages/framework-arduinoststm32"),
+    "iris": ("platforms/espressif32", "packages/toolchain-xtensa-esp-elf", "packages/framework-arduinoespressif32",
               "packages/framework-espidf", "packages/tool-esptool"),
 }
-SIDE_SIZE = {"robin": "a few hundred MB, once",
-             "esp32": "about 1 GB with the first Link build (ESP-IDF, its components), once"}
+SIDE_SIZE = {"motus": "a few hundred MB, once",
+             "iris": "about 1 GB with the first Iris build (ESP-IDF, its components), once"}
 
 
 def tools_step(sides, controller, install, ask_yes):
@@ -795,12 +795,12 @@ def tools_step(sides, controller, install, ask_yes):
     if os.name == "nt" and len(str(ROOT)) > MAX_ROOT_WINDOWS:
         OUT.step(f"folder path length ({len(str(ROOT))} characters)", "FAILED",
                  f"over {MAX_ROOT_WINDOWS}: the compilers fail on Windows' 260-character path limit. Move the folder to "
-                 "a short path such as C:\\oafe and run the installer there")
+                 "a short path such as C:\\oac and run the installer there")
         return False
     if os.name == "nt" and not str(ROOT).isascii():
         OUT.step("folder path characters", "FAILED",
                  "the path has non-ASCII characters (e.g. a user name with accents): PlatformIO and GCC fail on it late in "
-                 "the build. Move the folder to a short ASCII path such as C:\\oafe and run the installer there")
+                 "the build. Move the folder to a short ASCII path such as C:\\oac and run the installer there")
         return False
 
     # PlatformIO in the repo's .venv, pinned.
@@ -839,7 +839,7 @@ def tools_step(sides, controller, install, ask_yes):
     # Toolchains, frameworks and platforms (PlatformIO keeps them in .pio-core, set in each platformio.ini).
     for side in sides:
         missing = [p for p in SIDE_PACKAGES[side] if not (CORE_DIR / p).exists()]
-        label = {"robin": "STM32 toolchain and framework", "esp32": "ESP32-S3 toolchain and framework"}[side]
+        label = {"motus": "STM32 toolchain and framework", "iris": "ESP32-S3 toolchain and framework"}[side]
         if not missing:
             OUT.step(label, "OK")
         elif not install:
@@ -847,13 +847,13 @@ def tools_step(sides, controller, install, ask_yes):
             ok = False
         else:
             OUT.step(f"{label} ({SIDE_SIZE[side]})", "installing")
-            proj, env = (ROBIN_DIR, controller) if side == "robin" else (ESP_DIR, "esp32s3cam")
+            proj, env = (MOTUS_DIR, controller) if side == "motus" else (IRIS_DIR, "esp32s3cam")
             code, _ = run([pio_exe(), "pkg", "install", "-d", proj, "-e", env])
             if code != 0:
                 OUT.step(label, "FAILED", "check the internet connection and the disk space, then run again")
                 ok = False
 
-    if "robin" in sides:
+    if "motus" in sides:
         if openocd_exe().exists():
             OUT.step("OpenOCD (ST-Link flasher)", "OK")
         elif not install:
@@ -869,7 +869,7 @@ def tools_step(sides, controller, install, ask_yes):
             if code != 0:
                 OUT.step("OpenOCD", "FAILED", "check the internet connection, then run again")
                 ok = False
-    if "esp32" in sides:
+    if "iris" in sides:
         try:
             import serial.tools.list_ports  # noqa: F401  (comes with PlatformIO)
             OUT.step("pyserial (port list)", "OK")
@@ -892,7 +892,7 @@ def tools_step(sides, controller, install, ask_yes):
     return ok
 
 
-UDEV_RULES = """# OAFE (tools/installer.py): ST-Link and the ESP32-S3 / CH340 USB serial without root
+UDEV_RULES = """# OAC (tools/installer.py): ST-Link and the ESP32-S3 / CH340 USB serial without root
 SUBSYSTEMS=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="3748", MODE="0660", TAG+="uaccess"
 SUBSYSTEMS=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="374b", MODE="0660", TAG+="uaccess"
 SUBSYSTEMS=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="374e", MODE="0660", TAG+="uaccess"
@@ -903,7 +903,7 @@ SUBSYSTEMS=="usb", ATTRS{idVendor}=="0483", ATTRS{idProduct}=="3754", MODE="0660
 SUBSYSTEMS=="usb", ATTRS{idVendor}=="303a", MODE="0660", TAG+="uaccess"
 SUBSYSTEMS=="usb", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="7523", MODE="0660", TAG+="uaccess"
 """
-UDEV_PATH = "/etc/udev/rules.d/60-oafe.rules"
+UDEV_PATH = "/etc/udev/rules.d/60-oac.rules"
 
 
 def os_warnings(system=None, release=None):
@@ -920,15 +920,15 @@ def os_warnings(system=None, release=None):
 def drivers_step(sides, install, ask_yes):
     system = platform.system()
     if system == "Windows":
-        if "robin" in sides:
+        if "motus" in sides:
             OUT.step("ST-Link USB driver", "info", "if OpenOCD cannot open the ST-Link, install ST's driver "
                      "(STSW-LINK009, st.com) or set the ST-Link to WinUSB with Zadig")
-        if "esp32" in sides:
+        if "iris" in sides:
             OUT.step("ESP32-S3 USB serial", "info", "built into Windows 10/11; a CH340 or CP210x board needs the "
                      "WCH CH340 or Silicon Labs CP210x driver")
         return
     if system == "Darwin":
-        if "esp32" in sides:
+        if "iris" in sides:
             OUT.step("ESP32-S3 USB serial", "info", "no driver needed; a CH340 / CP210x board may need the vendor driver")
         return
     # Linux: udev rules for the ST-Link and the serial ports, and the serial group.
@@ -1037,18 +1037,18 @@ def board_label(env, info):
 def ask_answers(asker, d, sides):
     """The configuration questions, defaults from d. Returns the raw answers (validated per question)."""
     a = dict(d)
-    if "robin" in sides:
+    if "motus" in sides:
         OUT.say("\n== Controller")
         a["controller"] = asker.choose("Controller board", [(k, board_label(k, v)) for k, v in CONTROLLERS.items()],
                                        d["controller"])
         if not CONTROLLERS[a["controller"]]["tested"]:
             OUT.say("  WARNING: this board builds but nobody has run it yet. Bench-test it first (docs/porting-a-board.md).")
         if a["controller"] != d["controller"]:
-            d = defaults_for(a["controller"], d["bridge"])
-            a.update({k: v for k, v in d.items() if k not in ("controller", "bridge")})
+            d = defaults_for(a["controller"], d["iris"])
+            a.update({k: v for k, v in d.items() if k not in ("controller", "iris")})
         a["az"] = asker.ask("AZ motor fitted (azimuth adjuster)", d["az"], _bool)
         a["alt"] = asker.ask("ALT motor fitted (altitude adjuster)", d["alt"], _bool)
-        a["focus_on_bridge"] = asker.ask("Focus motor on the ESP32 camera module", d["focus_on_bridge"], _bool)
+        a["focus_on_iris"] = asker.ask("Focus motor on the ESP32 camera module", d["focus_on_iris"], _bool)
         for ax in ("ra", "dec") + (("az",) if a["az"] else ()) + (("alt",) if a["alt"] else ()):
             a[f"{ax}_invert"] = asker.ask(f"{ax.upper()} direction inverted", d[f"{ax}_invert"], _bool)
         a["ra_current_ma"] = asker.ask("RA motor current, mA peak", d["ra_current_ma"], VALIDATORS["ra_current_ma"])
@@ -1070,17 +1070,17 @@ def ask_answers(asker, d, sides):
             a["lcd_langs"] = asker.ask(f"LCD languages, one or two of {'/'.join(LANGS)}", d["lcd_langs"], _langs)
         a["lat"] = asker.ask("Site latitude, degrees (+N/-S, optional)", d["lat"], VALIDATORS["lat"])
         a["lon"] = asker.ask("Site longitude, degrees (+E/-W, optional)", d["lon"], VALIDATORS["lon"])
-    if "esp32" in sides:
-        OUT.say("\n== OAFE Link (ESP32)")
-        a["bridge"] = asker.choose("OAFE Link board", [(k, board_label(k, v)) for k, v in BRIDGES.items()], d["bridge"])
-        if "robin" not in sides:
-            a["focus_on_bridge"] = asker.ask("Focus motor on the ESP32 camera module", d["focus_on_bridge"], _bool)
+    if "iris" in sides:
+        OUT.say("\n== OAC Iris (ESP32)")
+        a["iris"] = asker.choose("OAC Iris board", [(k, board_label(k, v)) for k, v in IRIS_BOARDS.items()], d["iris"])
+        if "motus" not in sides:
+            a["focus_on_iris"] = asker.ask("Focus motor on the ESP32 camera module", d["focus_on_iris"], _bool)
         a["ap_ssid"] = asker.ask("Own WiFi name", d["ap_ssid"], _ssid)
         a["ap_pass"] = asker.ask("Own WiFi password (8..63, Enter keeps it)", d["ap_pass"], _ap_pass, secret=True)
         OUT.secret(a["ap_pass"])
         if a["ap_pass"] == PUBLIC_AP_PASS:
             OUT.say("  WARNING: the default password is public. Change it here or later in the app (Settings > Network).")
-        a["home_ssid"] = asker.ask("Home WiFi the Link joins too (optional, Enter for none)", d["home_ssid"], _home_ssid)
+        a["home_ssid"] = asker.ask("Home WiFi Iris joins too (optional, Enter for none)", d["home_ssid"], _home_ssid)
         if a["home_ssid"]:
             a["home_pass"] = asker.ask(f"Password of {a['home_ssid']} (Enter keeps it, empty for open)", d["home_pass"],
                                        _home_pass, secret=True)
@@ -1092,27 +1092,27 @@ def ask_answers(asker, d, sides):
 
 # ════ Build and flash ═════════════════════════════════════════════════════════════════════════════════════════════
 def build(side, env):
-    proj = ROBIN_DIR if side == "robin" else ESP_DIR
+    proj = MOTUS_DIR if side == "motus" else IRIS_DIR
     OUT.say(f"\n== Build {env}")
     code, _ = run([pio_exe(), "run", "-d", proj, "-e", env])
     if code != 0:
         raise InstallError(f"the {env} build failed: install.log has the compiler output")
     image = proj / ".pio" / "build" / env / "firmware.bin"
-    loader = CONTROLLERS.get(env, {}).get("loader") if side == "robin" else None
+    loader = CONTROLLERS.get(env, {}).get("loader") if side == "motus" else None
     if not loader:
         return image
-    OUT.say(f"\n== Build the OAFE loader ({loader})")
+    OUT.say(f"\n== Build the OAC loader ({loader})")
     code, _ = run([pio_exe(), "run", "-d", LOADER_DIR, "-e", loader])
     if code != 0:
         raise InstallError(f"the {loader} build failed: install.log has the compiler output")
-    full = image.with_name(f"robin-{env}-full.bin")
+    full = image.with_name(f"motus-{env}-full.bin")
     if OUT.dry_run:
         return full
     sys.path.insert(0, str(ROOT / "tools"))
-    import robin_image
+    import motus_image
     try:
-        data = robin_image.combine((LOADER_DIR / ".pio" / "build" / loader / "firmware.bin").read_bytes(), image.read_bytes())
-    except (robin_image.ImageError, OSError) as e:
+        data = motus_image.combine((LOADER_DIR / ".pio" / "build" / loader / "firmware.bin").read_bytes(), image.read_bytes())
+    except (motus_image.ImageError, OSError) as e:
         raise InstallError(f"loader + app image: {e}")
     full.write_bytes(data)
     OUT.step(f"loader + app image {full.name}", f"{len(data)} bytes")
@@ -1147,7 +1147,7 @@ def stlink_probe(env):
     if code != 0:
         if CONTROLLERS[env].get("swd_off"):
             raise InstallError("the ST-Link sees the supply but the chip does not answer. This board turns SWD off once "
-                               "OAFE runs, so OpenOCD connects under reset: wire the board's NRST (RST) pin to the "
+                               "OAC runs, so OpenOCD connects under reset: wire the board's NRST (RST) pin to the "
                                "ST-Link's RST as well as SWDIO, SWCLK and GND, or flash by SD card. install.log has "
                                "OpenOCD's output")
         raise InstallError("the ST-Link sees the supply but the chip does not answer: check the SWD wiring (SWDIO, "
@@ -1155,13 +1155,13 @@ def stlink_probe(env):
     return volts
 
 
-def flash_robin(env, image, asker, from_release=False):
+def flash_motus(env, image, asker, from_release=False):
     info = CONTROLLERS[env]
     offset = install_offset(env)
     OUT.say(f"\n== Flash the controller ({info['name']}) at 0x{offset:08X}")
     if info.get("loader"):
-        OUT.say("  Loader + app in one image: from now on the phone updates this board over the Link\n"
-                "  (Settings > Update > OAFE Drive).")
+        OUT.say("  Loader + app in one image: from now on the phone updates this board over Iris\n"
+                "  (Settings > Update > OAC Motus).")
     if info["sd_file"]:
         how = asker.choose("This board has a vendor SD-card bootloader. How do you want to flash it?",
                            [("sd", f"SD card: copy the image as {info['sd_file']} (keeps the bootloader, no ST-Link)"),
@@ -1185,7 +1185,7 @@ def flash_robin(env, image, asker, from_release=False):
         code, out = run(openocd_cmd(env) + ["-c", f"program {{{img}}} 0x{offset:08X} verify reset; shutdown"],
                         capture=True)
     else:
-        code, out = run([pio_exe(), "run", "-d", ROBIN_DIR, "-e", env, "-t", "upload"])
+        code, out = run([pio_exe(), "run", "-d", MOTUS_DIR, "-e", env, "-t", "upload"])
     if code != 0:
         raise InstallError("flashing failed: install.log has OpenOCD's output (check the supply and the SWD wiring)")
     if not OUT.dry_run and "Verified OK" not in out:
@@ -1222,7 +1222,7 @@ def pick_port(asker, given):
 
 
 def flash_esp(image, asker, port, from_release=False):
-    OUT.say("\n== Flash OAFE Link (ESP32)")
+    OUT.say("\n== Flash OAC Iris (ESP32)")
     OUT.say("  Unplug the controller <-> ESP32 cable while the ESP32's own USB is connected (two supplies, one board).")
     if asker.interactive:
         try:
@@ -1235,18 +1235,18 @@ def flash_esp(image, asker, port, from_release=False):
         if not OUT.dry_run:
             CACHE_DIR.mkdir(parents=True, exist_ok=True)
             blank.write_bytes(b"\xff" * ESP_OTADATA_SIZE)
-        # App only, into app0, and a blank otadata so the bootloader boots app0 (an OTA-updated bridge may run app1).
+        # App only, into app0, and a blank otadata so the bootloader boots app0 (an OTA-updated Iris may run app1).
         code, _ = run([esptool_exe(), "--chip", "esp32s3", "--port", port, "--baud", "460800",
                        "write-flash", f"0x{ESP_OTADATA_OFFSET:x}", blank, f"0x{ESP_APP_OFFSET:x}", image])
     else:
-        code, _ = run([pio_exe(), "run", "-d", ESP_DIR, "-e", "esp32s3cam", "-t", "upload", "--upload-port", port])
+        code, _ = run([pio_exe(), "run", "-d", IRIS_DIR, "-e", "esp32s3cam", "-t", "upload", "--upload-port", port])
     if code != 0:
         raise InstallError("upload failed: hold BOOT, tap RESET, release BOOT and run again (install.log has the output)")
-    OUT.step("OAFE Link flashed", "dry-run" if OUT.dry_run else "OK")
+    OUT.step("OAC Iris flashed", "dry-run" if OUT.dry_run else "OK")
 
 
 def wifi_help(a):
-    host = c_unstring(parse_defines(BRIDGE_DEFAULTS.read_text(encoding="utf-8")).get("OAFE_MDNS_HOST", ('"oafe"', True))[0])
+    host = c_unstring(parse_defines(IRIS_DEFAULTS.read_text(encoding="utf-8")).get("OAC_MDNS_HOST", ('"oac"', True))[0])
     pw = f"{PUBLIC_AP_PASS} (the public default: change it in the app)" if a["ap_pass"] == PUBLIC_AP_PASS else "the password you chose"
     OUT.say(f"\n  Plug the controller <-> ESP32 cable back in and power the mount. On the phone, join the WiFi\n"
             f"  \"{a['ap_ssid']}\" (password: {pw}) and open http://{host}.local (or http://192.168.4.1).")
@@ -1271,7 +1271,7 @@ def fetch_release(want, fresh=False):
     when it gives one) and returns ({name: path}, tag). A cached file whose hash no longer matches, or every file with
     fresh=True, is downloaded again; a download that does not match the digest is refused."""
     req = urllib.request.Request(f"https://api.github.com/repos/{REPO}/releases/latest",
-                                 headers={"Accept": "application/vnd.github+json", "User-Agent": "oafe-installer"})
+                                 headers={"Accept": "application/vnd.github+json", "User-Agent": "oac-installer"})
     with urllib.request.urlopen(req, timeout=30, context=_tls()) as r:
         rel = json.load(r)
     tag = rel["tag_name"]
@@ -1293,7 +1293,7 @@ def fetch_release(want, fresh=False):
             if OUT.dry_run:
                 out[name] = path
                 continue
-            req = urllib.request.Request(assets[name]["browser_download_url"], headers={"User-Agent": "oafe-installer"})
+            req = urllib.request.Request(assets[name]["browser_download_url"], headers={"User-Agent": "oac-installer"})
             with urllib.request.urlopen(req, timeout=120, context=_tls()) as r:
                 data = r.read()
             if sha and hashlib.sha256(data).hexdigest() != sha:
@@ -1310,7 +1310,7 @@ def sha256_file(path):
 
 
 def _signer():
-    """tools/sign_release.py (its checks and the public key in firmware/common/oafe_loader/src/OafeReleaseKey.hpp)."""
+    """tools/sign_release.py (its checks and the public key in firmware/common/oac_loader/src/OacReleaseKey.hpp)."""
     sys.path.insert(0, str(ROOT / "tools"))
     try:
         import sign_release
@@ -1323,14 +1323,14 @@ def release_version(tag):
     return str(tag).lstrip("vV")
 
 
-def verify_bridge_image(path, sig_path=None, tag=None):
-    """Checks the bridge image's .sig against the public key in OafeReleaseKey.hpp (tools/sign_release.py's own check)
+def verify_iris_image(path, sig_path=None, tag=None):
+    """Checks the Iris image's .sig against the public key in OacReleaseKey.hpp (tools/sign_release.py's own check)
     and, with a tag, that it is that release's version."""
     sr = _signer()
     try:
         data = Path(path).read_bytes()
         ver, sig = sr.read_sig(sig_path or str(path) + ".sig")
-        found = sr.VERSION_RE.findall(data) or re.findall(rb"OAE_BRIDGE_VERSION=([0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3})\x00", data)
+        found = sr.VERSION_RE.findall(data)
         if len(found) != 1 or found[0].decode() != ver:
             raise InstallError(f"{Path(path).name}: the image's version marker does not match its signature ({ver})")
         if tag is not None and ver != release_version(tag):
@@ -1344,10 +1344,10 @@ def verify_bridge_image(path, sig_path=None, tag=None):
         raise InstallError(f"signature check: {e}")
 
 
-def verify_robin_image(path, sig_path, tag, app_at=None):
-    """Checks the Robin's release image before it is flashed: a plausible STM32 image for 0x08000000 that fits the
-    flash, with app_at its app part (loader + app: the OAFH header, length, vectors and CRC, tools/robin_image.py), and
-    its .sig (tools/sign_release.py, domain "oafe-robin ") from the release key, signed as this release's version (an
+def verify_motus_image(path, sig_path, tag, app_at=None):
+    """Checks Motus's release image before it is flashed: a plausible STM32 image for 0x08000000 that fits the
+    flash, with app_at its app part (loader + app: the OACH header, length, vectors and CRC, tools/motus_image.py), and
+    its .sig (tools/sign_release.py, domain "oac-motus ") from the release key, signed as this release's version (an
     older signed image cannot pass as the latest)."""
     sr = _signer()
     name = Path(path).name
@@ -1356,14 +1356,14 @@ def verify_robin_image(path, sig_path, tag, app_at=None):
         problem = sr.stm32_image_problem(data)
         if not problem and app_at is not None:
             sys.path.insert(0, str(ROOT / "tools"))
-            import robin_image
-            problem = robin_image.check(data[app_at:], 3001)
+            import motus_image
+            problem = motus_image.check(data[app_at:], 3001)
         if problem:
             raise InstallError(f"{name}: not a Robin E3 image ({problem}): not flashed")
         ver, sig = sr.read_sig(sig_path)
         if ver != release_version(tag):
             raise InstallError(f"{name}: signed as {ver}, the release is {tag}: not flashed")
-        if not sr.verify_bytes(sr.firmware_public(), data, sig, ver, sr.ROBIN_DOMAIN):
+        if not sr.verify_bytes(sr.firmware_public(), data, sig, ver, sr.MOTUS_DOMAIN):
             raise InstallError(f"{name}: BAD signature: not flashed")
         return ver
     except SystemExit as e:
@@ -1375,10 +1375,10 @@ def verify_robin_image(path, sig_path, tag, app_at=None):
 def check_release(files, tag, sides):
     """Every image of the chosen sides verified; returns [(name, version)]. Raises InstallError on the first failure."""
     done = []
-    if "robin" in sides:
-        done.append((REL_ROBIN, verify_robin_image(files[REL_ROBIN], files[REL_ROBIN + ".sig"], tag, app_at=0x4000)))
-    if "esp32" in sides:
-        done.append((REL_BRIDGE, verify_bridge_image(files[REL_BRIDGE], files[REL_BRIDGE + ".sig"], tag)))
+    if "motus" in sides:
+        done.append((REL_MOTUS, verify_motus_image(files[REL_MOTUS], files[REL_MOTUS + ".sig"], tag, app_at=0x4000)))
+    if "iris" in sides:
+        done.append((REL_IRIS, verify_iris_image(files[REL_IRIS], files[REL_IRIS + ".sig"], tag)))
     return done
 
 
@@ -1396,17 +1396,17 @@ def change_line(name, old, new):
 def write_configs(a, sides, asker):
     """Shows what changes, asks, backs up and writes. Returns True when written (or nothing to write)."""
     plan = []
-    if "robin" in sides:
+    if "motus" in sides:
         env = a["controller"]
-        example, orig = robin_texts(env)
+        example, orig = motus_texts(env)
         local, retired = drop_retired(orig)
-        values, path = robin_values(a, example), robin_paths(env)[1]
+        values, path = motus_values(a, example), motus_paths(env)[1]
         if local is not None and not is_override_file(local, env):
             OUT.say(f"\n  {path.relative_to(ROOT)} is a full copy of the example (an older installer or a manual copy):\n"
                     "  later fixes to the example never reach it. It can become a small file that includes the example\n"
                     "  and keeps only your differences (the old file is backed up first).")
             if asker.interactive and asker.yes("Convert it?", True):
-                text, changes = robin_override_text(env, example, values, local)
+                text, changes = motus_override_text(env, example, values, local)
                 plan.append((path, text, retired + changes + [("(converted to include the example)", None, "")], None))
             else:
                 OUT.say("  Kept as a full copy (edited in place).")
@@ -1414,30 +1414,30 @@ def write_configs(a, sides, asker):
                 if changes or retired:
                     plan.append((path, text, retired + changes, None))
         else:
-            text, changes = robin_override_text(env, example, values, local)
+            text, changes = motus_override_text(env, example, values, local)
             if changes or retired or (orig is not None and text != orig):
                 plan.append((path, text, retired + changes, None))
-    if "esp32" in sides:
-        local = BRIDGE_LOCAL.read_text(encoding="utf-8") if BRIDGE_LOCAL.exists() else ""
+    if "iris" in sides:
+        local = IRIS_LOCAL.read_text(encoding="utf-8") if IRIS_LOCAL.exists() else ""
         for name, (value, _) in parse_defines(local).items():
             if SECRET_NAME_RE.search(name):
                 OUT.secret(c_unstring(value))  # backstop: an old password never reaches the screen or the log
-        text, changes = bridge_text(a, BRIDGE_DEFAULTS.read_text(encoding="utf-8"), local)
+        text, changes = iris_text(a, IRIS_DEFAULTS.read_text(encoding="utf-8"), local)
         if changes:
-            plan.append((BRIDGE_LOCAL, text, changes, 0o600))
-    elif "robin" in sides:
-        # Robin <-> bridge parity: exactly one side drives focus and answers :F... The bridge's file follows the answer
+            plan.append((IRIS_LOCAL, text, changes, 0o600))
+    elif "motus" in sides:
+        # Motus <-> Iris parity: exactly one side drives focus and answers :F... Iris's file follows the answer
         # (only that line changes); its image needs a rebuild and flash to apply it.
-        local = BRIDGE_LOCAL.read_text(encoding="utf-8") if BRIDGE_LOCAL.exists() else ""
-        want = {"OAFE_FOCUS_ON_BRIDGE": "1" if a["focus_on_bridge"] else "0"}
+        local = IRIS_LOCAL.read_text(encoding="utf-8") if IRIS_LOCAL.exists() else ""
+        want = {"OAC_FOCUS_ON_IRIS": "1" if a["focus_on_iris"] else "0"}
         have = {k: v for k, (v, act) in parse_defines(local).items() if act}
-        dflt = parse_defines(BRIDGE_DEFAULTS.read_text(encoding="utf-8"))
-        cur = have.get("OAFE_FOCUS_ON_BRIDGE", dflt.get("OAFE_FOCUS_ON_BRIDGE", ("1", True))[0])
-        if not same_value(cur, want["OAFE_FOCUS_ON_BRIDGE"]):
-            text = set_define(local or BRIDGE_LOCAL_HEAD, "OAFE_FOCUS_ON_BRIDGE", want["OAFE_FOCUS_ON_BRIDGE"])
-            plan.append((BRIDGE_LOCAL, text, [("OAFE_FOCUS_ON_BRIDGE", cur, want["OAFE_FOCUS_ON_BRIDGE"])], 0o600))
-            OUT.say("  Note: focus moves between the controller and the Link: rebuild and flash the ESP32 too "
-                    "(install --target esp32), or both or neither will answer the focus commands.")
+        dflt = parse_defines(IRIS_DEFAULTS.read_text(encoding="utf-8"))
+        cur = have.get("OAC_FOCUS_ON_IRIS", dflt.get("OAC_FOCUS_ON_IRIS", ("1", True))[0])
+        if not same_value(cur, want["OAC_FOCUS_ON_IRIS"]):
+            text = set_define(local or IRIS_LOCAL_HEAD, "OAC_FOCUS_ON_IRIS", want["OAC_FOCUS_ON_IRIS"])
+            plan.append((IRIS_LOCAL, text, [("OAC_FOCUS_ON_IRIS", cur, want["OAC_FOCUS_ON_IRIS"])], 0o600))
+            OUT.say("  Note: focus moves between the controller and Iris: rebuild and flash the ESP32 too "
+                    "(install --target iris), or both or neither will answer the focus commands.")
     OUT.say("\n== Configuration")
     if not plan:
         OUT.say("  Your config files already hold these answers: nothing to write.")
@@ -1466,13 +1466,13 @@ def write_configs(a, sides, asker):
 def check_configs():
     OUT.say("\n== Config files")
     for env in CONTROLLERS:
-        local = robin_paths(env)[1]
+        local = motus_paths(env)[1]
         if local.exists():
             full = not is_override_file(local.read_text(encoding="utf-8"), env)
             OUT.step(f"{local.relative_to(ROOT)}", "full copy" if full else "present",
                      "a full copy of the example: run the installer to make it include the example" if full else None)
-    OUT.step(f"{BRIDGE_LOCAL.relative_to(ROOT)}", "present" if BRIDGE_LOCAL.exists() else "not yet",
-             None if BRIDGE_LOCAL.exists() else "the Link builds with Configuration_bridge.hpp's defaults")
+    OUT.step(f"{IRIS_LOCAL.relative_to(ROOT)}", "present" if IRIS_LOCAL.exists() else "not yet",
+             None if IRIS_LOCAL.exists() else "Iris builds with Configuration_iris.hpp's defaults")
 
 
 def load_answers_file(path):
@@ -1490,8 +1490,8 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
-    ap.add_argument("--target", choices=["drive", "link", "both", "robin", "esp32"],
-                    help="drive (the controller), link (the ESP32) or both; robin/esp32 are the old names")
+    ap.add_argument("--target", choices=["motus", "iris", "both"],
+                    help="motus (the controller), iris (the ESP32 camera module) or both")
     ap.add_argument("--defaults", action="store_true")
     ap.add_argument("--config")
     ap.add_argument("--build-only", action="store_true")
@@ -1510,13 +1510,13 @@ def main(argv=None):
         OUT.dry_run = False  # --check runs only read-only steps and installs nothing
     interactive = not (args.defaults or args.config) and sys.stdin.isatty()
     asker = Asker(interactive)
-    OUT.say(f"OAFE installer ({platform.system()} {platform.machine()}, repo {ROOT})" + ("  [dry run]" if args.dry_run else ""))
+    OUT.say(f"OAC installer ({platform.system()} {platform.machine()}, repo {ROOT})" + ("  [dry run]" if args.dry_run else ""))
     for line in os_warnings():
         OUT.say(f"  WARNING: {line}")
 
     try:
         if args.check:
-            ok = tools_step(["robin", "esp32"], "robin_e3", install=False, ask_yes=asker.sudo_ok)
+            ok = tools_step(["motus", "iris"], "robin_e3", install=False, ask_yes=asker.sudo_ok)
             check_configs()
             OUT.say("\nAll checks passed." if ok else "\nSome checks FAILED: run the installer without --check to fix them.")
             return 0 if ok else 1
@@ -1531,19 +1531,18 @@ def main(argv=None):
             target = args.target
         elif interactive:
             OUT.say("\nWhich boards do you want to set up?")
-            target = asker.choose("Boards", [("both", "Both: OAFE Drive (controller) and OAFE Link (ESP32)"),
-                                             ("robin", "OAFE Drive (controller) only"), ("esp32", "OAFE Link (ESP32) only")], "both")
+            target = asker.choose("Boards", [("both", "Both: OAC Motus (controller) and OAC Iris (ESP32)"),
+                                             ("motus", "OAC Motus (controller) only"), ("iris", "OAC Iris (ESP32) only")], "both")
         else:
             target = file_answers.pop("target", "both")
         file_answers.pop("target", None)
-        target = {"drive": "robin", "link": "esp32"}.get(target, target)  # the new names; robin/esp32 still work
-        sides = ["robin", "esp32"] if target == "both" else [target]
+        sides = ["motus", "iris"] if target == "both" else [target]
 
         controller = file_answers.get("controller") or saved.get("controller") or "robin_e3"
-        bridge = file_answers.get("bridge") or saved.get("bridge") or "esp32s3cam"
-        if controller not in CONTROLLERS or bridge not in BRIDGES:
+        iris = file_answers.get("iris") or saved.get("iris") or "esp32s3cam"
+        if controller not in CONTROLLERS or iris not in IRIS_BOARDS:
             raise InstallError(f"unknown board: controller {controller!r} (one of {', '.join(CONTROLLERS)}), "
-                               f"bridge {bridge!r} (one of {', '.join(BRIDGES)})")
+                               f"iris {iris!r} (one of {', '.join(IRIS_BOARDS)})")
 
         if not tools_step(sides, controller, install=True, ask_yes=asker.sudo_ok):
             raise InstallError("fix the FAILED tools above, then run again (re-running is safe)")
@@ -1551,13 +1550,13 @@ def main(argv=None):
         if args.release:
             return release_flow(sides, controller, asker, args)
 
-        d = defaults_for(controller, bridge)
+        d = defaults_for(controller, iris)
         for k in ("lat", "lon"):
             d[k] = saved.get(k)
         for k, v in file_answers.items():
             d[k] = v
         if file_answers.get("controller") and file_answers["controller"] != "robin_e3":
-            d.update({k: v for k, v in defaults_for(file_answers["controller"], bridge).items() if k not in file_answers})
+            d.update({k: v for k, v in defaults_for(file_answers["controller"], iris).items() if k not in file_answers})
         raw = ask_answers(asker, d, sides)
         a, errors = validate(raw)
         if errors:
@@ -1569,7 +1568,7 @@ def main(argv=None):
 
         images = {}
         for side in sides:
-            env = a["controller"] if side == "robin" else a["bridge"]
+            env = a["controller"] if side == "motus" else a["iris"]
             images[side] = build(side, env)
         if args.build_only or (not interactive and not args.flash):
             OUT.say("\nBuilt" + (" (--build-only)" if args.build_only else " (unattended runs flash only with --flash)")
@@ -1577,13 +1576,13 @@ def main(argv=None):
             return 0
         flash_sides = sides
         if interactive and len(sides) == 2:
-            pick = asker.choose("Flash which board now?", [("both", "Both"), ("robin", "Controller only"),
-                                                           ("esp32", "ESP32 only"), ("none", "None (built only)")], "both")
-            flash_sides = [] if pick == "none" else ["robin", "esp32"] if pick == "both" else [pick]
-        if "robin" in flash_sides:
-            flash_robin(a["controller"], images["robin"], asker)
-        if "esp32" in flash_sides:
-            flash_esp(images["esp32"], asker, args.port)
+            pick = asker.choose("Flash which board now?", [("both", "Both"), ("motus", "Motus only"),
+                                                           ("iris", "Iris only"), ("none", "None (built only)")], "both")
+            flash_sides = [] if pick == "none" else ["motus", "iris"] if pick == "both" else [pick]
+        if "motus" in flash_sides:
+            flash_motus(a["controller"], images["motus"], asker)
+        if "iris" in flash_sides:
+            flash_esp(images["iris"], asker, args.port)
             wifi_help(a)
         OUT.say("\nDone.")
         return 0
@@ -1599,11 +1598,11 @@ def release_flow(sides, controller, asker, args):
     """Latest GitHub release images instead of a build: stock configuration only."""
     OUT.say("\n== Latest release images")
     OUT.say("  Release images are built with the committed defaults: your config answers do NOT apply to them.")
-    if "robin" in sides and controller != "robin_e3":
+    if "motus" in sides and controller != "robin_e3":
         raise InstallError(f"the release's controller image is for the Robin E3 only; build {controller} instead "
                            "(run without --release)")
-    want = ([REL_ROBIN, REL_ROBIN + ".sig"] if "robin" in sides else []) + \
-        ([REL_BRIDGE, REL_BRIDGE + ".sig"] if "esp32" in sides else [])
+    want = ([REL_MOTUS, REL_MOTUS + ".sig"] if "motus" in sides else []) + \
+        ([REL_IRIS, REL_IRIS + ".sig"] if "iris" in sides else [])
     files, tag = fetch_release(want)
     if not OUT.dry_run:
         try:
@@ -1617,15 +1616,15 @@ def release_flow(sides, controller, asker, args):
     if args.build_only or (not asker.interactive and not args.flash):
         OUT.say("  Downloaded and checked, not flashed (--build-only, or an unattended run without --flash).")
         return 0
-    if "robin" in sides:
-        flash_robin("robin_e3", files[REL_ROBIN], asker, from_release=True)
-    if "esp32" in sides:
-        OUT.say("  The release has the app image only: this works on an ESP32 that already runs OAFE Link (bootloader and\n"
+    if "motus" in sides:
+        flash_motus("robin_e3", files[REL_MOTUS], asker, from_release=True)
+    if "iris" in sides:
+        OUT.say("  The release has the app image only: this works on an ESP32 that already runs OAC Iris (bootloader and\n"
                 "  partition table in place). A new ESP32 needs one build-and-flash run first (without --release).")
-        if not asker.yes("Does this ESP32 already run OAFE?", False):
+        if not asker.yes("Does this ESP32 already run OAC?", False):
             raise InstallError("build and flash the ESP32 once without --release")
-        flash_esp(files[REL_BRIDGE], asker, args.port, from_release=True)
-        a = defaults_for(controller, "esp32s3cam", bridge_local_text="")
+        flash_esp(files[REL_IRIS], asker, args.port, from_release=True)
+        a = defaults_for(controller, "esp32s3cam", iris_local_text="")
         wifi_help(a)
     OUT.say("\nDone.")
     return 0

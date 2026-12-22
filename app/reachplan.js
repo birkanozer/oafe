@@ -7,7 +7,7 @@ import { K, CAMERAS, OCL, optics, frames, snr1, neededFrames, presetSb, darkMinu
 // The app's own values (the model's stay in reach.js): read noise (e-) per gain, assumed equal until the sky night
 // (m21) measures it; ses.js's session time (a frame takes at least frameFloorS, the stack stackS + stackFrameS a frame,
 // setupS for the RAW setup, master prep and settle); the shooting cap (s) and the fewest frames; MB per binned RAW
-// frame; the estimate's ± mag; the preset pick's tie window (the lower gain within it). reserveMB: room the Link keeps
+// frame; the estimate's ± mag; the preset pick's tie window (the lower gain within it). reserveMB: room Iris keeps
 // besides the frames (the stack's files, ~8.5 MB, and kSessionMarginMB 32: core/Session sessionFitsCard, 507 "space").
 // scanChunk: records per piece of the night scan (a few ms on a desktop, under ~50 ms on a phone: STOP stays live).
 export const PLAN = {
@@ -32,7 +32,7 @@ export function parseObjects(buf) {
   if (!(buf instanceof ArrayBuffer) || buf.byteLength < 40) return { err: "head" };
   const u = new Uint8Array(buf), v = new DataView(buf), len = buf.byteLength;
   const txt = (a, b) => String.fromCharCode(...u.subarray(a, b));
-  if (txt(0, 8) !== "OAFEOBJ1") return { err: "head" };
+  if (txt(0, 8) !== "OACNOBJ1") return { err: "head" };
   const ver = v.getUint32(8, true), count = v.getUint32(12, true), bytes = v.getUint32(16, true);
   if (ver !== 1 && ver !== 2) return { err: "version" };
   const fixed = ver === 1 ? 15 : 19;
@@ -139,7 +139,7 @@ const hourAngle = (ra, lon, ms) =>
 
 // Why a run of shootS s on ob may not go as planned from now ({lat, lonEast, t: ms UTC}). It starts now when ob is up in
 // the dark (over K.minAlt, the Sun under K.sunAlt), else at the first K.stepMin step within a day when it is. "flip":
-// it crosses the meridian inside the run (the Drive's RA limits are not modelled); "long": the run outlasts its time up
+// it crosses the meridian inside the run (Motus's RA limits are not modelled); "long": the run outlasts its time up
 // in the dark from the start; "gone": now's night ends before it is up in the dark again; null: none of them, or not
 // up in the dark within a day.
 function hintOf(ob, shootS, now) {
@@ -162,7 +162,7 @@ function hintOf(ob, shootS, now) {
 }
 
 // The ready-made session for ob with pick (pickPreset): frames = what it needs, at least PLAN.minFrames, at most the
-// PLAN.capS cap at that exposure and the Link's K.maxFrames; times as ses.js counts them; capped: it needed more, with
+// PLAN.capS cap at that exposure and Iris's K.maxFrames; times as ses.js counts them; capped: it needed more, with
 // the SNR it reaches (10·√(frames/n)). hint (hintOf) needs now ({lat, lonEast, t}); null without it.
 export function planOf(ob, pick, now) {
   const fs = Math.max(pick.exp, PLAN.frameFloorS), cap = Math.min(K.maxFrames, Math.floor(PLAN.capS / fs));
@@ -171,7 +171,7 @@ export function planOf(ob, pick, now) {
     mb: n * PLAN.mbPerFrame, capped: pick.n > cap, snr: 10 * Math.sqrt(n / pick.n), hint: now ? hintOf(ob, shootS, now) : null };
 }
 
-// The plan's frames shortened to the card's free space (GET /api/sd freeMB), keeping the room the Link wants besides
+// The plan's frames shortened to the card's free space (GET /api/sd freeMB), keeping the room Iris wants besides
 // them (PLAN.reserveMB); 0 frames: no room at all.
 // Whether {exp, gain} has a master dark by the Frame presets' marks (pairs from pairsOf, have the "1"/"0" string of
 // GET /api/cam/darks chk.have): true, false, null (not known: the marks are not for this list).

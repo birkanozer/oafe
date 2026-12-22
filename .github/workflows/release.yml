@@ -1,6 +1,6 @@
 # Official release images (docs/releasing.md). A pushed tag builds every image in tools/release_matrix.txt on a fresh
-# runner with tools/build_release.sh (OAFE Link, the OAFE Drive app for the Robin E3, the OAFE loader and loader + app joined by
-# tools/robin_image.py), which also leak-scans each image (tools/leak_scan.py) and fails on a hit, and
+# runner with tools/build_release.sh (OAC Iris, the Motus app for the Robin E3, the OAC loader and loader + app joined by
+# tools/motus_image.py), which also leak-scans each image (tools/leak_scan.py) and fails on a hit, and
 # uploads the images plus SHA256SUMS as the artifact "release-images-<channel>":
 #   vX.Y.Z         stable (from main)  -> release-images-stable
 #   vX.Y.Z-beta.N  beta (from dev)     -> release-images-beta (a GitHub pre-release)
@@ -25,7 +25,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120  # no cache: the Link's ESP-IDF build alone is ~20 min (IDF and components downloaded)
+    timeout-minutes: 120  # no cache: Iris's ESP-IDF build alone is ~20 min (IDF and components downloaded)
     permissions:
       contents: read
     steps:
@@ -64,14 +64,14 @@ jobs:
         run: |
           python tools/check_app_text.py
           python -m unittest discover -s tools/tests
-          (cd firmware/drive && pio test -e native)
-          (cd firmware/link && pio test -e native)
+          (cd firmware/motus && pio test -e native)
+          (cd firmware/iris && pio test -e native)
 
       - name: Build release images, leak scan, SHA-256 list
         env:
-          OAFE_RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          OAC_RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           # the exact versions of the ESP-IDF build's Python environment (the platform asks for ranges)
-          PIP_CONSTRAINT: ${{ github.workspace }}/firmware/link/idf-pip-constraints.txt
+          PIP_CONSTRAINT: ${{ github.workspace }}/firmware/iris/idf-pip-constraints.txt
         run: bash tools/build_release.sh
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2

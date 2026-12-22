@@ -8,7 +8,7 @@ export const NPS1 = { ra: 190, dec: 89 };
 export const fieldOfDate = (jd) => A.precess(NPS1.ra, NPS1.dec, jd);
 
 // What the card shows before Start: [{k, lv}] (lv "ok" | "warn" | "no"; any "no" keeps Start off). c: {prime, clock,
-// site, home (the Drive's setup lock, :XU# fields 15-17), lat (the site's, null unknown), stars (stars.bin on the card),
+// site, home (Motus's setup lock, :XU# fields 15-17), lat (the site's, null unknown), stars (stars.bin on the card),
 // scale (the optics preset's "/px), idle (no session, dark run, solve, autofocus or test running)}.
 export function checks(c) {
   const lat = c.lat;

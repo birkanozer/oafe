@@ -10,11 +10,11 @@ import unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 
 TEXTS = [
-    "id=x\nsky: sqm=20.41 zp=18.32 n=14 rms=0.12 altb=40 flags=moon,floor meth=oafe-sky 1\nend\n",
-    "sky: zp=18.31 n=12 flags= err=nodark meth=oafe-sky 1\r\n",
-    "sky: flags= err=nosolve meth=oafe-sky 1\nrestack=none\nsky: sqm=19.80 flags= meth=oafe-sky 1\n",  # the last wins
-    "sky: sqm=20.41 flags= meth=oafe-sky 2\n",  # another method: not ours
-    "sky: sqm=abc flags= meth=oafe-sky 1\n",
+    "id=x\nsky: sqm=20.41 zp=18.32 n=14 rms=0.12 altb=40 flags=moon,floor meth=oac-sky 1\nend\n",
+    "sky: zp=18.31 n=12 flags= err=nodark meth=oac-sky 1\r\n",
+    "sky: flags= err=nosolve meth=oac-sky 1\nrestack=none\nsky: sqm=19.80 flags= meth=oac-sky 1\n",  # the last wins
+    "sky: sqm=20.41 flags= meth=oac-sky 2\n",  # another method: not ours
+    "sky: sqm=abc flags= meth=oac-sky 1\n",
     "frames=10\n",
     "",
 ]
@@ -26,10 +26,10 @@ def fns(src, *names):
 
 
 ZENITH = (
-    "sky: sqm=20.41 zp=18.3 n=14 alt=86 flags=floor utc=20261220T210304Z kind=zenith meth=oafe-sky 1\n"
-    "sky: utc=20261220T220100Z kind=zenith flags= err=nosolve meth=oafe-sky 1\r\n"  # meth anywhere, CRLF
-    "sky: sqm=19.8 flags=moon,twilight meth=oafe-sky 1 utc=20261220T230000Z kind=zenith\n"
-    "sky: sqm=20.0 flags= meth=oafe-sky 2 utc=x\n"  # another method
+    "sky: sqm=20.41 zp=18.3 n=14 alt=86 flags=floor utc=20261220T210304Z kind=zenith meth=oac-sky 1\n"
+    "sky: utc=20261220T220100Z kind=zenith flags= err=nosolve meth=oac-sky 1\r\n"  # meth anywhere, CRLF
+    "sky: sqm=19.8 flags=moon,twilight meth=oac-sky 1 utc=20261220T230000Z kind=zenith\n"
+    "sky: sqm=20.0 flags= meth=oac-sky 2 utc=x\n"  # another method
     "frames=3\n"
 )
 

@@ -25,8 +25,8 @@ class RequirementsFile(unittest.TestCase):
 
 
 def good_answers(env="robin_e3"):
-    return I.defaults_for(env, "esp32s3cam", robin_text=I.robin_paths(env)[0].read_text(encoding="utf-8"),
-                          bridge_local_text="")
+    return I.defaults_for(env, "esp32s3cam", motus_text=I.motus_paths(env)[0].read_text(encoding="utf-8"),
+                          iris_local_text="")
 
 
 class DefineEditing(unittest.TestCase):
@@ -37,7 +37,7 @@ class DefineEditing(unittest.TestCase):
         "#define RA_MOTOR_CURRENT_RATING      1000  // mA, peak",
         "// #define RA_HOLD_PERCENT            50    // % of run current",
         "// #define RA_STEPPER_SPR          (200 * 9)            // steps",
-        '#define OAFE_AP_SSID "a//b"  // name',
+        '#define OAC_AP_SSID "a//b"  // name',
         "",
     ])
 
@@ -47,7 +47,7 @@ class DefineEditing(unittest.TestCase):
         self.assertEqual(d["RA_MOTOR_CURRENT_RATING"], ("1000", True))
         self.assertEqual(d["RA_HOLD_PERCENT"], ("50", False))
         self.assertEqual(d["RA_STEPPER_SPR"], ("(200 * 9)", False))
-        self.assertEqual(d["OAFE_AP_SSID"], ('"a//b"', True))
+        self.assertEqual(d["OAC_AP_SSID"], ('"a//b"', True))
 
     def test_replace_active_keeps_columns_and_comment(self):
         t = I.set_define(self.TEXT, "RA_MOTOR_CURRENT_RATING", "800")
@@ -61,30 +61,30 @@ class DefineEditing(unittest.TestCase):
         self.assertNotIn("// #define RA_STEPPER_SPR", t)
 
     def test_absent_goes_to_installer_block_once(self):
-        t = I.set_define(self.TEXT, "OAFE_LCD_LANG1", "en")
-        t = I.set_define(t, "OAFE_LCD_LANG2", "tr")
+        t = I.set_define(self.TEXT, "OAC_LCD_LANG1", "en")
+        t = I.set_define(t, "OAC_LCD_LANG2", "tr")
         self.assertEqual(t.count(I.INSTALLER_BLOCK), 1)
-        self.assertTrue(t.rstrip().endswith("#define OAFE_LCD_LANG1 en\n#define OAFE_LCD_LANG2 tr"))
-        self.assertEqual(I.parse_defines(t)["OAFE_LCD_LANG2"], ("tr", True))
+        self.assertTrue(t.rstrip().endswith("#define OAC_LCD_LANG1 en\n#define OAC_LCD_LANG2 tr"))
+        self.assertEqual(I.parse_defines(t)["OAC_LCD_LANG2"], ("tr", True))
 
     def test_replace_present_lang_line_in_place(self):
-        t = I.set_define(self.TEXT + "#define OAFE_LCD_LANG1 en\n", "OAFE_LCD_LANG1", "de")
-        self.assertIn("#define OAFE_LCD_LANG1 de", t)
+        t = I.set_define(self.TEXT + "#define OAC_LCD_LANG1 en\n", "OAC_LCD_LANG1", "de")
+        self.assertIn("#define OAC_LCD_LANG1 de", t)
         self.assertNotIn(I.INSTALLER_BLOCK, t)
 
     def test_string_value_with_slashes(self):
-        t = I.set_define(self.TEXT, "OAFE_AP_SSID", I.c_string("x"))
-        self.assertIn('#define OAFE_AP_SSID "x"', t)
+        t = I.set_define(self.TEXT, "OAC_AP_SSID", I.c_string("x"))
+        self.assertIn('#define OAC_AP_SSID "x"', t)
         self.assertIn("// name", t)
 
     def test_string_values_read_back_exactly(self):
         for pw in ('a"//b', 'x\\"//y', "a//b", 'q"', "back\\", "p\\ss word", '"//"'):
-            line = f"#define OAFE_HOME_WIFI_PASS {I.c_string(pw)}  // note"
-            value = I.parse_defines(line)["OAFE_HOME_WIFI_PASS"][0]
+            line = f"#define OAC_HOME_WIFI_PASS {I.c_string(pw)}  // note"
+            value = I.parse_defines(line)["OAC_HOME_WIFI_PASS"][0]
             self.assertEqual(I.c_unstring(value), pw, line)
-            t = I.set_define(line, "OAFE_HOME_WIFI_PASS", I.c_string("new12345"))
+            t = I.set_define(line, "OAC_HOME_WIFI_PASS", I.c_string("new12345"))
             self.assertIn("// note", t)
-            self.assertEqual(I.c_unstring(I.parse_defines(t)["OAFE_HOME_WIFI_PASS"][0]), "new12345")
+            self.assertEqual(I.c_unstring(I.parse_defines(t)["OAC_HOME_WIFI_PASS"][0]), "new12345")
 
     def test_comment_out(self):
         t = I.set_define(self.TEXT, "RA_INVERT_DIR", None)
@@ -158,27 +158,27 @@ class Validation(unittest.TestCase):
         self.assertIn("colour: unknown answer", errors)
 
     def test_missing_lines_take_the_firmware_defaults(self):
-        d = I.defaults_for("robin_e3", "esp32s3cam", robin_text="#define BOARD BOARD_STM32_MKS_ROBIN_E3\n",
-                           bridge_local_text="")
+        d = I.defaults_for("robin_e3", "esp32s3cam", motus_text="#define BOARD BOARD_STM32_MKS_ROBIN_E3\n",
+                           iris_local_text="")
         self.assertFalse(d["lcd"])  # Configuration_adv.hpp: USE_LCD_UI 0
-        self.assertFalse(d["focus_on_bridge"])  # FOCUS_ON_BRIDGE 0
+        self.assertFalse(d["focus_on_iris"])  # FOCUS_ON_IRIS 0
 
 
-class RobinFile(unittest.TestCase):
+class MotusFile(unittest.TestCase):
     def test_defaults_change_only_the_language_lines(self):
         for env in I.CONTROLLERS:
-            ex = I.robin_paths(env)[0].read_text(encoding="utf-8")
+            ex = I.motus_paths(env)[0].read_text(encoding="utf-8")
             a, _ = I.validate(good_answers(env))
-            text, changes = I.apply_values(ex, I.robin_values(a, ex))
+            text, changes = I.apply_values(ex, I.motus_values(a, ex))
             # Only the language lines (none at all once the examples carry them, feature/robin-size).
-            self.assertLessEqual({c[0] for c in changes}, {"OAFE_LCD_LANG1", "OAFE_LCD_LANG2"}, env)
+            self.assertLessEqual({c[0] for c in changes}, {"OAC_LCD_LANG1", "OAC_LCD_LANG2"}, env)
 
     def test_choices(self):
-        ex = I.robin_paths("robin_e3")[0].read_text(encoding="utf-8")
+        ex = I.motus_paths("robin_e3")[0].read_text(encoding="utf-8")
         a, errors = I.validate(dict(good_answers(), az=False, lcd=False, ra_invert=True,
                                     ra_stepper_spr="(400 * 9)", lat=-30))
         self.assertEqual(errors, [])
-        d = I.parse_defines(I.apply_values(ex, I.robin_values(a, ex))[0])
+        d = I.parse_defines(I.apply_values(ex, I.motus_values(a, ex))[0])
         self.assertEqual(d["AZ_STEPPER_TYPE"], ("STEPPER_TYPE_NONE", True))
         self.assertEqual(d["AZ_DRIVER_TYPE"], ("DRIVER_TYPE_NONE", True))
         self.assertEqual(d["USE_LCD_UI"], ("0", True))
@@ -186,50 +186,50 @@ class RobinFile(unittest.TestCase):
         self.assertEqual(d["RA_INVERT_DIR"], ("1", True))
         self.assertEqual(d["RA_STEPPER_SPR"], ("(400 * 9)", True))
         self.assertEqual(d["NORTHERN_HEMISPHERE"], ("0", True))
-        self.assertNotIn("OAFE_LCD_LANG1", I.robin_values(a, ex))  # no LCD: the language lines are left alone
+        self.assertNotIn("OAC_LCD_LANG1", I.motus_values(a, ex))  # no LCD: the language lines are left alone
 
     def test_one_language_and_rerun_is_stable(self):
-        ex = I.robin_paths("robin_e3")[0].read_text(encoding="utf-8")
+        ex = I.motus_paths("robin_e3")[0].read_text(encoding="utf-8")
         a, _ = I.validate(dict(good_answers(), lcd_langs=["fr"]))
-        once, _ = I.apply_values(ex, I.robin_values(a, ex))
+        once, _ = I.apply_values(ex, I.motus_values(a, ex))
         d = I.parse_defines(once)
-        self.assertEqual((d["OAFE_LCD_LANG1"][0], d["OAFE_LCD_LANG2"][0]), ("fr", "none"))
-        twice, changes = I.apply_values(once, I.robin_values(a, ex))
+        self.assertEqual((d["OAC_LCD_LANG1"][0], d["OAC_LCD_LANG2"][0]), ("fr", "none"))
+        twice, changes = I.apply_values(once, I.motus_values(a, ex))
         self.assertEqual((twice, changes), (once, []))
 
     def test_az_back_on_restores_the_example_driver(self):
-        ex = I.robin_paths("robin_e3")[0].read_text(encoding="utf-8")
-        off, _ = I.apply_values(ex, I.robin_values(I.validate(dict(good_answers(), az=False))[0], ex))
-        on, _ = I.apply_values(off, I.robin_values(I.validate(good_answers())[0], ex))
+        ex = I.motus_paths("robin_e3")[0].read_text(encoding="utf-8")
+        off, _ = I.apply_values(ex, I.motus_values(I.validate(dict(good_answers(), az=False))[0], ex))
+        on, _ = I.apply_values(off, I.motus_values(I.validate(good_answers())[0], ex))
         self.assertEqual(I.parse_defines(on)["AZ_DRIVER_TYPE"][0], "DRIVER_TYPE_TMC2209_UART")
 
 
-class RobinOverrideFile(unittest.TestCase):
+class MotusOverrideFile(unittest.TestCase):
     """The local file includes the committed example and holds only the differences (later example fixes reach it)."""
 
     @staticmethod
     def ex(env="robin_e3"):
-        return I.robin_paths(env)[0].read_text(encoding="utf-8")
+        return I.motus_paths(env)[0].read_text(encoding="utf-8")
 
     @staticmethod
     def eff(text, env="robin_e3"):
-        return I.robin_effective(env, RobinOverrideFile.ex(env), text, read=False)
+        return I.motus_effective(env, MotusOverrideFile.ex(env), text, read=False)
 
     def test_defaults_give_no_block(self):
         for env in I.CONTROLLERS:
             ex = self.ex(env)
             a, _ = I.validate(good_answers(env))
-            text, changes = I.robin_override_text(env, ex, I.robin_values(a, ex))
+            text, changes = I.motus_override_text(env, ex, I.motus_values(a, ex))
             self.assertEqual(changes, [], env)
             self.assertNotIn(I.INSTALLER_BLOCK, text)
             self.assertTrue(I.is_override_file(text, env))
-            self.assertNotIn("#define", text.split(I.robin_include(env))[1])
+            self.assertNotIn("#define", text.split(I.motus_include(env))[1])
 
     def test_only_differences_with_undef_and_rerun_is_stable(self):
         ex = self.ex()
         a, _ = I.validate(dict(good_answers(), az=False, ra_invert=True, ra_stepper_spr="(400 * 9)"))
-        values = I.robin_values(a, ex)
-        text, changes = I.robin_override_text("robin_e3", ex, values)
+        values = I.motus_values(a, ex)
+        text, changes = I.motus_override_text("robin_e3", ex, values)
         self.assertIn("#undef RA_INVERT_DIR\n#define RA_INVERT_DIR 1", text)
         self.assertNotIn("DEC_INVERT_DIR", text)
         d = self.eff(text)
@@ -238,15 +238,15 @@ class RobinOverrideFile(unittest.TestCase):
         self.assertEqual(d["RA_STEPPER_SPR"], ("(400 * 9)", True))
         self.assertEqual(d["DEC_INVERT_DIR"], ("0", True))  # from the example
         self.assertEqual({c[0] for c in changes}, {"AZ_STEPPER_TYPE", "AZ_DRIVER_TYPE", "RA_INVERT_DIR", "RA_STEPPER_SPR"})
-        self.assertEqual(I.robin_override_text("robin_e3", ex, values, text), (text, []))
+        self.assertEqual(I.motus_override_text("robin_e3", ex, values, text), (text, []))
 
     def test_own_lines_kept_block_rebuilt(self):
         ex = self.ex()
         a, _ = I.validate(dict(good_answers(), ra_invert=True))
-        text, _ = I.robin_override_text("robin_e3", ex, I.robin_values(a, ex))
-        inc = I.robin_include("robin_e3")
+        text, _ = I.motus_override_text("robin_e3", ex, I.motus_values(a, ex))
+        inc = I.motus_include("robin_e3")
         mine = text.replace(inc, inc + "\n#undef RA_HOLD_PERCENT\n#define RA_HOLD_PERCENT 40")
-        back, changes = I.robin_override_text("robin_e3", ex, I.robin_values(I.validate(good_answers())[0], ex), mine)
+        back, changes = I.motus_override_text("robin_e3", ex, I.motus_values(I.validate(good_answers())[0], ex), mine)
         self.assertIn("#define RA_HOLD_PERCENT 40", back)
         self.assertNotIn(I.INSTALLER_BLOCK, back)
         self.assertEqual(changes, [("RA_INVERT_DIR", "1", "0")])
@@ -255,8 +255,8 @@ class RobinOverrideFile(unittest.TestCase):
         ex = self.ex()
         old = I.set_define(I.set_define(ex, "RA_HOLD_PERCENT", "40"), "ENCODER_INVERT", "0")
         old = I.set_define(old, "OAE", None)  # commented out in the copy
-        a, _ = I.validate(I.defaults_for("robin_e3", "esp32s3cam", robin_text=old, bridge_local_text=""))
-        text, changes = I.robin_override_text("robin_e3", ex, I.robin_values(a, ex), old)
+        a, _ = I.validate(I.defaults_for("robin_e3", "esp32s3cam", motus_text=old, iris_local_text=""))
+        text, changes = I.motus_override_text("robin_e3", ex, I.motus_values(a, ex), old)
         self.assertEqual(changes, [])
         self.assertTrue(I.is_override_file(text, "robin_e3"))
         d = self.eff(text)
@@ -266,35 +266,35 @@ class RobinOverrideFile(unittest.TestCase):
         self.assertLess(len(text), len(ex) // 3)
 
 
-class BridgeFile(unittest.TestCase):
-    DEFAULTS = I.BRIDGE_DEFAULTS.read_text(encoding="utf-8")
+class IrisFile(unittest.TestCase):
+    DEFAULTS = I.IRIS_DEFAULTS.read_text(encoding="utf-8")
 
     def test_defaults_write_nothing(self):
         a, _ = I.validate(good_answers())
-        self.assertEqual(I.bridge_text(a, self.DEFAULTS, "")[1], [])
+        self.assertEqual(I.iris_text(a, self.DEFAULTS, "")[1], [])
 
     def test_only_differences_and_escaping(self):
         a, _ = I.validate(dict(good_answers(), ap_ssid='My "Scope"', ap_pass="p\\ss word", home_ssid="Home",
                                home_pass="secret123"))
-        text, changes = I.bridge_text(a, self.DEFAULTS, "")
+        text, changes = I.iris_text(a, self.DEFAULTS, "")
         d = I.parse_defines(text)
-        self.assertEqual(d["OAFE_AP_SSID"][0], '"My \\"Scope\\""')
-        self.assertEqual(I.c_unstring(d["OAFE_AP_PASS_DEFAULT"][0]), "p\\ss word")
-        self.assertEqual(I.c_unstring(d["OAFE_HOME_WIFI_PASS"][0]), "secret123")
-        self.assertNotIn("OAFE_FOCUS_ON_BRIDGE", d)
+        self.assertEqual(d["OAC_AP_SSID"][0], '"My \\"Scope\\""')
+        self.assertEqual(I.c_unstring(d["OAC_AP_PASS_DEFAULT"][0]), "p\\ss word")
+        self.assertEqual(I.c_unstring(d["OAC_HOME_WIFI_PASS"][0]), "secret123")
+        self.assertNotIn("OAC_FOCUS_ON_IRIS", d)
         self.assertTrue(text.startswith("#pragma once"))
 
     def test_existing_lines_kept(self):
-        local = '#pragma once\n#define OAFE_ROBIN_RX_PIN 5\n#define OAFE_AP_SSID "Old"\n'
+        local = '#pragma once\n#define OAC_MOTUS_RX_PIN 5\n#define OAC_AP_SSID "Old"\n'
         a, _ = I.validate(good_answers())
-        text, changes = I.bridge_text(a, self.DEFAULTS, local)
-        self.assertIn("#define OAFE_ROBIN_RX_PIN 5", text)
-        self.assertEqual(I.parse_defines(text)["OAFE_AP_SSID"][0], '"OAFE-Link"')
-        self.assertEqual(changes, [("OAFE_AP_SSID", '"Old"', '"OAFE-Link"')])
+        text, changes = I.iris_text(a, self.DEFAULTS, local)
+        self.assertIn("#define OAC_MOTUS_RX_PIN 5", text)
+        self.assertEqual(I.parse_defines(text)["OAC_AP_SSID"][0], '"OAC-Iris"')
+        self.assertEqual(changes, [("OAC_AP_SSID", '"Old"', '"OAC-Iris"')])
 
     def test_defaults_read_back_from_local_file(self):
-        local = '#define OAFE_AP_SSID "Scope 2"\n#define OAFE_HOME_WIFI_SSID "Home"\n'
-        d = I.defaults_for("robin_e3", "esp32s3cam", bridge_local_text=local)
+        local = '#define OAC_AP_SSID "Scope 2"\n#define OAC_HOME_WIFI_SSID "Home"\n'
+        d = I.defaults_for("robin_e3", "esp32s3cam", iris_local_text=local)
         self.assertEqual((d["ap_ssid"], d["home_ssid"]), ("Scope 2", "Home"))
 
 
@@ -309,7 +309,7 @@ class FlashSafety(unittest.TestCase):
         self.assertLess(I.parse_target_voltage("Target voltage: 2.03"), I.MIN_TARGET_VOLTS)
 
     def test_flash_offsets_from_platformio_ini(self):
-        self.assertEqual(I.flash_offset("robin_e3"), 0x08004000)  # the app alone, behind the OAFE loader
+        self.assertEqual(I.flash_offset("robin_e3"), 0x08004000)  # the app alone, behind the OAC loader
         self.assertEqual(I.install_offset("robin_e3"), 0x08000000)  # the installer writes loader + app
         self.assertEqual(I.install_offset("skr_mini_e3_v2"), 0x08007000)
         self.assertEqual(I.flash_offset("skr_mini_e3_v2"), 0x08007000)
@@ -326,7 +326,7 @@ class FlashSafety(unittest.TestCase):
         try:
             with mock.patch.object(sys.stdin, "isatty", lambda: False), contextlib.redirect_stdout(buf), \
                     mock.patch.object(I, "tools_step", side_effect=AssertionError("must not get this far")):
-                self.assertEqual(I.main(["--target", "esp32", "--dry-run"]), 1)
+                self.assertEqual(I.main(["--target", "iris", "--dry-run"]), 1)
         finally:
             I.OUT = saved
         self.assertIn("--defaults or --config", buf.getvalue())
@@ -335,7 +335,7 @@ class FlashSafety(unittest.TestCase):
         with self.assertRaises(I.InstallError):
             I.safe_write(I.ROOT / "backup" / "robin_e3_factory_full.bin", "x")
         with self.assertRaises(I.InstallError):
-            I.safe_write(Path(tempfile.gettempdir()) / "oafe-x.txt", "x")
+            I.safe_write(Path(tempfile.gettempdir()) / "oac-x.txt", "x")
 
 
 class Secrets(unittest.TestCase):
@@ -365,10 +365,10 @@ class Secrets(unittest.TestCase):
         buf = io.StringIO()
         try:
             with contextlib.redirect_stdout(buf):
-                I.write_configs(a, ["esp32"], I.Asker(False))
+                I.write_configs(a, ["iris"], I.Asker(False))
         finally:
             I.OUT = saved
-        self.assertIn("OAFE_HOME_WIFI_PASS", buf.getvalue())
+        self.assertIn("OAC_HOME_WIFI_PASS", buf.getvalue())
         self.assertNotIn("topsecret", buf.getvalue())
 
     def test_escaped_forms_masked(self):
@@ -379,59 +379,59 @@ class Secrets(unittest.TestCase):
             self.assertEqual(out.mask(form), "***", form)
 
     def test_summary_never_shows_password_values(self):
-        self.assertEqual(I.change_line("OAFE_HOME_WIFI_PASS", None, '"topsecret2"'), "    OAFE_HOME_WIFI_PASS: (set)")
-        self.assertEqual(I.change_line("OAFE_AP_PASS_DEFAULT", '"old12345"', '"new12345"'),
-                         "    OAFE_AP_PASS_DEFAULT: (changed)")
+        self.assertEqual(I.change_line("OAC_HOME_WIFI_PASS", None, '"topsecret2"'), "    OAC_HOME_WIFI_PASS: (set)")
+        self.assertEqual(I.change_line("OAC_AP_PASS_DEFAULT", '"old12345"', '"new12345"'),
+                         "    OAC_AP_PASS_DEFAULT: (changed)")
         self.assertIn("-> 1", I.change_line("RA_INVERT_DIR", "0", "1"))
 
     def test_old_and_new_passwords_absent_from_output_and_log(self):
         """An existing local file's password and the new ones, in the printed summary and install.log."""
         I.CACHE_DIR.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=I.CACHE_DIR) as tmp:
-            local = Path(tmp) / "Configuration_bridge_local.hpp"
-            local.write_text("\n".join(['#define OAFE_AP_PASS_DEFAULT "oldsecret9"',
-                                        '#define OAFE_HOME_WIFI_PASS "oldsecret8"',
-                                        '#define OAFE_HOME_WIFI_SSID "Home"', ""]), encoding="utf-8")
+            local = Path(tmp) / "Configuration_iris_local.hpp"
+            local.write_text("\n".join(['#define OAC_AP_PASS_DEFAULT "oldsecret9"',
+                                        '#define OAC_HOME_WIFI_PASS "oldsecret8"',
+                                        '#define OAC_HOME_WIFI_SSID "Home"', ""]), encoding="utf-8")
             log = Path(tmp) / "install.log"
-            saved_out, saved_local = I.OUT, I.BRIDGE_LOCAL
-            I.OUT, I.BRIDGE_LOCAL = I.Out(log_path=log), local
+            saved_out, saved_local = I.OUT, I.IRIS_LOCAL
+            I.OUT, I.IRIS_LOCAL = I.Out(log_path=log), local
             I.OUT.dry_run = True  # print the writes, keep the log
             a, _ = I.validate(dict(good_answers(), ap_pass="newsecret1", home_ssid="Home", home_pass="newsecret2"))
             buf = io.StringIO()
             try:
                 with contextlib.redirect_stdout(buf):
-                    I.write_configs(a, ["esp32"], I.Asker(False))  # the new passwords are not registered: by name only
+                    I.write_configs(a, ["iris"], I.Asker(False))  # the new passwords are not registered: by name only
             finally:
                 I.OUT.log.close()
-                I.OUT, I.BRIDGE_LOCAL = saved_out, saved_local
+                I.OUT, I.IRIS_LOCAL = saved_out, saved_local
             printed, logged = buf.getvalue(), log.read_text(encoding="utf-8")
-            self.assertIn("OAFE_HOME_WIFI_PASS: (changed)", printed)
+            self.assertIn("OAC_HOME_WIFI_PASS: (changed)", printed)
             for secret in ("oldsecret9", "oldsecret8", "newsecret1", "newsecret2"):
                 self.assertNotIn(secret, printed)
                 self.assertNotIn(secret, logged)
 
 
 class FocusParity(unittest.TestCase):
-    def test_robin_only_run_moves_the_bridge_focus_line_too(self):
+    def test_motus_only_run_moves_the_iris_focus_line_too(self):
         I.CACHE_DIR.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=I.CACHE_DIR) as tmp:
-            saved = I.OUT, I.BRIDGE_LOCAL
-            I.OUT, I.BRIDGE_LOCAL = I.Out(dry_run=True), Path(tmp) / "Configuration_bridge_local.hpp"
+            saved = I.OUT, I.IRIS_LOCAL
+            I.OUT, I.IRIS_LOCAL = I.Out(dry_run=True), Path(tmp) / "Configuration_iris_local.hpp"
             buf = io.StringIO()
             try:
-                a, _ = I.validate(dict(good_answers(), focus_on_bridge=False))
+                a, _ = I.validate(dict(good_answers(), focus_on_iris=False))
                 with contextlib.redirect_stdout(buf):
-                    I.write_configs(a, ["robin"], I.Asker(False))
-                    same, _ = I.validate(good_answers())  # the example's FOCUS_ON_BRIDGE 1 = the bridge default
+                    I.write_configs(a, ["motus"], I.Asker(False))
+                    same, _ = I.validate(good_answers())  # the example's FOCUS_ON_IRIS 1 = Iris's default
                     quiet = io.StringIO()
                 with contextlib.redirect_stdout(quiet):
-                    I.write_configs(same, ["robin"], I.Asker(False))
+                    I.write_configs(same, ["motus"], I.Asker(False))
             finally:
-                I.OUT, I.BRIDGE_LOCAL = saved
-        self.assertIn("Configuration_bridge_local.hpp", buf.getvalue())
-        self.assertIn("OAFE_FOCUS_ON_BRIDGE: 1 -> 0", buf.getvalue())
+                I.OUT, I.IRIS_LOCAL = saved
+        self.assertIn("Configuration_iris_local.hpp", buf.getvalue())
+        self.assertIn("OAC_FOCUS_ON_IRIS: 1 -> 0", buf.getvalue())
         self.assertIn("rebuild and flash the ESP32", buf.getvalue())
-        self.assertNotIn("OAFE_FOCUS_ON_BRIDGE", quiet.getvalue())
+        self.assertNotIn("OAC_FOCUS_ON_IRIS", quiet.getvalue())
 
 
 class FakeRun:
@@ -447,13 +447,13 @@ class FakeRun:
         return 0, "** Verified OK **"
 
 
-class RobinFlashGuard(unittest.TestCase):
+class MotusFlashGuard(unittest.TestCase):
     def flash(self, fake):
         saved_run, saved_out = I.run, I.OUT
         I.run, I.OUT = fake, I.Out()
         try:
             with contextlib.redirect_stdout(io.StringIO()):
-                I.flash_robin("robin_e3", Path("firmware.bin"), I.Asker(False))
+                I.flash_motus("robin_e3", Path("firmware.bin"), I.Asker(False))
         finally:
             I.run, I.OUT = saved_run, saved_out
 
@@ -488,7 +488,7 @@ class RobinFlashGuard(unittest.TestCase):
 
 
 class SwdOffBoard(unittest.TestCase):
-    """SKR Mini E3 V2 turns SWD off once OAFE runs: probe and flash connect under reset, OpenOCD directly."""
+    """SKR Mini E3 V2 turns SWD off once OAC runs: probe and flash connect under reset, OpenOCD directly."""
 
     class StlinkAsker(I.Asker):
         def __init__(self):
@@ -502,7 +502,7 @@ class SwdOffBoard(unittest.TestCase):
         I.run, I.OUT = fake, I.Out()
         try:
             with contextlib.redirect_stdout(io.StringIO()):
-                I.flash_robin(env, Path("firmware.bin"), self.StlinkAsker())
+                I.flash_motus(env, Path("firmware.bin"), self.StlinkAsker())
         finally:
             I.run, I.OUT = saved_run, saved_out
 
@@ -543,7 +543,7 @@ class Interactive(unittest.TestCase):
         builtins.input, I.getpass.getpass, I.OUT = fake_input, lambda prompt: "", I.Out()
         try:
             with contextlib.redirect_stdout(io.StringIO()):
-                raw = I.ask_answers(I.Asker(True), good_answers(), ["robin", "esp32"])
+                raw = I.ask_answers(I.Asker(True), good_answers(), ["motus", "iris"])
         finally:
             builtins.input, I.getpass.getpass, I.OUT = saved
         a, errors = I.validate(raw)
@@ -553,7 +553,7 @@ class Interactive(unittest.TestCase):
         self.assertEqual(sum("RA motor current" in p for p in asked), 2)
         self.assertEqual(a["lcd_langs"], ["de"])
         self.assertEqual(a["ap_ssid"], "Scope 1")
-        self.assertEqual(a["ap_pass"], "oafe12345")  # Enter at the password keeps it
+        self.assertEqual(a["ap_pass"], "oac12345")  # Enter at the password keeps it
         self.assertTrue(a["az"])
 
 
@@ -588,11 +588,11 @@ class Retired(unittest.TestCase):
         self.assertEqual(I.drop_retired(None), (None, []))
 
     def test_migrated_full_copy_keeps_no_use_gyro_level(self):
-        ex = I.robin_paths("robin_e3")[0].read_text(encoding="utf-8")
+        ex = I.motus_paths("robin_e3")[0].read_text(encoding="utf-8")
         old = ex + "\n#define USE_GYRO_LEVEL    1\n"
         local, _ = I.drop_retired(old)
         a, _ = I.validate(good_answers())
-        text, _ = I.robin_override_text("robin_e3", ex, I.robin_values(a, ex), local)
+        text, _ = I.motus_override_text("robin_e3", ex, I.motus_values(a, ex), local)
         self.assertNotIn("USE_GYRO_LEVEL", text)
 
 

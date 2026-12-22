@@ -3,20 +3,20 @@
 # every LCD screen to docs/wiki/images/lcd-NN-<group>-MM-<screen>.png (4x, crisp pixels; NN in the menu tree's order,
 # MM in the order a user meets the screens, 00 the group's main screen: the map below) and refreshes the generated tables (settings, phone
 # page fields) in docs/wiki/Field-Reference.md (tools/wiki_fields.py). U8g2 comes from the robin_e3 build's library folder: run
-# `.venv/Scripts/pio.exe pkg install -e robin_e3` in firmware/drive first (the gate's robin_e3 build also fetches it).
+# `.venv/Scripts/pio.exe pkg install -e robin_e3` in firmware/motus first (the gate's robin_e3 build also fetches it).
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 export PATH="$root/.tools/mingw64/bin:$PATH"
-u8g2="$root/firmware/drive/.pio/libdeps/robin_e3/U8g2/src/clib"
+u8g2="$root/firmware/motus/.pio/libdeps/robin_e3/U8g2/src/clib"
 if [ ! -f "$u8g2/u8g2.h" ]; then
-  echo "U8g2 not found in $u8g2: run '.venv/Scripts/pio.exe pkg install -e robin_e3' in firmware/drive first" >&2
+  echo "U8g2 not found in $u8g2: run '.venv/Scripts/pio.exe pkg install -e robin_e3' in firmware/motus first" >&2
   exit 1
 fi
 py="$root/.venv/Scripts/python.exe"
 [ -x "$py" ] || py="$root/.venv/bin/python"
 build="$root/tools/lcd_render/.build"
 mkdir -p "$build/obj" "$build/pbm"
-src="$root/firmware/drive/src"
+src="$root/firmware/motus/src"
 # U8g2 once (it does not change): one object per C file, then the UI code and the renderer on every run.
 if [ ! -f "$build/libu8g2.a" ]; then
   for f in "$u8g2"/*.c; do

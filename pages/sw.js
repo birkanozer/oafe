@@ -1,7 +1,7 @@
 // Service worker of the Pages site: network first, the cached copy when offline. The location hop (loc.html), its
 // text (text.js, lang/) and the compare page's files are cached at install (so the compare page works offline after one
 // visit); the calculator and explainer files when first fetched (ngc.json is large: never on loc.html's account).
-const CACHE = "oae-loc-3";
+const CACHE = "oac-loc-3";
 const HOP = ["loc.html", "text.js", "lang/en.js", "lang/tr.js", "lang/de.js", "lang/fr.js", "lang/es.js"];
 const COMPARE = ["compare.html", "compare.js", "compare.worker.js", "fits.js", "exif.js", "imgcore.js", "labels.js",
   "store.js", "bench.js", "measure.js", "record.js", "rig.js", "reach.js", "bench/index.json", "pages.css"];

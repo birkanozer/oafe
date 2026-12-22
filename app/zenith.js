@@ -1,7 +1,7 @@
-// Camera page: the Measure sky card (m27, plans/m27-sky-zenith/design.md). The Link does the run (POST/GET /api/sky/zenith):
+// Camera page: the Measure sky card (m27, plans/m27-sky-zenith/design.md). Iris does the run (POST/GET /api/sky/zenith):
 // the mount goes near the zenith, one frame, m18's sky measurement, back to the tracked target (then Centre) or home. This
 // page starts it with a lease, renews the lease by reading the status once a second (?run=, as the alignment's jobs do),
-// shows the progress and the result in m18's words (images.js skyText). Any STOP ends the run on the Link too; a hidden
+// shows the progress and the result in m18's words (images.js skyText). Any STOP ends the run on Iris too; a hidden
 // page stops reading, so the lease lapses and the mount stops where it is.
 import { t, errText } from "./text.js";
 import { $, S, L, on, getJson, postJson, stopMark, stopped, lingering } from "./ui.js";
@@ -18,7 +18,7 @@ const running = (s) => !!s && s.state in STEPS;
 let st = null, cat = null; // GET /api/sky/zenith, GET /api/catalog
 let mine = false, run = 0, sawRun = false, startAt = 0, going = false, polling = false, ticks = 0, mark = 0, msg = "";
 
-// The first reason the button stays off, as an error code ("" none): this phone's own view of what the Link refuses.
+// The first reason the button stays off, as an error code ("" none): this phone's own view of what Iris refuses.
 function refusal() {
   const xu = S.xu, lock = (xu && xu.lock) || "";
   if (watching()) return "control";
@@ -42,7 +42,7 @@ function render() {
   $("zeMsg").textContent = on_ ? t(STEPS[st.state]) + (mine ? "" : " " + t("zeOther")) : msg;
 }
 
-// The run ended on the Link (done, failed, or idle again after a STOP): the result of this phone's own run.
+// The run ended on Iris (done, failed, or idle again after a STOP): the result of this phone's own run.
 function finish(s) {
   mine = false;
   holdLoop(0);
@@ -62,7 +62,7 @@ async function tick() {
     if (running(s)) {
       sawRun = true;
       holdLoop(15000); // the Frame loop stays off while the run holds the camera
-    } else if (sawRun || Date.now() - startAt > 8000) finish(s); // not yet seen running: the Link may be a moment late
+    } else if (sawRun || Date.now() - startAt > 8000) finish(s); // not yet seen running: Iris may be a moment late
   }
   render();
 }
@@ -99,7 +99,7 @@ on("stop", () => {
   mine = false;
   msg = t("zeStopped");
   holdLoop(0);
-  setTimeout(tick, 1500); // the Link's own end of the run
+  setTimeout(tick, 1500); // Iris's own end of the run
   render();
 });
 on("page", async (p) => {

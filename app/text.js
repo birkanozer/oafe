@@ -12,7 +12,7 @@ const known = (l) => typeof l === "string" && Object.prototype.hasOwnProperty.ca
 
 function pick() {
   try {
-    const s = localStorage.getItem("oae-lang");
+    const s = localStorage.getItem("oac-lang");
     if (known(s)) return s;
   } catch (e) { /* storage blocked: the browser language */ }
   for (const l of navigator.languages || [navigator.language || "en"]) {
@@ -24,8 +24,8 @@ function pick() {
 
 let lang = "en";
 // Loads lang/<l>.js once (not for en); false when it fails to load (the page stays in its language). A failed import
-// is remembered by the browser for the whole page (module map), so each retry asks for a new URL (?r=n; the Link
-// ignores the query). Each try is given LOAD_MS: a request the Link never answers (all its connections busy) would
+// is remembered by the browser for the whole page (module map), so each retry asks for a new URL (?r=n; Iris
+// ignores the query). Each try is given LOAD_MS: a request Iris never answers (all its connections busy) would
 // otherwise hang the switch with no error.
 const RETRY_MS = [700, 2000];
 const LOAD_MS = 4000; // a language file is a few KB; worst case 3 tries + backoff is about 15 s
@@ -56,7 +56,7 @@ export const ready = (async () => { const l = pick(); if (await load(l)) lang = 
 export async function setLang(l) {
   if (!known(l) || !(await load(l))) return false;
   lang = l;
-  try { localStorage.setItem("oae-lang", l); } catch (e) { /* not persisted */ }
+  try { localStorage.setItem("oac-lang", l); } catch (e) { /* not persisted */ }
   return true;
 }
 export function t(key, ...args) {

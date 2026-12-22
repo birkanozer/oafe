@@ -1,34 +1,34 @@
-// OAFE loader for the STM32F103 controllers (docs/loader-protocol.md). Runs first after every reset:
+// OAC loader for the STM32F103 controllers (docs/loader-protocol.md). Runs first after every reset:
 //   1. HSE 8 MHz x9 = 72 MHz when the crystal starts (an accurate UART on a cold night), else the internal 8 MHz.
 //   2. Reads and clears the update request the app leaves in backup registers DR1/DR2 before its reset (:XNB#).
 //   3. Checks the app (header, vectors). An app written by ST-Link (marker as built) gets one CRC pass and is committed;
 //      one written over the UART is committed only by COMMIT with a valid release signature (docs/loader-protocol.md).
-//   4. Valid app, no request: listens BOOT_WINDOW_MS for the bridge's HELLO on USART2, then starts the app. A request,
-//      or a HELLO: serves the bridge; after IDLE_MS without a frame it starts the app again if one is valid. No valid
-//      app: serves the bridge until there is one.
+//   4. Valid app, no request: listens BOOT_WINDOW_MS for Iris's HELLO on USART2, then starts the app. A request,
+//      or a HELLO: serves Iris; after IDLE_MS without a frame it starts the app again if one is valid. No valid
+//      app: serves Iris until there is one.
 // The loader never writes below the app base (the core refuses it) and never speaks first on the UART.
 #include <cstddef>
 #include <cstdint>
 
 #include "LoaderDevice.hpp"
-#include "OafeReleaseKey.hpp"
+#include "OacReleaseKey.hpp"
 #include "stm32f1.hpp"
 
 using namespace stm32;
-using namespace oafe;
-using namespace oafe::ldr;
+using namespace oac;
+using namespace oac::ldr;
 
 namespace
 {
-#if OAFE_LOADER_BOARD == 3001  // MKS Robin E3 v1.1: STM32F103RCT6, bridge on USART2 PA2 (TX) / PA3 (RX), 8 MHz crystal
+#if OAC_LOADER_BOARD == 3001  // MKS Robin E3 v1.1: STM32F103RCT6, Iris on USART2 PA2 (TX) / PA3 (RX), 8 MHz crystal
 // The top 2 KB page is kept out of the app area (START refuses an image reaching it): STM32duino's EEPROM emulation,
-// the settings fallback without the AT24C32, must never share flash with the app (docs/loader-protocol.md). Same numbers: ldscript_oafe_app.ld, tools/robin_image.py BOARDS, firmware/link RobinFw kBoards.
+// the settings fallback without the AT24C32, must never share flash with the app (docs/loader-protocol.md). Same numbers: ldscript_oac_app.ld, tools/motus_image.py BOARDS, firmware/iris MotusFw kBoards.
 constexpr Layout kLayout{0x08000000u, 256u * 1024u, 0x08004000u, 2048u, 3001, kReleasePubKey, 2048u};
 #else
-    #error "OAFE_LOADER_BOARD: no layout for this board (docs/loader-protocol.md)"
+    #error "OAC_LOADER_BOARD: no layout for this board (docs/loader-protocol.md)"
 #endif
 constexpr const char *kVersion   = "1.0.0";  // the loader's own version (HELLO), not the firmware's
-constexpr uint32_t kBaud         = 115200;   // the bridge link's baud (firmware/link OAFE_ROBIN_BAUD)
+constexpr uint32_t kBaud         = 115200;   // Iris's link baud (firmware/iris OAC_MOTUS_BAUD)
 constexpr uint32_t BOOT_WINDOW_MS = 300;
 constexpr uint32_t IDLE_MS       = 30000;
 constexpr uint16_t kReqMagic1    = 0x4F41;   // "OA" in BKP DR1
@@ -100,7 +100,7 @@ void uartInit()
 {
     RCC_APB2ENR |= RCC_APB2_IOPA | RCC_APB2_AFIO;
     RCC_APB1ENR |= RCC_APB1_USART2;
-    // PA2 TX: alternate push-pull 50 MHz (0xB); PA3 RX: input with pull-up (0x8, ODR3 = 1), quiet without a bridge.
+    // PA2 TX: alternate push-pull 50 MHz (0xB); PA3 RX: input with pull-up (0x8, ODR3 = 1), quiet without Iris.
     GPIOA_CRL = (GPIOA_CRL & ~0xFF00u) | 0x8B00u;
     GPIOA_ODR |= 1u << 3;
     USART2_BRR = (pclk1 + kBaud / 2) / kBaud;
@@ -122,7 +122,7 @@ bool uartRead(uint8_t &b)
     const uint32_t sr = USART2_SR;
     if (!(sr & (USART_SR_RXNE | USART_SR_ORE)))
         return false;
-    b = static_cast<uint8_t>(USART2_DR);  // SR then DR also clears an overrun (a lost byte: the bridge retries)
+    b = static_cast<uint8_t>(USART2_DR);  // SR then DR also clears an overrun (a lost byte: Iris retries)
     return (sr & USART_SR_RXNE) != 0;
 }
 
@@ -299,7 +299,7 @@ extern "C"
         reinterpret_cast<void (*)()>(&_estack), Reset_Handler, Default_Handler, Default_Handler, Default_Handler,
         Default_Handler, Default_Handler, nullptr, nullptr, nullptr, nullptr, Default_Handler, Default_Handler, nullptr,
         Default_Handler, Default_Handler};
-    // At 0x08000040, right after the vectors (the linker script places it): firmware/drive's upload check
-    // (scripts/oafe_image.py) reads it over the ST-Link before it writes an app alone behind the loader.
-    __attribute__((section(".oafe_loader_id"), used)) const char kLoaderId[8] = {'O', 'A', 'F', 'E', 'L', 'D', 'R', '1'};
+    // At 0x08000040, right after the vectors (the linker script places it): firmware/motus's upload check
+    // (scripts/oac_image.py) reads it over the ST-Link before it writes an app alone behind the loader.
+    __attribute__((section(".oac_loader_id"), used)) const char kLoaderId[8] = {'O', 'A', 'C', 'M', 'L', 'D', 'R', '1'};
 }

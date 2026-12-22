@@ -1,21 +1,21 @@
-"""Mock bridge for the wiki screenshots: serves app/ (argv[1]) on PORT, every /api the page reads, a WebSocket /ws
-answering LX200 like a Robin E3 (tracking M42, clock and site set; settings rows and step lists from lcd_render --xcl in
+"""Mock Iris for the wiki screenshots: serves app/ (argv[1]) on PORT, every /api the page reads, a WebSocket /ws
+answering LX200 like Motus on a Robin E3 (tracking M42, clock and site set; settings rows and step lists from lcd_render --xcl in
 argv[3], a file of `lcd_render --xcl` lines), and stars.jpg (a made-up star field) as the live view on PORT+1 (an
 MJPEG stream, the same frame twice a second). Stdlib only. Started by tools/wiki_shots/run.sh.
 
-Like the Link, /ws answers LX200 in text frames and pushes the subscribed topics' API bodies in binary frames
-(firmware/link/src/core/Push.hpp; MOCK_NOPUSH=1 in the environment: no pushes, the page's HTTP polls). A served tree
-with a headers.json ({path: [type, cache, etag]}, e.g. the Link's generated app_dist plus that file) is served with
-the Link's headers and 304s. GET /mockstats (not counted) tells the requests and connections the mock has seen per
+Like Iris, /ws answers LX200 in text frames and pushes the subscribed topics' API bodies in binary frames
+(firmware/iris/src/core/Push.hpp; MOCK_NOPUSH=1 in the environment: no pushes, the page's HTTP polls). A served tree
+with a headers.json ({path: [type, cache, etag]}, e.g. Iris's generated app_dist plus that file) is served with
+Iris's headers and 304s. GET /mockstats (not counted) tells the requests and connections the mock has seen per
 path and port, for a socket count, the LX200 commands it answered on /ws ("lx") and the last 300 in order ("seq"). The
 mount state (topic mnt, GET /api/mount) is built from the LX200 replies (mock_lx overrides included) and pushed every
-second, as the Link does. Silent commands (lx.js shapeOf "n") get no reply, as on the Robin. GET /mockold?on=1 answers
-like a v0.19 Drive behind a v0.20 Link (no :XCI/:XCM/:XCR/:XHP, a 13-field :XU#); /mockold?on=0 back.
+second, as Iris does. Silent commands (lx.js shapeOf "n") get no reply, as on Motus. GET /mockold?on=1 answers
+like a v0.19 Motus behind a v0.20 Iris (no :XCI/:XCM/:XCR/:XHP, a 13-field :XU#); /mockold?on=0 back.
 The Camera page's Frame loop (GET/POST /api/cam/frame, ?img=1) is simulated (sim_frame, frame_post), POST /api/optics
 models the scalar settings, the lens rescale (Use measured), preset naming, removal and the finder layout
 (optics_post); every other Camera state (no camera, a session
 metering or running, guiding states) is a /mock override of /api/cam, /api/cam/session, /api/guide or /api/cam/frame.
-Point: :MS# slews for 3 s (:XU# state 2), then the Link's automatic Centre runs (source goto; skipped after a solar or
+Point: :MS# slews for 3 s (:XU# state 2), then Iris's automatic Centre runs (source goto; skipped after a solar or
 typed mark); /api/objects and /api/stars answer from a small made-up list; /api/objects?raw=1 is a made-up objects.bin v2
 (raw_objects, with ETag and 304; /api/catalog's objects "ver" says which), /api/stars?wide=1 a 10 deg field. Settings › Camera: POST /api/cam/darks pairs or
 frames answers the new list, a POST /api/guide calibrate plays 8 s. /api/images pages a made-up card (7 nights, the
@@ -88,11 +88,11 @@ def fake_fits(w=320, h=240):
 
 FITS = fake_fits()
 SES_ID = "M42_10s_x4_n12_20261201204512"  # the nights tree (core/Nights): x = gain, n = count, the UTC start last
-SES_DIR = "OAFE/NIGHTS/2026-12-01/RAWS/" + SES_ID  # its JPEG: OAFE/NIGHTS/2026-12-01/STACKED/<SES_ID>.jpg
-M31_DIR = "OAFE/NIGHTS/2026-11-30/RAWS/M31_20s_x8_n30_20261130221004"
+SES_DIR = "OAC/NIGHTS/2026-12-01/RAWS/" + SES_ID  # its JPEG: OAC/NIGHTS/2026-12-01/STACKED/<SES_ID>.jpg
+M31_DIR = "OAC/NIGHTS/2026-11-30/RAWS/M31_20s_x8_n30_20261130221004"
 hist = [[round(1.2 * math.sin(i / 4.0) + 0.3 * math.cos(i * 1.7), 2), round(0.8 * math.cos(i / 5.0) - 0.2 * math.sin(i * 1.3), 2)] for i in range(60)]
 API = {
-    "/api/info": {"version": "0.18.0", "ip": "192.168.4.1", "mode": 2, "ssid": "OAFE-Link", "defaultPass": False, "defaultPassIgnored": False,
+    "/api/info": {"version": "0.18.0", "ip": "192.168.4.1", "mode": 2, "ssid": "OAC-Iris", "defaultPass": False, "defaultPassIgnored": False, "motusOld": False,
                   "sta": "Phone Hotspot", "staIp": "172.20.10.4", "staRssi": -61, "join": "idle"},
     "/api/wifi": {"nets": ["Phone Hotspot", "Home WiFi"], "max": 5},
     "/api/jobs": {"jobs": []},
@@ -105,18 +105,18 @@ API = {
                                  "time": 1796165112, "ver": 2}, "ids": {"present": False, "stars": 0}},
     "/api/update": {"current": "0.18.0", "latest": "v0.18.0", "internet": True, "newer": False, "quiet": True, "phase": "idle",
                     "channel": "stable", "official": True, "ahead": False},
-    "/api/robin/update": {"phase": "idle", "percent": 0, "robin": {"version": "0.18.0", "board": 3001, "official": True,
+    "/api/motus/update": {"phase": "idle", "percent": 0, "motus": {"version": "0.18.0", "board": 3001, "official": True,
                           "loader": True}, "available": "0.18.0", "card": "", "cardOfficial": False, "offer": "same",
                           "backup": "", "diff": [], "quiet": True, "internet": True, "restore": "", "restoreSet": 0,
-                          "restoreSkipped": [], "bridgeOfficial": True, "channel": "stable"},
-    "/api/robin/backups": {"files": ["robin-settings-20261201-213000.json", "robin-settings-20261115-201512.json"]},
+                          "restoreSkipped": [], "irisOfficial": True, "channel": "stable"},
+    "/api/motus/backups": {"files": ["motus-settings-20261201-213000.json", "motus-settings-20261115-201512.json"]},
     "/api/cam": {"ok": True, "state": "ready", "sensor": "OV5640", "width": 1280, "height": 960, "fps": 12,
                  "sizes": ["QVGA", "VGA", "SVGA", "XGA", "HD", "SXGA", "UXGA", "QXGA"], "framesize": "SXGA", "quality": 12,
                  "aec": False, "exposure": 1200, "exposureMax": 2000, "agc": False, "gain": 8, "gainMax": 8,
                  "vflip": False, "hmirror": False, "streamPort": PORT + 1,
                  "ntc": {"on": True, "b": 3950, "r25": 10000, "rf": 10000, "c": 12.3}},
     "/api/cam/session": {"state": "done", "mode": "preset", "id": SES_ID, "dir": SES_DIR, "exp": 10, "gain": 4, "count": 12,
-                         "done": 12, "stacked": 12, "stack": "OAFE/NIGHTS/2026-12-01/STACKED/" + SES_ID + ".jpg", "fits": SES_DIR + "/" + SES_ID + ".fits",
+                         "done": 12, "stacked": 12, "stack": "OAC/NIGHTS/2026-12-01/STACKED/" + SES_ID + ".jpg", "fits": SES_DIR + "/" + SES_ID + ".fits",
                          "over": False, "sat": 0.0},
     # chk.have: one mark per pair, '1' a master dark is there (20x4 has none); a POST check bumps seq (sim_post) and answers it
     "/api/cam/darks": {"state": "idle", "pairs": "10x2,10x4,20x2,20x4,25x2,25x4", "frames": 30,
@@ -158,11 +158,11 @@ STATE = {"overrides": {}}  # /mock?api=/api/x&json=... replaces one reply (a sho
 INITIAL = json.loads(json.dumps(API))  # what a job's POSTs may change (optics, guide, cam, darks): back after each job
 
 # The Align page's automatic run, played out in time (a POST starts it; GET and the pushes show where it is):
-# autofocus (POST /api/focus/auto), the Link's alignment job (POST /api/cam/solve {"align":true}), a plain solve and a
-# Sync. /mockrun?fail=<step>&error=<token> makes the next run fail at that step ("af", or a Link step: first, moving,
+# autofocus (POST /api/focus/auto), Iris's alignment job (POST /api/cam/solve {"align":true}), a plain solve and a
+# Sync. /mockrun?fail=<step>&error=<token> makes the next run fail at that step ("af", or an Iris step: first, moving,
 # second, correcting, refresh, homing, decturn, homesolve, return); /mockrun?speed=<x> plays it x times faster;
 # /mockrun clears both. A STOP (POST {"stop":true}) ends a run "stopped" where it is; an :XU# override with state 0
-# (the LCD's STOP: tracking off) ends it "trackoff" at its next move, as the Link's gate does.
+# (the LCD's STOP: tracking off) ends it "trackoff" at its next move, as Iris's gate does.
 SIM = {"solve": None, "af": None, "fail": {}, "speed": 1.0}
 # The pointing model (m25, pm of GET /api/cam/solve): /mockpm?state=<fit|side1|side2|collect|nofit|cap|offstate|offbusy|stillon|loading> picks
 # the body (default fit); a POST {"pm":"off"|"on"|"clear"} acts on it. The last POST's action is PM["last"] (GET /mockpm).
@@ -213,7 +213,7 @@ def sim_solve():
         for step, state, secs, rnd, alt, az in ALIGN:
             t += secs
             if el < t or SIM["fail"].get("at") == step:  # a failing step ends the run once reached, however late the GET
-                # As the Link's gate before each of its moves: tracking off (an LCD STOP, /mocklx :XU# state 0) ends it.
+                # As Iris's gate before each of its moves: tracking off (an LCD STOP, /mocklx :XU# state 0) ends it.
                 if state == "moving" and lx(":XU#").split(",")[0] == "0":
                     j["end"] = dict(base, state="failed", error="trackoff", polar="failed", polarAt=step,
                                     polarRound=rnd, polarRounds=5)
@@ -267,7 +267,7 @@ CENTRE = [(1.5, "exposing", 1, None), (2.5, "solving", 1, None), (4.0, "moving",
 def sim_frame():
     with SIM_LOCK:
         now, fr = time.time(), FRAME
-        if now - fr["slew"] >= 3 and not fr["arrived"]:  # a GoTo ended: the Link's automatic Centre (skipped after a solar or typed mark)
+        if now - fr["slew"] >= 3 and not fr["arrived"]:  # a GoTo ended: Iris's automatic Centre (skipped after a solar or typed mark)
             fr["arrived"] = True
             fr["seq"] += 1
             fr["centre"] = {"t": now + 1, "run": 0, "source": "goto", "skip": fr["mark"] if fr["mark"] in ("solar", "typed") else ""}
@@ -474,7 +474,7 @@ def temps():
 
 
 LXO = {}  # /mocklx?cmd=...&reply=... replaces one LX200 reply
-OLD = {"on": False}  # /mockold: a v0.19 Drive
+OLD = {"on": False}  # /mockold: a v0.19 Motus
 SILENT = re.compile(r"^:(Q|M[ewns]#|MA[LZ]|R[SMCG]#|h[FP]#|F[1-4+\-QFS]#|XS)")  # app/lx.js shapeOf "n"
 XCI = {0: "1,2|5,30,120,600,3600,36000", 1: "1,2|5,30,120,600,3600,36000", 2: "1,2|1,10,60,600,3600,7200",
        3: "1,2|100,500,1000,2000,5000", 4: "1,2|1,10,60,600,3600,7200"}
@@ -502,7 +502,7 @@ BENCH = [bench_item("2026-12-01", "2130", result=1), bench_item("2026-11-29", "2
 
 
 def images(q):
-    """GET /api/images (L1's shapes): nights pages, one group's page, master darks, the dark runs (OAFE/DARKS/RUNS)."""
+    """GET /api/images (L1's shapes): nights pages, one group's page, master darks, the dark runs (OAC/DARKS/RUNS)."""
     n_ses = lambda k: 8 if k == 0 else 1 + k % 2
     nights = ["2026-12-01"] + ["2026-11-%02d" % (31 - k) for k in range(1, 7)]
     tg = [("M42", 10, 4, 12), ("M31", 20, 8, 30), ("M45", 30, 2, 20), ("NGC2024", 20, 4, 20), ("M1", 15, 2, 20)]
@@ -517,14 +517,14 @@ def images(q):
              "count": c, "stack": not dark, "fits": not dark, "raws": True, "txt": True, "running": False}
         if auto:
             r["auto"] = True
-        if dark:  # its JPEG in its folder, its master in OAFE/DARKS (not for the 20 s x8 run: Stack again makes it)
+        if dark:  # its JPEG in its folder, its master in OAC/DARKS (not for the 20 s x8 run: Stack again makes it)
             r.update(stack=True, master=g != 8)
         return r
 
     def group(k, g):
         if g == "sessions":
             return [run(k, i) for i in range(n_ses(k))]
-        return []  # a night's DARKRUNS: an older Link's only
+        return []  # a night's DARKRUNS: an older Iris's only
     off, lim = int(q.get("offset", 0)), int(q.get("limit", 0) or 0)
     if q.get("group") == "darkruns" and "night" not in q:
         rs = [run(0, i, True) for i in range(2)] + [run(2, 0, True)]
@@ -558,7 +558,7 @@ OBJECTS = [{"id": "NGC 2024", "type": "HII", "ra": 85.42083, "dec": -1.85, "mag"
            {"id": "NGC 7000", "type": "HII", "ra": 314.75, "dec": 44.53333, "mag": 4.0, "size": 120.0, "names": ["North America Nebula"]}]
 
 
-# objects.bin v2 (firmware/link/src/core/Objects.hpp) for ?raw=1: the search list above plus made-up records around the
+# objects.bin v2 (firmware/iris/src/core/Objects.hpp) for ?raw=1: the search list above plus made-up records around the
 # evening sky (approximate positions and sizes), one too faint for any rig and one without a surface brightness.
 RAW_TYPES = ["Other", "*", "**", "*Ass", "OCl", "GCl", "Cl+N", "G", "GPair", "GTrpl", "GGroup", "PN", "HII", "DrkN", "EmN",
              "Neb", "RfN", "SNR", "Nova", "NonEx", "Dup"]
@@ -591,7 +591,7 @@ def raw_objects(ver):
         body = head + bytes([RAW_TYPES.index(typ), m]) + ident.encode() + b"\0" + ",".join(names).encode()
         recs.append(bytes([len(body) + 1]) + body)
     body = b"".join(recs)
-    return struct.pack("<8sIII20s", b"OAFEOBJ1", ver, len(recs), 40 + len(body), b"OpenNGC mock") + body
+    return struct.pack("<8sIII20s", b"OACNOBJ1", ver, len(recs), 40 + len(body), b"OpenNGC mock") + body
 
 
 def objects(q):
@@ -626,7 +626,7 @@ def stars(q):
 
 
 def mount():
-    """GET /api/mount, push mnt: the Link's own :XU#, :GR#, :GD# replies without their '#' and the age of the :XU#."""
+    """GET /api/mount, push mnt: Iris's own :XU#, :GR#, :GD# replies without their '#' and the age of the :XU#."""
     return {"xu": lx(":XU#")[:-1], "ra": lx(":GR#")[:-1], "dec": lx(":GD#")[:-1], "age": 150}
 
 
@@ -741,9 +741,9 @@ class H(BaseHTTPRequestHandler):
             except OSError:  # the page navigated away
                 return
         if path == "/api/cam/file" and ".txt" in query.lower():  # a session text: only its sky line matters to the page
-            sky = ("sky: sqm=20.41 zp=18.32 n=14 rms=0.12 alt=43 altb=40 flags= meth=oafe-sky 1\n",
-                   "sky: sqm=19.12 zp=18.30 n=11 rms=0.15 altb=30 flags=moon meth=oafe-sky 1\n",
-                   "sky: zp=18.31 n=12 flags= err=nodark meth=oafe-sky 1\n")[sum(query.encode()) % 3]
+            sky = ("sky: sqm=20.41 zp=18.32 n=14 rms=0.12 alt=43 altb=40 flags= meth=oac-sky 1\n",
+                   "sky: sqm=19.12 zp=18.30 n=11 rms=0.15 altb=30 flags=moon meth=oac-sky 1\n",
+                   "sky: zp=18.31 n=12 flags= err=nodark meth=oac-sky 1\n")[sum(query.encode()) % 3]
             return self.send(200, ("mode=session\n" + sky).encode(), "text/plain")
         if path == "/api/cam/file" and ".fits" in query.lower():
             return self.send(200, FITS, "application/fits")
@@ -794,9 +794,9 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/files" and path not in STATE["overrides"]:  # GET /api/files?dir=...: a folder by its name
             from urllib.parse import unquote
             d = unquote(dict(p.split("=", 1) for p in query.split("&") if "=" in p).get("dir", ""))
-            if d == "OAFE/NIGHTS":
+            if d == "OAC/NIGHTS":
                 es = [{"name": n, "dir": True, "size": 0, "time": 0} for n in ("2026-12-01", "2026-11-30")]
-            elif d.count("/") == 2 and d.startswith("OAFE/NIGHTS/"):
+            elif d.count("/") == 2 and d.startswith("OAC/NIGHTS/"):
                 es = [{"name": g, "dir": True, "size": 0, "time": 0} for g in ("STACKED", "RAWS")]
             elif d.endswith("/RAWS"):
                 es = [{"name": r.rsplit("/", 1)[1], "dir": True, "size": 0, "time": 0} for r in (SES_DIR, M31_DIR)
@@ -810,7 +810,7 @@ class H(BaseHTTPRequestHandler):
                 es = [{"name": "2045%02d_SHOT.jpg" % k, "dir": False, "size": 912384 + 1000 * k, "time": 1796164000 + 60 * k}
                       for k in range(8, 0, -1)]
             return self.send(200, json.dumps({"dir": d, "entries": es, "more": False}).encode(), "application/json")
-        if path == "/api/objects" and "raw=1" in query.split("&"):  # the whole catalog, cached by its ETag as the Link does
+        if path == "/api/objects" and "raw=1" in query.split("&"):  # the whole catalog, cached by its ETag as Iris does
             cat = STATE["overrides"].get("/api/catalog") or API["/api/catalog"]
             body = raw_objects(1 if cat["objects"].get("ver") == 1 else 2)
             tag = '"%s"' % hashlib.sha256(body).hexdigest()
@@ -844,7 +844,7 @@ class H(BaseHTTPRequestHandler):
         if not f.is_file() or APP not in f.resolve().parents:
             return self.send(404, b"not found", "text/plain")
         h = HEADERS.get("/index.html" if path == "/" else path)
-        if h:  # the Link's headers: its type, Cache-Control, ETag and 304
+        if h:  # Iris's headers: its type, Cache-Control, ETag and 304
             if self.headers.get("If-None-Match") == h[2]:
                 self.send_response(304)
                 self.send_header("ETag", h[2])
@@ -865,12 +865,12 @@ class H(BaseHTTPRequestHandler):
 
     def mjpeg(self):
         self.send_response(200)
-        self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=oaeframe")
+        self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=oacframe")
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         try:
             while True:
-                self.wfile.write(b"--oaeframe\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n" % len(STARS))
+                self.wfile.write(b"--oacframe\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n" % len(STARS))
                 self.wfile.write(STARS + b"\r\n")
                 self.wfile.flush()
                 time.sleep(0.5)
@@ -904,10 +904,10 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, json.dumps(d).encode(), "application/json")
         if path == "/api/guide" and body.get("calibrate"):
             return self.send(202, b'{"ok":true}', "application/json")
-        # the job routes answer 202 Accepted, as on the Link (solve.js, cam.js check it); settings and stops 200
+        # the job routes answer 202 Accepted, as on Iris (solve.js, cam.js check it); settings and stops 200
         accepted = self.path.split("?")[0] in ("/api/cam/solve", "/api/cam/session", "/api/cam/darks", "/api/focus/auto", "/api/files",
                                                 "/api/cam/bench")
-        if b'"stop"' in raw:  # a stop answers 200 on the Link
+        if b'"stop"' in raw:  # a stop answers 200 on Iris
             accepted = False
         if path == "/api/cam/darks" and body.get("check"):  # its own seq: the page reads its answer back by it (?chk=)
             return self.send(202, json.dumps({"ok": True, "seq": d["chk"]["seq"]}).encode(), "application/json")
@@ -933,7 +933,7 @@ class H(BaseHTTPRequestHandler):
                 w.write(data)
                 w.flush()
 
-        def pusher():  # as the Link: every second, each subscribed topic that changed or went 10 s unsent, one frame each
+        def pusher():  # as Iris: every second, each subscribed topic that changed or went 10 s unsent, one frame each
             while sub["alive"]:
                 for t in sorted(sub["topics"]):
                     api = PUSH.get(t)
@@ -988,7 +988,7 @@ class H(BaseHTTPRequestHandler):
                     STATS["seq"] = (STATS["seq"] + [cmd])[-300:]
                 reply = lx(cmd)
                 if reply:
-                    frame(1, reply.encode("latin-1"))  # text, as the Link
+                    frame(1, reply.encode("latin-1"))  # text, as Iris
 
 
 class Server(ThreadingHTTPServer):

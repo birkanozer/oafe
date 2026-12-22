@@ -1,4 +1,4 @@
-// Point: the Arrived card (after a GoTo with the camera on an eyepiece: the Link's automatic Centre, then one frame),
+// Point: the Arrived card (after a GoTo with the camera on an eyepiece: Iris's automatic Centre, then one frame),
 // Camera view, RA/Dec editors, the catalog search (common names first; with the object catalog on the card, GET
 // /api/objects too), the confirm card (Alt, Az, Sun distance, the ready-made session), its star chart (GET /api/stars,
 // Wide, the reachable objects marked) and GO / SYNC. What the active optics preset can reach (m22,
@@ -55,7 +55,7 @@ const withAlt = (jd) => (o) => {
   return { ...o, alt: A.altAz(p.ra, p.dec, s.lat, A.lst(jd, s.lonEast)).alt };
 };
 
-// ---- Search "from the card": the object catalog on the Link (OpenNGC with common names), debounced ----
+// ---- Search "from the card": the object catalog on Iris (OpenNGC with common names), debounced ----
 // OpenNGC types -> the page's type texts; the rest show as OpenNGC writes them.
 const NGC_TYPE = { G: "gx", GPair: "gx", GTrpl: "gx", GGroup: "gx", OCl: "oc", GCl: "gc", PN: "pn", SNR: "sn", Neb: "neb",
   HII: "neb", EmN: "neb", RfN: "neb", "Cl+N": "neb", DrkN: "neb", "*": "star", "**": "ds", "*Ass": "ast" };
@@ -114,7 +114,7 @@ function renderList() {
 const keep = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* not kept */ } };
 const kept = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
 // The site's sky (SQM), per phone and origin; 20.5 until set.
-const skyNow = () => { const v = +kept("oae-reach-sky"); return v >= 16 && v <= 22.5 ? v : 20.5; };
+const skyNow = () => { const v = +kept("oac-reach-sky"); return v >= 16 && v <= 22.5 ? v : 20.5; };
 // The object catalog (state: "" not read yet, loading, ok, v1, none, bad, fail), its records by idKey, the Frame
 // presets (pairs) and their dark marks, the card's free MB (null: not known).
 const R = { state: "", table: null, keys: new Map(), pairs: [], have: "", freeMB: null };
@@ -122,7 +122,7 @@ let rig = null; // {key, o, sky, table, po, mx}: the active preset as the model'
 let mode = ""; // the list: "" the search, "tonight", "next5"
 let scan = null, scanBusy = false; // {rig, night, n, list: [{ob, mins, moon, best}], byId}: the nights of the reachable records
 const LIST_MAX = 40, HINT_WALK = 200;
-$("ptOnly").checked = kept("oae-reach-only") === "1";
+$("ptOnly").checked = kept("oac-reach-only") === "1";
 
 // Once per page load (the browser revalidates by the ETag: 304 when the catalog is unchanged). v1 or none: the rebuild
 // line, no download. A STOP or another page aborts it: the next Point open asks again.
@@ -171,7 +171,7 @@ function reachWhy() {
   const r = rigOf();
   return !r ? " " : !r.po ? t("ptNoOptics") : r.po.finder ? t("ptFinder") : "";
 }
-// Why the night lists are off: no site, clock or home (the Drive's setup lock words).
+// Why the night lists are off: no site, clock or home (Motus's setup lock words).
 const nightWhy = () => (!S.site ? t("lkSite") : !L.clock() || !L.setup() ? lockText() || t("bClock") : "");
 const tableOf = (o) => (o.kind === "object" && o.type !== "star" ? R.keys.get(idKey(o.id)) : null);
 // Whether {exp, gain} has a master dark (the Frame presets' marks): true, false, null (not known).
@@ -198,7 +198,7 @@ const planText = (p) => t("ptPlanShort", p.exp, p.gain, p.frames) + " · " + dur
 const notes = (p) => [p.capped ? t("ptCapped", Math.floor(p.snr)) : "", p.hint ? t(HINT[p.hint]) : "",
   { true: t("ptDarkOk"), false: t("ptNoDark") }[haveOf(R.pairs, R.have, p.exp, p.gain)] || ""].filter(Boolean);
 
-// The nights of every reachable record, n nights from the Link's night (tonight), one night per chunk.
+// The nights of every reachable record, n nights from Iris's night (tonight), one night per chunk.
 async function ensureScan(n) {
   const r = rigOf(), night = tonight();
   if (scan && scan.rig === r && scan.night === night && scan.n >= n) return;
@@ -282,7 +282,7 @@ function renderReach() {
 
 // ---- The site's sky: typed, or the sky meter's newest value offered (never applied unasked) ----
 function setSky(v) {
-  keep("oae-reach-sky", v.toFixed(1));
+  keep("oac-reach-sky", v.toFixed(1));
   $("ptSkyMsg").textContent = "";
   $("ptSkyIn").value = v.toFixed(1);
   renderList();
@@ -293,7 +293,7 @@ async function measuredSky() {
   const j = await getJson("/api/images"), runs = [];
   for (const n of (j && j.nights) || []) {
     for (const it of (n.sessions && n.sessions.items) || []) {
-      if (runs.length < 5 && it.txt && !it.running) runs.push([n.night, "OAFE/NIGHTS/" + n.night + "/RAWS/" + it.name + "/" + runFile(it.name, "txt")]);
+      if (runs.length < 5 && it.txt && !it.running) runs.push([n.night, "OAC/NIGHTS/" + n.night + "/RAWS/" + it.name + "/" + runFile(it.name, "txt")]);
     }
   }
   for (const [night, path] of runs) {
@@ -323,7 +323,7 @@ $("ptSkyIn").onchange = () => {
   $("ptSkyMsg").textContent = !(v >= 16 && v <= 22.5) || $("ptSkyIn").value === "" ? t("ptSkyBad") : "";
   if (!$("ptSkyMsg").textContent) setSky(v);
 };
-$("ptOnly").onchange = () => { keep("oae-reach-only", $("ptOnly").checked ? "1" : "0"); renderList(); };
+$("ptOnly").onchange = () => { keep("oac-reach-only", $("ptOnly").checked ? "1" : "0"); renderList(); };
 for (const [id, m] of [["ptTonight", "tonight"], ["ptNext5", "next5"]]) $(id).onclick = () => { mode = mode === m ? "" : m; renderList(); };
 
 function pick(o) {
@@ -369,7 +369,7 @@ function renderConfirm() {
   $("ptChart").hidden = target.kind === "solar"; // the Sun, Moon and planets move against the star field
 }
 
-// :MS# refusals (docs/lx200-extensions.md), the firmware's and the bridge's own.
+// :MS# refusals (docs/lx200-extensions.md), the firmware's and Iris's own.
 export const MS_REPLY = {
   "1Driver fault": "msFault", "1Set date and time first": "bClock", "1Invalid target": "msInvalid",
   "1Too close to the Sun": "wSun", "1Below minimum altitude": "msLow", "1Queue full": "msQueue", "1Stopped": "msStopped",
@@ -387,7 +387,7 @@ $("ptGo").onclick = async () => {
   $("ptMsg").textContent = "…";
   const m = stopMark(), eye = eyepiece();
   const before = eye ? await getJson("/api/cam/frame") : null; // the automatic Centre's count before this GoTo
-  // The kind of target, so the Link skips its automatic Centre for the Sun, Moon, planets and typed positions.
+  // The kind of target, so Iris skips its automatic Centre for the Sun, Moon, planets and typed positions.
   await postJson("/api/cam/frame", { mark: tg.kind, ra: +p.ra.toFixed(5), dec: +p.dec.toFixed(5) });
   if (!(await setTarget(p, m))) return void ($("ptMsg").textContent = stopped(m) ? t("fail", errText("stopped")) : t("ptRefused"));
   const r = await send(":MS#");
@@ -411,8 +411,8 @@ $("ptCancel").onclick = () => {
   renderConfirm();
 };
 
-// ---- Arrived card / Camera view: in the page flow at the top. After a GoTo: the slew, the Link's automatic Centre (its
-// progress or why it skipped), then one frame. Camera view: one fresh frame. Centre on target: the Link's Centre, then
+// ---- Arrived card / Camera view: in the page flow at the top. After a GoTo: the slew, Iris's automatic Centre (its
+// progress or why it skipped), then one frame. Camera view: one fresh frame. Centre on target: Iris's Centre, then
 // one frame. Each run has a number; Close, leaving the page or a STOP ends it. ----
 let arrN = 0, arrUrl = "", centreRun = 0;
 const ARR_END = ["done", "failed", "skipped"];
@@ -476,7 +476,7 @@ async function arrFrame(my, label, c) {
   $("arrBL").textContent = t("arrOne", f.exp, f.gain);
   $("arrImg").alt = $("arrTL").textContent.replace(/\n/g, ", ") + ", " + $("arrBL").textContent; // the card's content
 }
-// The next Centre after sequence number seq0 from src ("goto": the Link's automatic one; "page": ours, run renewing its
+// The next Centre after sequence number seq0 from src ("goto": Iris's automatic one; "page": ours, run renewing its
 // lease), until it ends: its progress in the card. -> its last status, or null when none came.
 async function arrCentre(my, seq0, src, run, m) {
   const g = run ? null : await getJson("/api/guide");
@@ -535,7 +535,7 @@ $("arrCentre").onclick = async () => {
   arrBusy(true);
   $("arrMsg").textContent = "";
   const s0 = await getJson("/api/cam/frame");
-  const r = await postJson("/api/cam/frame", { centre: true, lease: true, time: utcNow() }); // the Drive's target
+  const r = await postJson("/api/cam/frame", { centre: true, lease: true, time: utcNow() }); // Motus's target
   if (my !== arrN) return;
   if (r.status !== 202) return void ($("arrMsg").textContent = t("ctFailed", errText(r.j.error ?? r.status)), arrBusy(false));
   centreRun = r.j.run || 0;
@@ -557,7 +557,7 @@ $("arrX").onclick = () => {
 const renderCamRow = () => { $("ptCamRow").hidden = !eyepiece() || !$("arrCard").hidden; };
 
 // ---- Star chart: the stars of the camera field around the target (GET /api/stars: J2000, at most 300, mag 11), or
-// 10° with Wide (wide=1, the radius the Link used in its reply), drawn here with the reachable objects of the phone's
+// 10° with Wide (wide=1, the radius Iris used in its reply), drawn here with the reachable objects of the phone's
 // table (solid: listed tonight and it fits; hollow: the rest); tap a star or an object (or arrow keys: the stars) for its
 // name, Point here picks it like a catalog entry. ----
 let chart = null; // {ra, dec (J2000 centre), r, wide, stars, marks: [{ob, solid}], sel, name}
@@ -632,7 +632,7 @@ function chartPick(s) {
 }
 async function chartLoad() {
   const want = chart, o = getOptics();
-  // the camera field's diagonal (the Link caps it to the camera field, 5° at most), or Wide: 10°
+  // the camera field's diagonal (Iris caps it to the camera field, 5° at most), or Wide: 10°
   const r = chart.wide ? 10 : o && o.fovW > 0 ? Math.hypot(o.fovW, o.fovH) : 2;
   Object.assign(chart, { r, stars: [], sel: null });
   chart.marks = chartMarks();
@@ -725,7 +725,7 @@ on("page", async (p) => {
   renderList();
   renderConfirm();
   loadTable(cat);
-  // The "dark" marks need one check of the card after a list change (or a Link boot), as the Camera page does.
+  // The "dark" marks need one check of the card after a list change (or an Iris boot), as the Camera page does.
   if (d && R.have.length !== R.pairs.length && marksChecked !== d.pairs) {
     marksChecked = d.pairs;
     const d2 = (await darkCheck(null)) && (await getJson("/api/cam/darks"));
@@ -733,7 +733,7 @@ on("page", async (p) => {
     if (d2 && S.page === "point") { renderList(); renderConfirm(); }
   }
 });
-let marksChecked = ""; // the Frame presets text whose marks this page asked the Link for
+let marksChecked = ""; // the Frame presets text whose marks this page asked Iris for
 on("hide", () => { if (!$("arrCard").hidden) $("arrX").click(); }); // the run ends: no card left that looks alive
 on("optics", () => { if (S.page === "point") { renderCamRow(); renderList(); renderConfirm(); } });
 on("site", () => { cache = null; scan = null; });

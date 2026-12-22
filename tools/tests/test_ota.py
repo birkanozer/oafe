@@ -26,42 +26,35 @@ class OtaTest(unittest.TestCase):
     def test_refusals(self):
         ota.check(202, {"ok": True}, "x")
         with self.assertRaisesRegex(ota.OtaError, "custom build"):
-            ota.check(409, {"ok": False, "error": "custom"}, "Link upload")
+            ota.check(409, {"ok": False, "error": "custom"}, "Iris upload")
         with self.assertRaisesRegex(ota.OtaError, "--downgrade"):
-            ota.check(409, {"ok": False, "error": "older"}, "Link upload")
+            ota.check(409, {"ok": False, "error": "older"}, "Iris upload")
 
 
 
 class PartTest(unittest.TestCase):
-    def test_names_map_to_their_part(self):
-        for name, want in (("link", "link"), ("bridge", "link"), ("drive", "drive"), ("robin", "drive")):
-            self.assertEqual(ota.part(name), want, name)
-        for bad in ("", "esp32", "Link", "both"):
-            with self.assertRaises(ota.OtaError):
-                ota.part(bad)
-
     def test_github_goes_to_the_right_api(self):
-        for name in ("link", "bridge"):
-            self.assertEqual(ota.github_request(name, False), ("/api/update", {"github": "latest"}))
-        for name in ("drive", "robin"):
-            self.assertEqual(ota.github_request(name, True), ("/api/robin/update", {"install": "github", "downgrade": True}))
-        with self.assertRaises(ota.OtaError):
-            ota.github_request("esp32", False)
+        self.assertEqual(ota.github_request("iris", False), ("/api/update", {"github": "latest"}))
+        self.assertEqual(ota.github_request("motus", True), ("/api/motus/update", {"install": "github", "downgrade": True}))
+        for bad in ("", "esp32", "Iris", "both", "link", "drive", "bridge", "robin"):
+            with self.assertRaises(ota.OtaError, msg=bad):
+                ota.github_request(bad, False)
 
     def test_commands_dispatch_by_part(self):
         seen = []
-        old = ota.cmd_bridge, ota.cmd_robin, ota.cmd_github
+        old = ota.cmd_iris, ota.cmd_motus, ota.cmd_github
         try:
-            ota.cmd_bridge = lambda a: seen.append(("upload", "link"))
-            ota.cmd_robin = lambda a: seen.append(("upload", "drive"))
-            ota.cmd_github = lambda a: seen.append(("github", ota.part(a.target)))
-            for argv in (["link", "x.bin"], ["bridge", "x.bin"], ["drive", "x.bin"], ["robin", "x.bin"],
-                         ["github", "link"], ["github", "bridge"], ["github", "drive"], ["github", "robin"]):
+            ota.cmd_iris = lambda a: seen.append(("upload", "iris"))
+            ota.cmd_motus = lambda a: seen.append(("upload", "motus"))
+            ota.cmd_github = lambda a: seen.append(("github", a.target))
+            for argv in (["iris", "x.bin"], ["motus", "x.bin"], ["github", "iris"], ["github", "motus"]):
                 ota.main(argv)
+            for old_name in ("link", "bridge", "drive", "robin"):
+                with self.assertRaises(SystemExit):  # argparse refuses a name that is not a command
+                    ota.main([old_name, "x.bin"])
         finally:
-            ota.cmd_bridge, ota.cmd_robin, ota.cmd_github = old
-        self.assertEqual(seen, [("upload", "link"), ("upload", "link"), ("upload", "drive"), ("upload", "drive"),
-                                ("github", "link"), ("github", "link"), ("github", "drive"), ("github", "drive")])
+            ota.cmd_iris, ota.cmd_motus, ota.cmd_github = old
+        self.assertEqual(seen, [("upload", "iris"), ("upload", "motus"), ("github", "iris"), ("github", "motus")])
 
 
 if __name__ == "__main__":

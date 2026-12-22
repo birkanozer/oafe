@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phone page screenshots for the wiki: serves app/ with a mock bridge (serve.py) and shoots every job in jobs.py with a
+# Phone page screenshots for the wiki: serves app/ with a mock Iris (serve.py) and shoots every job in jobs.py with a
 # headless Edge (BROWSER=<path to Chrome/Edge> elsewhere) into docs/wiki/images/web-NN-<page>-MM-<screen>.png (names:
 # jobs.py). Needs tools/lcd_render/render.sh run first (its lcd_render binary prints the settings rows the mock serves).
 # Optional: a name filter, e.g. run.sh camera (a full run deletes the old web-*.png first and writes the below-the-fold

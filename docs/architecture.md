@@ -1,7 +1,7 @@
-# Architecture — OAFE (OpenAstroFirmware Extended): an OAE on the MKS Robin E3 (unofficial)
+# Architecture — OAC (OpenAstroCam): an OAE on the MKS Robin E3 (unofficial)
 
 The vision, architecture and roadmap. Read before non-trivial work. Settled decisions are in
-[CLAUDE.md](../CLAUDE.md) under `## Decisions`; wiring in [wiring.md](wiring.md).
+[DECISIONS.md](DECISIONS.md); wiring in [wiring.md](wiring.md).
 
 ## 1. Goal
 
@@ -45,16 +45,16 @@ them), blind plate solving, autoguiding, a native iOS/Android app.
 
 **Authority split.** The STM32 firmware owns motion, limits, homing and persistent settings — it
 is safe on its own (a dropped WiFi link never leaves a slew running unchecked). The phone owns
-astronomy math, catalogs and UI. The ESP32 is a thin Link (it frames client bytes into LX200 commands, lets several clients share
-the one Drive link through an arbiter, and adds only its own `:XN`/`:XU` polls, guide pulses, plate-solve syncs and an SNTP clock set (once per Drive boot), §6 "Time sources") so the firmware protocol
+astronomy math, catalogs and UI. The ESP32 is OAC Iris (the camera module) (it frames client bytes into LX200 commands, lets several clients share
+the one OAC Motus (the mount controller) link through an arbiter, and adds only its own `:XN`/`:XU` polls, guide pulses, plate-solve syncs and an SNTP clock set (once per Motus boot), §6 "Time sources") so the firmware protocol
 stays the single source of truth and USB clients (ASCOM, Stellarium desktop, N.I.N.A.) keep working
 unchanged.
 
-**Motion ownership.** The phone and Stellarium are optional: the Drive owns motion. Stellarium only sends the target
-(`:Sr`/`:Sd`/`:MS`) and the Drive does the GoTo and the tracking, so closing the app or dropping the WiFi never stops a
+**Motion ownership.** The phone and Stellarium are optional: Motus owns motion. Stellarium only sends the target
+(`:Sr`/`:Sd`/`:MS`) and Motus does the GoTo and the tracking, so closing the app or dropping the WiFi never stops a
 GoTo, tracking, park or home. A client's disconnect stops only a jog or focus run that client was holding (§6).
 
-## 3. Firmware (`firmware/drive/`)
+## 3. Firmware (`firmware/motus/`)
 
 Fork of OpenAstroTracker-Firmware **v1.14.0** (MIT), imported at commit `6a40302`. Arduino
 framework on PlatformIO (`ststm32` platform, STM32duino core). **No RTOS**: OAT is a main loop
@@ -68,7 +68,7 @@ Port work:
 - settings on the onboard **AT24C32** (I²C PB6/PB7) — verify presence by I²C scan on the
   `_0003` board before relying on it; fall back to flash emulation;
 - LX200 on USB (USART1, PA9/PA10) **and** on USART2 (PA2 TX / PA3 RX, the NeoPixel and
-  BLTouch-servo headers) for the OAFE Link (ESP32);
+  BLTouch-servo headers) for Iris (ESP32);
 - flashed at `0x08000000` over ST-Link (the factory image is backed up in `backup/`).
 
 Upgrade work (later slices):
@@ -100,8 +100,8 @@ Upgrade work (later slices):
   move takes it up at the tracking rate (the position stays true, the sky drifts for that long). The side is unknown at
   boot: the first move counts as already against its flank. During a move the counter can read up to the take-up
   ahead of the axis; it is exact at rest. Backlash rows change at once, also while the mount tracks (no driver
-  write), never while it slews. Upstream's blocking RA overshoot (`_correctForBacklash`) is compiled out on the Drive;
-  `:XGB#`/`:XSB` read and set `rabl`. Guide pulses: the Link owns DEC backlash (below, autoguiding).
+  write), never while it slews. Upstream's blocking RA overshoot (`_correctForBacklash`) is compiled out on Motus;
+  `:XGB#`/`:XSB` read and set `rabl`. Guide pulses: Iris owns DEC backlash (below, autoguiding).
 - **One settings table, two UIs.** Every setting is a row in one firmware table (id, EN/TR
   name, group, type, min/max/step, unit, default). The onboard screen's Settings menu is
   generated from it, and the phone app downloads the same table (`:XC` list command) and
@@ -109,7 +109,7 @@ Upgrade work (later slices):
   and grouping. Screen-only conveniences (language, beep) are rows too.
 - **ULN2003 driver type** (AccelStepper `HALF4WIRE`) alongside TMC2209, selectable per axis. The
   focuser already uses it at compile time (`DRIVER_TYPE_ULN2003`, Robin E3 focus only). Since 2026-11-26 the
-  focus ULN2003 lives in the camera module and the ESP32 drives it (section 6); this Drive focus is the fallback.
+  focus ULN2003 lives in the camera module and the ESP32 drives it (section 6); this Motus focus is the fallback.
 - **Home by eye, refined by plate solving** (no microswitches, no level sensor since v0.19): see §4a.
 
 ## 3a. Onboard screen (stock Ender 3 LCD)
@@ -143,7 +143,7 @@ logic lives in `src/core/ui/` (host-tested); the STM32 glue is in `src/adapters/
   The LX200 list below is what the phone uses for the same moves.
 - **LX200 for Adjust, Sync and home** (same `Mount` calls as the screen; replies in brackets):
   - Move by steps, signed, microsteps of that axis in slew mode: `:MXr<n>#` RA, `:MXd<n>#` DEC,
-    `:MXz<n>#` AZ, `:MXl<n>#` ALT (upstream's letter), `:MXf<n>#` Focus (answered by the Link when it drives the
+    `:MXz<n>#` AZ, `:MXl<n>#` ALT (upstream's letter), `:MXf<n>#` Focus (answered by Iris when it drives the
     focus, section 6), e.g. `:MXr-100#` [`1`]. RA
     keeps tracking when it was on and stays idle when it was not. AZ, ALT and a TMC2209 Focus refuse while their
     driver failed its UART test (a ULN2003 Focus has no fault detection). Upstream's ALT commands (`:MAL`, `:MAAH`) keep working.
@@ -158,7 +158,7 @@ logic lives in `src/core/ui/` (host-tested); the STM32 glue is in `src/adapters/
   - The phone reads the screen's state (`:XU#`) and settings table (`:XC…#`) and gets the Adjust step
     lists from it; formats in [lx200-extensions.md](lx200-extensions.md).
 - **Settings**: Setup (date, time, UTC offset, latitude, a read-only Polar alt = |latitude|, longitude),
-  language (one of the two LCD languages picked at build: `OAFE_LCD_LANG1/2`, en, tr, fr, de, es; no row with one),
+  language (one of the two LCD languages picked at build: `OAC_LCD_LANG1/2`, en, tr, fr, de, es; no row with one),
   minimum altitude, beep, supply voltage (12, 15, 20 or 24 V), Network (Own WiFi), Drivers and Motors (one page per motor:
   steps, current, hold, mode, invert, speed, acceleration; a click cycles a choice or edits a number: turn, click saves,
   long press cancels; locked unless the mount is idle). The rows
@@ -204,10 +204,10 @@ alignment (the automatic loop on Adjust > Align) for ALT/AZ. ALT and AZ are set 
 
 **Setup locks** (v0.20, decided 2026-12-04; `core::setupLock`/`homeReady` in `core/ui/UiProtocol`, one rule for the LCD
 and LX200). Home is runtime only: each axis has a "home set since boot" flag in RAM (`Mount::homeSetMask`), set by its
-Set home (LCD rows, `:SHP#` RA+DEC, `:hZ#` AZ+ALT, `:XHP`, Set home all; the Link's focus also by `:XNZ#` after a
+Set home (LCD rows, `:SHP#` RA+DEC, `:hZ#` AZ+ALT, `:XHP`, Set home all; Iris's focus also by `:XNZ#` after a
 client zeroed it). The AZ/ALT step counters stay stored (they follow the axis unless the knobs are turned by hand), so
 their software limits count from the last home until it is set again. An axis counts when it is fitted as `:XU` shows
-it: RA, DEC, AZ/ALT when configured, Focus while shown (the Link's focus while it reports by `:XNF` within 5 s). The site
+it: RA, DEC, AZ/ALT when configured, Focus while shown (Iris's focus while it reports by `:XNF` within 5 s). The site
 counts once both halves are set since boot (`:St` and `:Sg`, or the LCD's two rows), though the stored one still loads. GoTo (`:MS`, Point GO), tracking
 (`:MT1`, Track here, Start track) and syncing (`:CM`, `:SY`, Point SYNC, `:XHS`) need date and time,
 site and home; Go home (`:hF`, `:hP`, `:MAA`, the LCD's) needs home only. Stop, jogs, step moves, Adjust and Settings are
@@ -216,8 +216,8 @@ boot: once, the first time setup becomes ready, from idle. Knock-ons: Set home f
 setup; the RA limits count from home as before (the counters are zero at boot until home is set); there is no park.
 
 **Set home from solve** (Adjust > Align's automatic alignment, its true-home stage, `:XHC`/`:XHS`, [lx200-extensions.md](lx200-extensions.md)): a Sync shifts only
-the sky reference, so the limits and the flip would keep counting from the home set by eye. After a solve near home the
-Drive moves the RA and DEC step counters instead (`core/HomeFix`, host-tested): with the sky reference at its home
+the sky reference, so the limits and the flip would keep counting from the home set by eye. After a solve near home
+Motus moves the RA and DEC step counters instead (`core/HomeFix`, host-tested): with the sky reference at its home
 value (DEC 0; RA = LST + 6 h - tracked hours at northern sites, LST - 6 h - tracked hours at southern ones: the mechanical home faces that now) the counters become what the mount's
 own model (`currentRA`/`currentDEC` and the Sync's DEC rule) needs to show the solved position, so home = current
 position - solved offset. "Near home": both axes within 30° of home by the counters (a steps-per-degree error adds
@@ -238,8 +238,8 @@ the site's hemisphere changes); the GoTo flip window (`gotoFlipLimit`), the RA t
 (`raLimitHourPos`, `checkRALimit`) and the ring ends of a step move (`raRingEnds`, `ends()`) are the same in both
 hemispheres, in counter space, with no southern swap, so after a southern GoTo the tracking room before the ring end is
 the north's for the mirrored target. The southern RA and tracking motors are reversed by the DIR inversion alone, which
-keeps counter space identical. The Link mirrors this (`core::raAxisHours`, `polarTurnFits`: no hemisphere sign), and its
-equator rule follows the Drive's (latitude 0 counts south). Still open, in BACKLOG: `:Me`, the RA + pad and
+keeps counter space identical. Iris mirrors this (`core::raAxisHours`, `polarTurnFits`: no hemisphere sign), and its
+equator rule follows Motus's (latitude 0 counts south). Still open, in BACKLOG: `:Me`, the RA + pad and
 `core::raCounterSign` move west at southern sites (E1).
 
 ## 4b. Pointing model (m25; not bench-tested)
@@ -250,63 +250,63 @@ s = +1 home, -1 flipped): `dH = IH + s*CH*sec d + s*NP*tan d - MA*cos H*tan d + 
 `dD = s*ID + MA*sin H + ME*cos H`, sky = raw + delta, RA_sky = RA_raw - dH. Design: `plans/archive/m25-pointing-model/design.md`
 (archived with the milestone).
 
-- **One formula, two users.** `firmware/common/oafe_pointing` (templates, float on the Drive, double on the Link) holds
+- **One formula, two users.** `firmware/common/oac_pointing` (templates, float on Motus, double on Iris) holds
   `delta`, `skyFromRaw`, `rawFromSky` (iterated to 1e-5 deg) and the fit's `basis`; both parts link the same files.
-- **The Link fits, the Drive applies.** Every good plate solve taken while tracking and still adds a point (raw `:XPR#`
+- **Iris fits, Motus applies.** Every good plate solve taken while tracking and still adds a point (raw `:XPR#`
   against the solved position) to `core/Pointing` (ring of 64, RAM only). The fit picks the largest of three term groups
   the points support (A: IH, ID; B: adds MA, ME; C: adds CH, NP), refuses one that is not better than no model or past
-  2 deg, and carries a side mask (a side counts with 2 used points). The Link pushes the terms (`:XPT`, `:XPA<epoch>,<sides>`)
-  while the Drive is idle or tracking, when they change by more than 5 arcseconds.
-- **The Drive applies it inside `calculateRAandDECSteppers`**, so the ring guard checks the corrected steps; the side
+  2 deg, and carries a side mask (a side counts with 2 used points). Iris pushes the terms (`:XPT`, `:XPA<epoch>,<sides>`)
+  while Motus is idle or tracking, when they change by more than 5 arcseconds.
+- **Motus applies it inside `calculateRAandDECSteppers`**, so the ring guard checks the corrected steps; the side
   mask decides per target side (the identity on an uncovered side). `:GR`, `:GD`, `:GX` and the LCD read the sky position
   (model applied), so after a corrected GoTo they read the target; `:XPR#` reads the raw one.
 - **Per camera position, RAM only.** Eyepiece and finder each have their own points; a position change clears the model.
-  Nothing is stored: a Drive or Link restart starts empty.
+  Nothing is stored: a Motus or Iris restart starts empty.
 - **Cleared by every geometry change** (a geometry epoch in `:XU#` field 18): Sync, Set home, `:SS`/`:SH`, a park, a hemisphere change (latitude
   across the equator only), date, time, UTC offset or longitude, steps and invert rows, `:XST`, `:XFR`, any ALT/AZ move. A STOP does not clear it. Wire: `:XP` in
   `docs/lx200-extensions.md`. User guide: wiki Pointing Model.
 
 ## 5. Startup sequence
 
-1. Power on → firmware boots, motors disabled. The LCD shows the splash (3 s), then "Connecting to Link" until the
-   Link's first `:XNM` (15 s at most; a click skips it; no Link: the status screen with the setup bars as before).
+1. Power on → firmware boots, motors disabled. The LCD shows the splash (3 s), then "Connecting to Iris" until
+   Iris's first `:XNM` (15 s at most; a click skips it; no Iris: the status screen with the setup bars as before).
 2. Phone connects over WiFi → sends UTC time, date, UTC offset, latitude, longitude, altitude
-   (from phone GPS + clock); or typed on the LCD. With no phone, a Link on a hotspot with internet sets the date
+   (from phone GPS + clock); or typed on the LCD. With no phone, Iris on a hotspot with internet sets the date
    and time from SNTP (§6 "Time sources"); the site stays the last one stored, but counts only once set or confirmed.
 3. **Home** at the OAE marks by eye (§4a): RA counterweight down, DEC along the polar axis, Set home; ALT to |latitude|
    and AZ by the knobs (polar alignment refines both later).
 4. Track here / GoTo (locked until 2 and 3 are done since this power-up, §4a). The phone's Adjust > Align aligns from the sky and tests on a bright star (§6, §7
    "Alignment").
 
-## 6. OAFE Link (ESP32, `firmware/link/`)
+## 6. OAC Iris (ESP32, `firmware/iris/`)
 
-One **ESP32-S3 CAM** board (8 MB PSRAM) on the telescope does camera and Link. Arduino on
+One **ESP32-S3 CAM** board (8 MB PSRAM) on the telescope does camera and link. Arduino on
 PlatformIO (FreeRTOS underneath). It is linked to the Robin E3's USART2 by a **standard USB-C cable
 that carries serial and 15 V (the camera module's own Mini-360 makes 5.1 V from it), not USB** (two free GPIOs at the ESP32 end, 220 Ω on each
 data line at the controller end; [wiring.md](wiring.md), safety note in the README). The ESP32 end is
-GPIO41 (RX) and GPIO42 (TX) on UART1. WiFi feeds the Drive through one arbiter that several clients
+GPIO41 (RX) and GPIO42 (TX) on UART1. WiFi feeds Motus through one arbiter that several clients
 share (below):
 
 - **Network.** It joins a phone's hotspot as a station: up to 5 saved hotspots (SSID/password, one NVS
   blob; the single hotspot of earlier versions migrates on first boot). It scans, then tries the saved
   hotspots the scan saw, 10 s each, straight to the channel and BSSID of the strongest record the scan
   found; a lost link starts a new round. Scans wait while the mount is busy (a client command or motion in
-  the last 5 s, the Drive's own `:XU` motion state, a Link run, the focus) and are aborted as soon as anything moves
+  the last 5 s, Motus's own `:XU` motion state, an Iris run, the focus) and are aborted as soon as anything moves
   (not for reads). Own WiFi is **Auto** by
-  default (since v0.20; a stored choice is kept). At boot the Link raises no access point until the Drive's first `:XNG#` answer or 5 s without one (`cfg::kOwnWifiWaitMs`, then On; saved hotspots join meanwhile). Auto starts the access point only when no hotspot shows up within
-  ~20 s and stops it again once one has stayed linked for ~20 s with the mount at rest and no session, download, catalog build or update running; **On** always runs the access point, **Off** never starts it. A Link that gets no `:XNG` answer (no Drive) assumes On. Both phones are served the same way (`core/WifiPolicy`: `WifiPolicy`, `JoinCycle`).
+  default (since v0.20; a stored choice is kept). At boot Iris raises no access point until Motus's first `:XNG#` answer or 5 s without one (`cfg::kOwnWifiWaitMs`, then On; saved hotspots join meanwhile). Auto starts the access point only when no hotspot shows up within
+  ~20 s and stops it again once one has stayed linked for ~20 s with the mount at rest and no session, download, catalog build or update running; **On** always runs the access point, **Off** never starts it. An Iris unit that gets no `:XNG` answer (no Motus) assumes On. Both phones are served the same way (`core/WifiPolicy`: `WifiPolicy`, `JoinCycle`).
   - *Access point down* (Off, Auto before its fallback): the station is the only way in. Saved hotspots in
     list order (the priority), rounds every 10 s while nothing is joined, at once at boot, after a lost link
     or a list edit.
   - *Access point up: auto-join* (On, Auto after its fallback; AP+STA until a join; On keeps the access point, Auto stops it). A join
     moves the access point to the station's channel and a scan takes the radio off its channel for up to
-    100 ms at a time, so nothing scans while the mount moves (the Drive's own `:XU` state or a motion command in
+    100 ms at a time, so nothing scans while the mount moves (Motus's own `:XU` state or a motion command in
     the last 5 s) and nothing scans or joins while the
     access point has a client, and a client arriving aborts a running scan or try (not a failure); **Auto's** fallback
     access point is the exception (a join ends it, so clients hold nothing: the phone rejoins through the hotspot),
     except while the mount or the focus moves or a session, download, catalog build or update runs: then nothing starts,
-    and a scan or try already running ends at once (not a failure; the scan gap stays); a move started on the
-    Drive's LCD shows only in the next `:XU#` (up to 1 s). The first
+    and a scan or try already running ends at once (not a failure; the scan gap stays); a move started on
+    Motus's LCD shows only in the next `:XU#` (up to 1 s). The first
     scan runs 10 s after the access point comes up or its last client leaves, then every 60 s
     (`kAutoJoinFirstMs`, `kAutoJoinScanMs`); a lost link or a list edit skips the gap. The saved hotspots
     seen at -80 dBm or stronger are tried strongest first, the list order breaking ties (`kAutoJoinMinRssi`);
@@ -316,54 +316,54 @@ share (below):
   - `GET /api/info` carries the station: `sta` (SSID), `staIp`, `staRssi` (0 when not joined) and `join`
     (`idle`, `scanning`, `joining`); the Network page shows it as the hotspot link.
 - **Serving over plain HTTP, no certificates (D1).** The web app is built into the firmware (gzipped from `app/` at build time) and served from flash over
-  `http://<ip>` or `http://oafe.local` (mDNS, both modes); the LX200 pipe is a WebSocket `ws://` at
+  `http://<ip>` or `http://oac.local` (mDNS, both modes); the LX200 pipe is a WebSocket `ws://` at
   `/ws` on the same origin, and TCP :4030 carries raw LX200 for Stellarium. No HTTPS, no project CA,
   nothing to install on the phone. Because the page is plain HTTP there is no service worker (the app
-  loads from the Link each time) and the browser gives it no GPS (see the Pages hop below).
+  loads from Iris each time) and the browser gives it no GPS (see the Pages hop below).
   Guards: `/ws` and every `POST /api/*` (wifi, update, sd/format, cam, cam/session, focus, focus/auto) accept a browser request only when its
-  `Origin` is the Link itself (`http://oafe.local`, the station or access-point IP), so a page from
+  `Origin` is Iris itself (`http://oac.local`, the station or access-point IP), so a page from
   another site open on the phone cannot drive the mount; `/api/*` also checks `Host` (anti DNS
   rebinding), and so does the camera's live view on :81. A device on the WiFi is stopped by the WiFi password, not by these checks. A TCP :4030
   connection whose first byte is not `:`, `#`, `0x06` or `K` (the Celestron probe `Ka` of Stellarium Mobile) is closed (a web page cannot fetch it).
   At most 2 WebSocket and 2 TCP clients.
-  The Link pings each WebSocket client every 5 s and closes one that sent no frame for 12 s (a locked phone),
+  Iris pings each WebSocket client every 5 s and closes one that sent no frame for 12 s (a locked phone),
   so its slot and arbiter state free in about that time instead of after the TCP keepalive.
   Status pushes (`core/Push`, `net/Ws`, `app/push.js`): the page holds no HTTP polls. It names the topics it shows in one
   text frame, `{push info,mnt,cam,ses}` (info and mnt on every page; camera, session, guide and solve on Camera; focus and
-  autofocus on Adjust; saved networks, SD card and catalog on their Settings tabs; nothing while hidden), and the Link
+  autofocus on Adjust; saved networks, SD card and catalog on their Settings tabs; nothing while hidden), and Iris
   sends each topic's GET body as a binary frame `<topic> <json>` at once, when it changes (checked every second; info's
-  `staRssi` jitter does not count) and at least every 10 s; `mnt` (`GET /api/mount`: `{"xu","ra","dec","age"}`, the
-  Link's own last `:XU#`, `:GR#`, `:GD#` replies without `#` and the ms since that `:XU#` reply) goes right after each
-  fresh reply pair and otherwise every second even unchanged (a heartbeat: its growing `age` tells a deaf Drive from a quiet one; the page's 4 s stale rule counts it
+  `staRssi` jitter does not count) and at least every 10 s; `mnt` (`GET /api/mount`: `{"xu","ra","dec","age"}`,
+  Iris's own last `:XU#`, `:GR#`, `:GD#` replies without `#` and the ms since that `:XU#` reply) goes right after each
+  fresh reply pair and otherwise every second even unchanged (a heartbeat: its growing `age` tells a deaf Motus from a quiet one; the page's 4 s stale rule counts it
   plus the time since the frame came), and while it comes the page sends no `:XU#`/`:GR#`/`:GD#` polls (a tap's own
-  `:XU#` read before a start stays; a Link without the topic, or 5 s without a frame, gets the old polls); one frame per httpd work item, never while LX200 replies
+  `:XU#` read before a start stays; an Iris build without the topic, or 5 s without a frame, gets the old polls); one frame per httpd work item, never while LX200 replies
   wait, each send waiting at most 100 ms (nothing taken: next round; part taken: the client is closed); the guider's
   state is read only if its mutex is free. LX200 replies stay text frames and an unsubscribed socket (a v0.17 page) gets
   no push. A page that gets no push, or none for a topic for 25 s, polls the GET routes as before; after its own POST to
   a route it ignores that topic's pushes until 1.5 s after the answer. Update progress (`/api/update`,
-  `/api/robin/...`) stays on HTTP polls.
-- **Activity banner (`GET /api/jobs`, push topic `jobs`, `POST /api/jobs/cancel`).** One strip above STOP lists what the
-  Link runs: `{"jobs":[{"kind":"light|dark|restack|link|drive|all|catalog","state":...,"cancel":bool,...}]}`
-  (`core/Jobs`, built from the status accessors of `hw/Session`, `net/Update`, `hw/RobinUpdate`, `hw/Catalog`; `jobs` is
+  `/api/motus/...`) stays on HTTP polls.
+- **Activity banner (`GET /api/jobs`, push topic `jobs`, `POST /api/jobs/cancel`).** One strip above STOP lists what
+  Iris runs: `{"jobs":[{"kind":"light|dark|restack|iris|motus|all|catalog","state":...,"cancel":bool,...}]}`
+  (`core/Jobs`, built from the status accessors of `hw/Session`, `net/Update`, `hw/MotusUpdate`, `hw/Catalog`; `jobs` is
   on every page). `cancel` says whether the job is still before its safe point; `POST /api/jobs/cancel {"kind":...}`
-  (restack, link, drive, all, catalog) stops it, or answers `409 notnow` (past that point) / `409 nojob`. The rules
-  (`cancelVerdict`): a Link update only before its first OTA write, a Drive update until the Drive enters its loader
-  (the cancel and that hand-over meet under one lock), Update all in its Drive download step, a catalog build while it
+  (restack, iris, motus, all, catalog) stops it, or answers `409 notnow` (past that point) / `409 nojob`. The rules
+  (`cancelVerdict`): an Iris update only before its first OTA write, a Motus update until Motus enters its loader
+  (the cancel and that hand-over meet under one lock), Update all in its Motus download step, a catalog build while it
   downloads or waits (its finished tile files go, the page's confirm says so). A session or dark run stops through its
   own `POST /api/cam/session {"stop":true}`. The page confirms every stop (Stop / Keep going).
 - **One controlling phone (m12, `core/Prime`, `net/Prime`, `app/prime.js`; design `plans/m12-prime-phone/design.md`).**
-  The first page to open `/ws` with a phone id (`/ws?id=<16 hex>`, kept per origin in `localStorage` `oae-pid`) becomes
+  The first page to open `/ws` with a phone id (`/ws?id=<16 hex>`, kept per origin in `localStorage` `oac-pid`) becomes
   the prime phone, stored in NVS (`prime`); until then every client controls. Other pages watch:
   - They read every GET and push, press STOP (`:Q#` on the WebSocket, a directional `:Qx#` is dropped; `POST /api/stop` without a socket, the docked
     STOP's `{"stop":true}` on `/api/guide`, `/api/cam/solve`, `/api/focus/auto`, `/api/focus`), and may tap
     Take control.
   - Every other POST answers `409 notprime` (`http::controlAllowed` in `readPost` and on the upload routes). The
-    signed Link image upload (`/api/update?...`, the built-in `/update` page) is open to every phone, so a broken page
-    never locks the Link.
+    signed Iris image upload (`/api/update?...`, the built-in `/update` page) is open to every phone, so a broken page
+    never locks Iris.
   - Their other LX200 commands are answered by the arbiter in their own shape (`:MS#` `1Not in control#`) before
     anything sees them (`prime::watchCmd`, a default-deny read list).
   - GETs that take something are control too: the `:81` live view (`?id=`), `/api/cam/frame?img=1`, lease renewals.
-    A tool's such GET (no `Origin`) sends `X-OAFE-Tool: 1` (a navigation, an `<img>` or a cross-site page cannot set it).
+    A tool's such GET (no `Origin`) sends `X-OAC-Tool: 1` (a navigation, an `<img>` or a cross-site page cannot set it).
   - Watchers hold at most one of the two WebSocket slots, so the prime always gets one.
 
   Takeover: `POST /api/prime {"take":true}`. With the prime's socket live (open, or closed under 5 s ago), the prime
@@ -371,44 +371,44 @@ share (below):
   socket it hands over at once. The requester keeps its request by polling `GET /api/prime`. A handover kicks the old
   prime's sockets (its held runs end) and lapses its leased runs. Clients without `Origin` (tools, the self-test), TCP
   :4030 and the USB console always control; each Stellarium move or Sync shows on the prime page with Stop (push topic
-  `prm`). No endpoint ever gives the stored id. It coordinates people at one rig, not access control. The Drive LCD is
+  `prm`). No endpoint ever gives the stored id. It coordinates people at one rig, not access control. Motus's LCD is
   never gated; refusing LX200 moves during an LCD move is a later task.
 - **First run and default WiFi (D7).** With no hotspot stored, the own access point comes up at once
-  as **`OAFE-Link`**, password **`oafe12345`**. Join it, open `http://192.168.4.1` (or
-  `http://oafe.local`) and change the password on the Network page (the app shows a banner while the
+  as **`OAC-Iris`**, password **`oac12345`**. Join it, open `http://192.168.4.1` (or
+  `http://oac.local`) and change the password on the Network page (the app shows a banner while the
   default is still in use). The phone hotspots are added, removed and reordered there too
-  (`GET`/`POST /api/wifi`; passwords never leave the Link).
-- **Phone updates (`/api/update`), signed images only.** App and Link ship in one image
-  (`firmware/link/tools/embed_app.py`, a PlatformIO pre-script, gzips `app/` into a generated header at every build:
+  (`GET`/`POST /api/wifi`; passwords never leave Iris).
+- **Phone updates (`/api/update`), signed images only.** App and Iris ship in one image
+  (`firmware/iris/tools/embed_app.py`, a PlatformIO pre-script, gzips `app/` into a generated header at every build:
   `tools/app_bundle.py` turns the ES modules into one script and puts it, with `style.css`, inline into index.html: the
-  whole page is one request (the Link has few sockets); the other languages stay `lang/<code>.<hash8>.js`, loaded on
+  whole page is one request (Iris has few sockets); the other languages stay `lang/<code>.<hash8>.js`, loaded on
   demand, immutable; index.html is no-cache (revalidated on every open, a 304 of a few bytes, so a
-  cached page never outlives the Link's, even after a rollback), manifest.json and the icon are cached 7
+  cached page never outlives Iris's, even after a rollback), manifest.json and the icon are cached 7
   days; every file has an ETag (SHA-256 of its raw bytes) and answers If-None-Match with 304; `/api/info` `"page"`
   carries the build fingerprint the bundle also holds, and `app/fresh.js` refreshes a shell from another build once
   (a second guard); an unknown `/app.*.js` gets a stub that does the same; both retry and then show "Could not load the
-  page from the Link" with a Reload button instead of reloading blindly, and an inline watchdog in index.html shows the
+  page from Iris" with a Reload button instead of reloading blindly, and an inline watchdog in index.html shows the
   same message when the script has not started within 8 s; a language file that fails is retried under a new URL
   (`?r=n`), then a banner says so), published
-  as the GitHub release assets `bridge-firmware.bin` and `bridge-firmware.bin.sig`. Release images are built only by GitHub Actions
+  as the GitHub release assets `iris-firmware.bin` and `iris-firmware.bin.sig`. Release images are built only by GitHub Actions
   (`.github/workflows/release.yml`, from the tag) with `tools/build_release.sh`: a clean `git worktree` export with
-  `-DOAFE_RELEASE`, which stops the build (`#error`) if a git-ignored local config (WiFi passwords, a personal
+  `-DOAC_RELEASE`, which stops the build (`#error`) if a git-ignored local config (WiFi passwords, a personal
   controller setup) is present; build paths are stripped and every image is leak-scanned before it is uploaded and
   again before it is signed locally (`docs/releasing.md`).
   - *Signature.* The release step signs the image with an Ed25519 key that never enters the repo
     (`tools/sign_release.py`, wiki Updates "Releases", `docs/wiki/Updates.md`): the `.sig` is `<version>:<128 hex digits>`, the Ed25519 signature
-    over SHA-512("oae-bridge " + version + NUL + SHA-512 of the whole `.bin`). The tool takes the version from the
-    image's own marker (`OAFE_BRIDGE_VERSION=...`, `core/Version.hpp`), so the version cannot be swapped. The Link
+    over SHA-512("oac-iris " + version + NUL + SHA-512 of the whole `.bin`). The tool takes the version from the
+    image's own marker (`OAC_IRIS_VERSION=...`, `core/Version.hpp`), so the version cannot be swapped. Iris
     hashes every image while it writes it to the OTA slot and selects the slot only when the signature checks out
     against `cfg::kReleasePubKey` (`core/ImageSig`, verify only, after TweetNaCl, public domain); an unsigned or
     wrongly signed image is refused (`signature`, `nosig`) and the old image keeps running (the Update library writes
     the image's first 16 bytes only at the end, so a refused one is never bootable).
-  - *Drive images.* `robin-robin_e3-firmware.bin` (the app) and `robin-robin_e3-full.bin` (loader + app) are signed with
-    the same key over SHA-512("oafe-robin " + version + NUL + SHA-512 of the file) (same `.sig` format; the version is
-    the release's, from `Version.hpp`), so a Link signature never passes for a Drive image or the other way round.
-    The Link checks the app's signature before it installs it, and the OAFE loader checks it again before it commits
+  - *Motus images.* `motus-robin_e3-firmware.bin` (the app) and `motus-robin_e3-full.bin` (loader + app) are signed with
+    the same key over SHA-512("oac-motus " + version + NUL + SHA-512 of the file) (same `.sig` format; the version is
+    the release's, from `Version.hpp`), so an Iris signature never passes for a Motus image or the other way round.
+    Iris checks the app's signature before it installs it, and the OAC loader checks it again before it commits
     it (below); `tools/installer.py --release` verifies the full image before it flashes it.
-  - *No silent rollback.* An image whose signed version is not newer than the running Link (an older release with
+  - *No silent rollback.* An image whose signed version is not newer than the running Iris (an older release with
     known bugs, or a reinstall) is refused (`older`) unless the request says so (`"downgrade":true`, upload
     `&downgrade=1`); the page asks the user first and names both versions. A downloaded release's signed version
     must also match its tag. Hardware anti-rollback (the IDF secure-version eFuse) is not used: burning eFuses cannot
@@ -416,7 +416,7 @@ share (below):
   - *From GitHub (online).* With the station joined to a hotspot (the only way out; the access point alone has no
     internet) `POST /api/update {"check":true}` reads the latest release's tag from github.com's redirect of
     `/releases/latest`, and `{"github":"latest"}` or `{"github":"vX.Y.Z"}` downloads `/releases/download/<tag>/`
-    `bridge-firmware.bin.sig`, then the `.bin`, over HTTPS (the IDF certificate bundle; the Link has no clock, so
+    `iris-firmware.bin.sig`, then the `.bin`, over HTTPS (the IDF certificate bundle; Iris has no clock, so
     certificate dates are not checked) in a task of its own; `GET /api/update` reports the phase (idle, checking,
     downloading, verifying, done, failed), current and latest version, bytes, `internet`, `quiet` and `rebooting`.
     No GitHub API (no JSON, no rate limit). The download takes one socket from the httpd pool. A release from before
@@ -427,27 +427,27 @@ share (below):
     never touches the page's phase or error) on each new hotspot connection and then every 6 h while joined; a failed
     check is tried again after 10 min, a busy outbound slot after 30 s (`core/UpdateApi` `OnlineTimer`). It never
     installs. `GET /api/info` carries `"newer":"vX.Y.Z"` (else `""`), so the page shows a banner and a dot on
-    Settings > Update. It also carries `"driveOld"`: the Drive (its `:XNV#`) is older than this Link or than that
-    latest release, so the banner ("Drive firmware update available") stays after a Link-only update or an upload
+    Settings > Update. It also carries `"motusOld"`: Motus (its `:XNV#`) is older than this Iris or than that
+    latest release, so the banner ("Motus firmware update available") stays after an Iris-only update or an upload
     until both match.
-  - *Update all.* One job of the Link (`hw/RobinUpdate` `Job::All`; the page's **Update all**, `POST
-    /api/robin/update {"install":"all"}`, the console's `update all`) takes both parts to the channel's latest release,
-    the Drive first. Both images are downloaded and checked before anything changes: the Drive image first (PSRAM,
-    then `/OAFE/FIRMWARE`), then the Link image streamed into the inactive OTA slot, signed but not selected
+  - *Update all.* One job of Iris (`hw/MotusUpdate` `Job::All`; the page's **Update all**, `POST
+    /api/motus/update {"install":"all"}`, the console's `update all`) takes both parts to the channel's latest release,
+    Motus first. Both images are downloaded and checked before anything changes: the Motus image first (PSRAM,
+    then `/OAC/FIRMWARE`), then the Iris image streamed into the inactive OTA slot, signed but not selected
     (`net/Update` `stage`: the Update library still holds its first 16 bytes, so it is not bootable; staged last so its
-    4 KB internal sector buffer is not held through the Drive's TLS sessions). Then the Drive install (settings backup,
-    loader, until `:XNV#` reports the new version), then `update::select()` selects the slot and the Link restarts
-    once the mount is quiet. A part already on the release is skipped (`core/RobinFw` `allPlan`); one ahead of it
-    goes back only with `downgrade`. Any failure before the restart drops the staged image: the Link stays as it was
-    and the Drive can be retried. Mixed versions stay allowed both ways. `GET /api/robin/update` reports it as
-    `"all":{phase,step,steps,name,percent,link,drive,error}` (steps `link`, `drive`, `install`, `restart`).
+    4 KB internal sector buffer is not held through Motus's TLS sessions). Then the Motus install (settings backup,
+    loader, until `:XNV#` reports the new version), then `update::select()` selects the slot and Iris restarts
+    once the mount is quiet. A part already on the release is skipped (`core/MotusFw` `allPlan`); one ahead of it
+    goes back only with `downgrade`. Any failure before the restart drops the staged image: Iris stays as it was
+    and Motus can be retried. Mixed versions stay allowed both ways. `GET /api/motus/update` reports it as
+    `"all":{phase,step,steps,name,percent,iris,motus,error}` (steps `iris`, `motus`, `install`, `restart`).
   - *From files (offline).* The Update form and the built-in page `/update` (a broken app page never leaves USB as
     the only way back) take both files: the body is the `.bin`, the `.sig` text goes in the query
     (`?target=app&sig=<version>:<hex>`); a request without it, or an older version without `downgrade=1`, is refused
     before the body is read.
   - *Gate.* An update (upload or GitHub install; a check is always allowed) is refused (409 `mount busy`) and its
-    reboot waits while the mount is not quiet: a client command pending, a motion command in the last 5 s, the
-    Drive's `:XU` state moving (GoTo, park, home, manual slew), the Link's focus or autofocus moving, or
+    reboot waits while the mount is not quiet: a client command pending, a motion command in the last 5 s,
+    Motus's `:XU` state moving (GoTo, park, home, manual slew), Iris's focus or autofocus moving, or
     an imaging session. One image at a time (409 `busy`). An upload slower than 120 s in all is dropped. A refusal
     sends its reply, then a FIN, then reads and drops at most 64 KB of the body; a big body refused late can still
     end in a reset, so the page asks `GET /api/update` (`quiet`, `current`) before it uploads and stops on its own.
@@ -461,27 +461,27 @@ share (below):
   may take a while on a big card. FatFs here has no exFAT, so a new card over 32 GB shows `"error":"unformatted"`
   (after 3 failed mounts in a row) until it is formatted.
   - *Folder check at every mount* (boot, card inserted, after a format; `core/SdCheck`, the SD task before the card is
-    published as mounted, so nothing else touches it yet). First the layout: a card with the marker `/OAFE/LAYOUT` is
-    the Link's; without it, everything under `/OAFE` is scanned and only what the Link makes may be there
+    published as mounted, so nothing else touches it yet). First the layout: a card with the marker `/OAC/LAYOUT` is
+    Iris's; without it, everything under `/OAC` is scanned and only what Iris makes may be there
     (`NIGHTS/<night>/{STACKED/<run>.jpg, RAWS/<run>/, DARKRUNS/<run>/}`,
     `DARKS/*.fits|*.txt`, `DARKS/RUNS/<run>/`, files in `CATALOG`, `FIRMWARE`, `BACKUP`, `LOGS`, `boot-check.txt`, `*.part`; run folders' own files
-    are not looked into; nothing outside `/OAFE` is looked at). Anything else (an older layout's `SESSIONS`, `SHOTS`, `RAW`,
+    are not looked into; nothing outside `/OAC` is looked at). Anything else (an older layout's `SESSIONS`, `SHOTS`, `RAW`,
     `STACK`, `DARK`, another tool's files), or a folder that cannot be read, makes the layout unknown (the scan stops
     after more than 8 such entries): nothing is written, not even the folders or `boot-check.txt`; `sd::writable()`
-    stays false, so every writer (sessions, re-stack, darks, catalog builds and uploads, Drive update
+    stays false, so every writer (sessions, re-stack, darks, catalog builds and uploads, Motus update
     downloads and backups, deletes) refuses with `"layout"`, while reads go on (`sd::mounted()`: solves, catalogs,
-    lists, downloads, backups, the Drive image). The phone offers Format (the format below) or Use anyway
-    (`POST /api/sd/layout {"confirm":"use"}` -> 202: the marker first, then the check as the Link's card; a marker that
+    lists, downloads, backups, the Motus image). The phone offers Format (the format below) or Use anyway
+    (`POST /api/sd/layout {"confirm":"use"}` -> 202: the marker first, then the check as Iris's card; a marker that
     cannot be written leaves it unknown with `"error":"marker"`; 400 invalid, 403 origin, 409 busy | notpending, 503
     nocard). The unknown entries stay untouched and are never listed. An empty card (a fresh format) or one holding only
-    the Link's files gets the marker at once (a failed write: `"error":"marker"` too). No
+    Iris's files gets the marker at once (a failed write: `"error":"marker"` too). No
     migration of older layouts: nothing is renamed or moved at mount (decision 2026-12-07). Then the expected tree
-    `/OAFE`, `/OAFE/NIGHTS`, `/OAFE/DARKS`, `/OAFE/CATALOG`, `/OAFE/FIRMWARE`, `/OAFE/BACKUP`, `/OAFE/LOGS`: a missing folder is
-    made (a file in its way is an error, left as it is); leftover `*.part` files (the catalog's) in `CATALOG`, `DARKS`, `FIRMWARE`, `BACKUP` (never `/OAFE` itself) are
-    removed (at mount no writer can hold one, and the Link has no clock to compare dates); a catalog swap cut by a
+    `/OAC`, `/OAC/NIGHTS`, `/OAC/DARKS`, `/OAC/CATALOG`, `/OAC/FIRMWARE`, `/OAC/BACKUP`, `/OAC/LOGS`: a missing folder is
+    made (a file in its way is an error, left as it is); leftover `*.part` files (the catalog's) in `CATALOG`, `DARKS`, `FIRMWARE`, `BACKUP` (never `/OAC` itself) are
+    removed (at mount no writer can hold one, and Iris has no clock to compare dates); a catalog swap cut by a
     power loss is finished or undone (`stars.bin.old`); a run folder in a night's `RAWS` or `DARKRUNS`, or in `DARKS/RUNS`, without its stack
     JPEG (`STACKED/<name>.jpg`; a dark run's in its folder) or FITS (`<name>.fits`, old form `stack.jpg`/`stack.fits`)
-    is listed, never removed. Nothing is ever deleted. The result goes to `/OAFE/boot-check.txt` and into
+    is listed, never removed. Nothing is ever deleted. The result goes to `/OAC/boot-check.txt` and into
     `GET /api/sd` as `"check":{"state":"unknown|errors|repaired|ok","created","removed","restored","unstacked",
     "errors","strangers","sessions":[...],"foreign":[...]}` (`foreign`: the first unknown entries). A card that answers
     but does not mount is never formatted on its own: `"check":{"state":"unreadable"}` and the page offers the Format
@@ -491,7 +491,7 @@ share (below):
     SNTP UTC seconds (0 before the clock is set) and the uptime. The newest 2160 samples (6 h, 12 bytes each) live in a PSRAM
     ring under a mutex; each sample also goes into a 12-deep queue (a full queue drops its oldest and counts it) to a
     writer task (core 0, idle priority + 1, a 4 KB stack in PSRAM: it never touches flash, so no permanent internal RAM) that appends one line through `sd::job`, only while `sd::writable()`, to
-    `/OAFE/LOGS/TEMP_<yyyymmdd>.csv` (UTC date of the sample; `TEMP_NODATE.csv` with no clock): header
+    `/OAC/LOGS/TEMP_<yyyymmdd>.csv` (UTC date of the sample; `TEMP_NODATE.csv` with no clock): header
     `utc,uptime_s,chip_c,camera_c`, `utc` as `YYYY-MM-DDTHH:MM:SSZ` (empty with no clock), `camera_c` empty with no
     reading; the file is opened and closed per line (a pulled card loses one line) and a file that does not end in a
     newline gets one first (a torn last line; readers skip a line that does not parse). No card: RAM only.
@@ -508,22 +508,22 @@ share (below):
     boot's first sample (`core/TempLog csvRows`, a torn or unparsable row is skipped) and puts them in the ring before it
     (`Ring::prepend`, the oldest drop when the ring is full). The ring is copied under the
     mutex into a second PSRAM buffer (the loop's push never waits for it: a busy mutex skips the ring push, the card still gets the sample), then sent in 1 KB chunks (never built whole in internal RAM). The files
-    API lists and downloads `OAFE/LOGS` (`text/csv`). An image older than this one treats `/OAFE/LOGS` as a foreign
-    folder (Format or Use anyway on the phone) only on a card without the `/OAFE/LAYOUT` marker: a marked card skips the
-    scan, and the marker is written for every empty or Link-only card. `TEMP_NODATE.csv` collects every boot with no clock
+    API lists and downloads `OAC/LOGS` (`text/csv`). An image older than this one treats `/OAC/LOGS` as a foreign
+    folder (Format or Use anyway on the phone) only on a card without the `/OAC/LAYOUT` marker: a marked card skips the
+    scan, and the marker is written for every empty or Iris-only card. `TEMP_NODATE.csv` collects every boot with no clock
     (own access point only): the `uptime_s` column going back down marks a reboot.
   - *The nights tree* (`core/Nights`; v0.21). Every name is UTC; the night is the local date of the evening, from
     10:00 local solar time (`nightOf`: the date of `utc + lon/15 h - (12 h - cfg::kNightSwitchBeforeNoonH)`, the
-    longitude the Link reads from the Drive with `:Gg#` at boot and after a client's `:Sg`), noon to noon UTC with no
-    site; a run's night is decided at its start (the site goes into its request). The clock: the phone's `time` in the POST, else the Link's SNTP clock, else none: `NODATE` and `S<nnnn>` heads
+    longitude Iris reads from Motus with `:Gg#` at boot and after a client's `:Sg`), noon to noon UTC with no
+    site; a run's night is decided at its start (the site goes into its request). The clock: the phone's `time` in the POST, else Iris's SNTP clock, else none: `NODATE` and `S<nnnn>` heads
     from one counter (scanned at mount over NODATE's RAWS, STACKED and DARKRUNS, and DARKS/RUNS). `x` is the gain, `n` the count; a
     single shot (the Camera page's camera button) is a session of one frame, `n1`: there is no shots folder.
     ```
-    /OAFE/NIGHTS/<YYYY-MM-DD|NODATE>/STACKED/<base>.jpg                     the stacked JPEGs (nights stackJpg)
-    /OAFE/NIGHTS/<night>/RAWS/<base>/       <base>_001.fits ..., <base>.fits, <base>.txt (named as its JPEG)
-    /OAFE/DARKS/<exp>s_x<gain>_b2ispB_<notemp|t<C>>.fits + .txt               master darks, shared by every night (mode and temperature keys)
-    /OAFE/DARKS/RUNS/<base>/                 a dark run: the same with <base>.jpg in it (preview; a stack FITS only when the master was kept, else it is in DARKS)
-    /OAFE/NIGHTS/<night>/DARKRUNS/<base>/   an older Link's dark run (read, listed, deleted, re-stacked; never written or moved)
+    /OAC/NIGHTS/<YYYY-MM-DD|NODATE>/STACKED/<base>.jpg                     the stacked JPEGs (nights stackJpg)
+    /OAC/NIGHTS/<night>/RAWS/<base>/       <base>_001.fits ..., <base>.fits, <base>.txt (named as its JPEG)
+    /OAC/DARKS/<exp>s_x<gain>_b2ispB_<notemp|t<C>>.fits + .txt               master darks, shared by every night (mode and temperature keys)
+    /OAC/DARKS/RUNS/<base>/                 a dark run: the same with <base>.jpg in it (preview; a stack FITS only when the master was kept, else it is in DARKS)
+    /OAC/NIGHTS/<night>/DARKRUNS/<base>/   an older Iris's dark run (read, listed, deleted, re-stacked; never written or moved)
     <base> = <target>_<exp>s_x<gain>_n<count>_<yyyymmddhhmmss>   (core/Session sessionId; NT, auto<exp>s, DARK; S<nnnn> with no clock)
     ```
     The target is cut to `[A-Za-z0-9-]`, 16 at most (`NT` is refused: it names no target); the exposure text is the
@@ -538,20 +538,20 @@ share (below):
     `count`, `start_utc`, `night_noon_utc` (with a site only when the location setting lets the longitude out, from that
     longitude), `start_local` with the page's offset, `target_name`, `site_lat`/`site_lon`
     only as the location setting allows, `mount_ra`/`mount_dec` when fresh, `camera` (eyepiece|finder), `optics`,
-    `link`, `drive` (its `:XNV#` version)), then the human log, then the end keys
+    `iris`, `motus` (its `:XNV#` version)), then the human log, then the end keys
     (`frames_saved`, `end_utc`, `end_reason` = `done`, `cancel`, `nudge` or an error token, `end_local`, `guide_rms`
     RA/Dec/total arcsec over the guider's last `guide_rms_n` corrections (at most 60) or `none`, `sat_max_pct`,
     `sat_frames` over 1 %) and the stack's (`dark` or
     `master`, `frames_kept`, `stack`); a re-stack appends a block starting `restack=` (a reader takes the last value of a
     key).
 - **Star catalog (`/api/catalog`, `hw/Catalog`, `core/Catalog`, `core/Tycho`).** The plate solver's
-  `OAFE/CATALOG/stars.bin` lives on the Link's card only (never the Drive). Tycho-2 is CC BY-NC 3.0 IGO data (credit
+  `OAC/CATALOG/stars.bin` lives on Iris's card only (never Motus). Tycho-2 is CC BY-NC 3.0 IGO data (credit
   Høg et al. 2000, CDS), not under the code's licence, and the project never ships or redistributes it: the user's
-  own Link downloads it from CDS and builds the file, or the user uploads or copies one made on a PC with
+  own Iris downloads it from CDS and builds the file, or the user uploads or copies one made on a PC with
   `make_catalog.py`. Every write goes to `stars.bin.part` through SD jobs, is checked (the header's layout must add up
   to the exact file size) and hashed (SHA-256) on the way in, then swapped in (`stars.bin` -> `.old`, `.part` ->
   `stars.bin`, `.old` removed) with a sidecar `stars.bin.sha256` (hash, size, date; a later card-reader copy is not
-  mistaken for it). A Link-built file hashes the same as a PC build with the same defaults.
+  mistaken for it). An Iris-built file hashes the same as a PC build with the same defaults.
   - *Build* `POST /api/catalog {"build":true}`, only on the user's tap (about 160 MB of their mobile data): while the
     card has no good catalog and the hotspot is joined, `GET /api/info` says `"catMissing":true` and the page shows a
     banner offering it. A started build that stops for now is tried again (a soft failure after 10 min, waiting after
@@ -562,7 +562,7 @@ share (below):
     deflate stream through the ROM's tinfl into a 32 KB window (the stream's end ends the file; the gzip trailer's
     length and CRC-32 are only logged, as the ROM tinfl keeps its read-ahead bytes), each 207-byte record parsed exactly as `make_catalog.py` (fields as Python's
     `float()`, proper motion to 2027.0, VT else BT to 12.0, tile, half-to-even rounding) into 12-byte records in
-    `OAFE/CATALOG/tycNN.part`, renamed `tycNN.bin` when whole: the finished files are the progress record, so a reboot,
+    `OAC/CATALOG/tycNN.part`, renamed `tycNN.bin` when whole: the finished files are the progress record, so a reboot,
     a lost link or a pause resumes at the first missing one. Then the assembly: counts per tile from one pass over the
     temp files, header, band table and tile starts, then the stars tile range by tile range (as many as a 3 MB PSRAM
     buffer holds, sorted as the script sorts), about 2.0 million stars, checked against the header and a minimum count,
@@ -581,18 +581,18 @@ share (below):
     "sha","phase":"idle|upload|build|waiting|done|failed","got","total","auto","step":"download|assemble","file",
     "files","found","eta","internet","piece","error"?}`; since v0.21 also `"what":"stars|objects|ids"` (the file the
     job is about), `"objects":{"present","count","bytes","source","sha","time","ver"}` and `"ids":{"present","stars"}`.
-  - *Tycho IDs* (v0.21, `stars.ids`): a 16-byte header (`OAETYCID`, version, stars) and one u32 per `stars.bin` record
+  - *Tycho IDs* (v0.21, `stars.ids`): a 16-byte header (`OACTYCID`, version, stars) and one u32 per `stars.bin` record
     in the same order, `TYC1 << 17 | TYC2 << 3 | TYC3` (0 = none), 8.0 MB for 2,008,703 stars; written by the same
     build (`core/Tycho`, byte-identical to `make_catalog.py`; Tycho ID as the last sort key, so `stars.bin` hashes as
     before) and swapped in the same card job after the new `stars.bin`. Any other `stars.bin` swap removes it first; it
     is used only while its count matches. Upload `?file=ids` (409 `count` when its header does not count `stars.bin`'s
     stars). Build temp files are `tidNN.bin` (16-byte records).
-  - *Object catalog* (v0.21, `objects.bin`, `core/Objects`, byte-identical to `firmware/link/tools/make_objects.py`):
+  - *Object catalog* (v0.21, `objects.bin`, `core/Objects`, byte-identical to `firmware/iris/tools/make_objects.py`):
     OpenNGC (CC BY-SA 4.0, by Mattia Verga and contributors) pinned to release v20260501 (`NGC.csv` and `addendum.csv`
     from raw.githubusercontent.com; `cfg::kOpenNgcFiles`, `objects::kSource` and the tool's URLs change together).
-    Built on the Link in the `oafe_cat` task slot only on the user's tap (`POST /api/catalog {"build":true,
+    Built on Iris in the `oac_cat` task slot only on the user's tap (`POST /api/catalog {"build":true,
     "file":"objects"}`, about 4 MB, no resume, fewer than 10,000 objects is `count`), or uploaded (`?file=objects`, every
-    record walked as it arrives). A 40-byte header (`OAFEOBJ1`, version 2, objects, bytes, source text), then one
+    record walked as it arrives). A 40-byte header (`OACNOBJ1`, version 2, objects, bytes, source text), then one
     variable record per kept row (v2, little-endian, offsets in bytes): length u8 @0, RA u32 in 0.01 s @1, Dec i32 in
     0.1″ @5, magnitude i16 (V, else B) in 0.01 @9, major axis u16 in 0.1′ @11, minor axis u16 in 0.1′ @13, SurfBr i16 in
     0.01 mag/arcsec² @15, type u8 @17, Messier number u8 @18, then the id (`NGC 224`) NUL @19 and the common names; a
@@ -623,14 +623,14 @@ share (below):
   init (OV5640, OV2640, OV3660 and the driver's others), JPEG, two frame buffers in PSRAM sized for the sensor's
   largest frame. One camera task on core 0 owns the sensor (the esp32-camera driver's own capture task runs on core 1, `CONFIG_CAMERA_CORE1`, away from WiFi and lwIP, and the driver grabs with `CAMERA_GRAB_WHEN_EMPTY`: no capture while nobody reads frames, the live view drains the stale pair on start, autofocus drops two frames): init (at boot; after a failure only on
   `POST /api/cam {"init":true}`), settings, frame grabs and the MJPEG live view. The live view
-  (`http://<bridge>:81/stream`, `multipart/x-mixed-replace`) is its own small raw-socket server, not the main httpd,
+  (`http://<iris>:81/stream`, `multipart/x-mixed-replace`) is its own small raw-socket server, not the main httpd,
   so a slow viewer (dropped when a frame has not gone out within 2 s) never holds up a page, a WebSocket STOP or the loop; one viewer,
   another connection gets 503. `GET /api/cam` reports sensor, frame size, quality, exposure, gain, flips, viewer and
   `ntc` (the camera temperature sensor's setting, On by default, and its trusted reading, `hw/CamTemp`: a pin probe and 30 s of steady values first, else `c` null); `POST /api/cam` changes them (202, applied
   between frames; an `ntc`-only body is applied at once, also during a session, and never claims the camera). There is no capture route (v0.21.x): a single shot is an
   imaging session of one frame (`POST /api/cam/session` with count 1, below). No camera, or a failed init: `ok:false`,
   everything else works. The frame size and quality in `/api/cam` are the live view's only.
-- **Photo rule: the session RAW mode.** Every photo the Link keeps (session frames and stacks, single shots included;
+- **Photo rule: the session RAW mode.** Every photo Iris keeps (session frames and stacks, single shots included;
   dark runs and masters) uses the session RAW mode by default in the code, never a setting: hardware 2x2 binned ISP
   RAW set B, 1280x948, 8-bit (ruling 2026-12-09). A full-resolution mode, when added, is its own mode key. The guide
   loop, Frame loop and plate solve keep the full 2560x1920 SNR RAW frame (they keep no photo). A limit that keeps a
@@ -643,7 +643,7 @@ share (below):
   - RAW: the driver has no `PIXFORMAT_RAW` on the S3, so the camera task re-inits it in GRAYSCALE (one byte per pixel).
     Sessions, single shots and dark runs use the binned set: `FRAMESIZE_HD` with the vendored driver's size override
     (1280x948), two 1.2 MB frame buffers, sensor 2x2 hardware binning and the ISP's RAW mode with defect-pixel cleanup
-    only (set B, `OAFEMODE` `b2ispB`; Bayer GRBG, measured with the sensor's colour bar pattern on bin2 + set B; the
+    only (set B, `OACMODE` `b2ispB`; Bayer GRBG, measured with the sensor's colour bar pattern on bin2 + set B; the
     full-resolution SNR RAW reads BGGR); each frame is copied
     out of the driver's buffer before it is saved. The guide loop, Frame loop and plate solve keep the full-resolution
     setup: GRAYSCALE at 2560x1920 with one 4.9 MB frame buffer and SNR RAW (`0x501F=4`: no ISP lens correction, colour
@@ -674,7 +674,7 @@ share (below):
     (`darkpairs2`, `darkfrm2`; blank pairs = the defaults). The run is an on-demand task with a 4 KB PSRAM stack (it never writes flash; it suspends itself at its end and the
     next start deletes it with `vTaskDeleteWithCaps`), the check and the NVS save are short self-deleting tasks with an
     internal stack, like Optics' saver, created by the request; 503 lowmem when it cannot be created, and then nothing is held) calling `session::start(chain)` for
-    each pair without a master dark (one dark run of `frames` frames in `OAFE/DARKS/RUNS`, its UTC start the POST's
+    each pair without a master dark (one dark run of `frames` frames in `OAC/DARKS/RUNS`, its UTC start the POST's
     `time` plus the time since), under
     `session::holdBegin()` so `busy()` and `active()` stay true between pairs (camera settings wait: 409 session); any stop (`POST /api/cam/session {"stop"}`) ends the
     pair and the run (`holdCancelled`). A dark session that ends early or is stopped is not stacked (no partial master
@@ -685,12 +685,12 @@ share (below):
   - `GET`/`POST /api/cam/bench` (`hw/Bench`, `core/Bench`; m21 sky test, `plans/m21-sky-benchmark/design.md`). `POST
     {"test":"short"|"long","loc":"off"|"fuzzy"|"lat"|"exact"[,"time","tz"]}` -> 202 | 409 `busy` (a batch, dark run,
     session, stack or solve) | 409 `notpointed` (no solve or Centre round under 2 min old within 5' of NPS1 in J2000 with
-    no move since, `solve::lastFix`; the last `:XU#` not tracking; or the Drive's GoTo/Sync target in `:XU#` changed since
+    no move since, `solve::lastFix`; the last `:XU#` not tracking; or Motus's GoTo/Sync target in `:XU#` changed since
     the fix, an LCD GoTo too) | 503 `nocam`/card/`lowmem` | 400. The batch
     (PSRAM-stack task, as the dark run) checks each pair's master with the session's own pick (missing: `failed`, `err`
     `nodark`, `missing` `"25x2,25x4"`, before any exposure), then holds the camera and starts one session per pair
     (target `BENCH-NPS1`, 10 frames, `bench`, its `loc`, no guiding or dither); each run's text gets a `bench:` end line
-    (`end=ok|tracking|cancel|error|retried`, then `meth=oafe-bench <ver>`; the run's frames, stacks and EXIF also carry
+    (`end=ok|tracking|cancel|error|retried`, then `meth=oac-bench <ver>`; the run's frames, stacks and EXIF also carry
     `BENCHVER`, `core/Bench` `kBenchVer`, bumped by any change to the test). Tracking lost (the loop's `:XU#` not tracking, or a client move or STOP)
     stops a run still exposing with its frames stacked and starts no further pair. A short test whose stack says
     `SKYERR fewstars` is shot once more (`try` 2; the first run `end=retried` once the repeat ends `ok`, else `ok`: it stays the
@@ -699,7 +699,7 @@ share (below):
     {"result":{"night","id","meas":{"stars","fwhm","fwhmpx","bg","noise","snr","lim","limmag","sqm","limz","sqmz","am"}}}`
     (`lim` ADU/s, `limmag` and the stack's `sqm` raw, `limz`/`sqmz` the zenith values at airmass `am`, the phone's
     estimate k 0.25 mag; the three null for a run with location Off) (512 B at most; fixed
-    keys, finite plain numbers in range or null) appends `bench result: stars=... meas=oafe-measure 1` (null as `-`) to
+    keys, finite plain numbers in range or null) appends `bench result: stars=... meas=oac-measure 1` (null as `-`) to
     that run's text -> 202 `{"ok":true,"queued":true}` (the body checked on the httpd task; the append runs later in a
     short task through one `sd::job`, so a STOP never waits behind card work; a run that is missing, has no `bench:` line
     or says `end=run`/`retried` gets nothing, logged; the page re-reads `GET /api/images?group=bench`) | 409 `busy`
@@ -712,7 +712,7 @@ share (below):
     unless `"stack":false`. A stop while stacking ends the stack at its next strip or frame (`failed`, error `stopped`,
     no stack files, noted in session.txt); `POST /api/cam/stack` redoes it from the frames.
     Modes (v0.21, decisions 0001 and 0002 in `plans/archive/camera-page/decisions/`): the body above is **custom**;
-    **preset** `{"preset":true,"exp","gain","count":1|10|20[,"target","time"]}` (a Frame preset; the Link checks the pair
+    **preset** `{"preset":true,"exp","gain","count":1|10|20[,"target","time"]}` (a Frame preset; Iris checks the pair
     only for the dark advice, never to refuse); **Auto** `{"auto":true,"gain":1|2|4,"count":1|10|20[,"target","time"]}` (count 1: the camera button's single
     shot, any mode, with everything a session does).
     A flag that is not `true`, both flags, Auto with `exp`, `dark` or `stack` with either, other counts or gains: 400.
@@ -735,19 +735,19 @@ share (below):
     "id","dir","exp","count","done","stacked","error"?,"stack":"<dir>/<name>.jpg","fits":"<dir>/<name>.fits","sat":%,
     "over":bool[,"darkAdvice":{"exp","gain"[,"temp"[,"used","gap"]]}]}` (`exp` 0 while metering; `darkAdvice` after a complete
     Auto, custom or off-list preset light session with no master dark of its own temperature step; `temp` the run's step
-    with the sensor On, `used`/`gap` the other step's or the `notemp` master it subtracted instead; `fits`: a dark run's master `OAFE/DARKS/...`; both "" until written; `sat`: the last frame's pixels at 250 ADU or more,
+    with the sensor On, `used`/`gap` the other step's or the `notemp` master it subtracted instead; `fits`: a dark run's master `OAC/DARKS/...`; both "" until written; `sat`: the last frame's pixels at 250 ADU or more,
     percent, `over` above 1 %: the page warns "Overexposed"). Live view (503), autofocus and camera settings
     wait meanwhile (409); a phone update waits like for autofocus; the user's camera settings come back afterwards.
     Mount STOP does not stop imaging (it stops or pauses guiding). The guide loop and the Frame loop count as a session
     here (409 busy).
   - Files (the nights tree above): the id is the run folder's name, the `<base>` above, in its
-    night's `RAWS` (dark runs `OAFE/DARKS/RUNS`), its JPEG in the night's `STACKED`. `<base>_001.fits ...` (BITPIX 16,
+    night's `RAWS` (dark runs `OAC/DARKS/RUNS`), its JPEG in the night's `STACKED`. `<base>_001.fits ...` (BITPIX 16,
     BZERO 32768, ADU << 8, BAYERPAT GRBG, EXPTIME, GAIN, DATE-OBS per frame when the phone sent a time, OBJECT),
     `<base>.txt` (the key=value head, then settings, registers, timing, per frame: time, mean (the scene's light level), median,
     sd, min, max, zero and clipped counts, hot pixels (median + 20 ADU or more), stars, shift; then the stack's
     alignment, master dark, noise check, mean level and result),
     `<base>.fits` (BITPIX -32, mean ADU / 255, STACKCNT) and `<base>.jpg` (the full binned 1280x948 in
-    colour, `core/Stack` `StackLook` as `firmware/link/tools/stack_jpeg_proto.py`: three reads of the stack FITS after
+    colour, `core/Stack` `StackLook` as `firmware/iris/tools/stack_jpeg_proto.py`: three reads of the stack FITS after
     the strip loop (one open each, rows in order, 32 a card job, a 48-row ring, ~570 KB with the work block,
     `kMemStackJpeg`): (1) per Bayer phase the hot-pixel
     noise and a background model (medians of 48 px cells over the sensor's valid area, interpolated; skipped for a
@@ -782,18 +782,18 @@ share (below):
     binned run again: pass 1 reads each frame once (k refitted to today's matching master, sigma, stars and shifts, the
     hot list, the temporal sigma from frames 1-2), pass 2 is the stack above, the run's date from frame 1's `DATE-OBS`; a
     dark run's re-stack makes the master as its session would (the bias from the last `bias=` line of its text, written
-    as `OAFEBIAS`; with none, or fewer frames than the run's name counts, the master is kept; a master already there is
+    as `OACBIAS`; with none, or fewer frames than the run's name counts, the master is kept; a master already there is
     replaced only by a run strictly newer than the one that made it, its name's UTC start against the master's
     `DATE-OBS`); a full-resolution run is refused `oldrun`
     (503 `lowmem` when the stack buffers do not fit: `kMemStackPsram`, the peak over every N, ~5.8 MB at N = 20, and
     the largest strip buffer as one block; a session is checked for its own N, `memStackPsram(N)`).
-  - Master darks: a session with `"dark":true` (cap on, a dark run in `OAFE/DARKS/RUNS`) writes IMAGETYP DARK frames and stacks
-    them without alignment into `/OAFE/DARKS/<exp>s_x<gain>_b2ispB_<key>.fits` (`notemp`, or `t<C>` from the frames' median
+  - Master darks: a session with `"dark":true` (cap on, a dark run in `OAC/DARKS/RUNS`) writes IMAGETYP DARK frames and stacks
+    them without alignment into `/OAC/DARKS/<exp>s_x<gain>_b2ispB_<key>.fits` (`notemp`, or `t<C>` from the frames' median
     sensor reading in 5 C steps) with a `.txt` (exposure, gain, frames, run, start, bias)
     (`core/Session` `darkName`: the exposure as set in whole lines, so lights and darks of the same request meet; a run with at least as many frames
     replaces it, via a `.part` swap, a failed one leaves none) instead of the run's `stack.fits`; the colour JPEG stays in the run
     folder. A light stack takes the master `pickMaster` picks (its own step, the nearest within 10 C, `notemp`, none)
-    (`darkMatches`: float, 1280x948, IMAGETYP DARK, same gain, exposure within 0.5 %, same `OAFEMODE` and `OAFETEMP`) and calibrates
+    (`darkMatches`: float, 1280x948, IMAGETYP DARK, same gain, exposure within 0.5 %, same `OACMODE` and `OACTEMP`) and calibrates
     each frame with it at the frame's own sensor pixels before the shift (above), reading per strip the master rows the
     frames' shifts need (ADU x 256 in PSRAM, R + 64 rows); frames drifting more than 56 rows apart, no memory, or no
     match: not calibrated. session.txt says which. A dark run's frames go through the same combiner raw (no
@@ -807,16 +807,16 @@ share (below):
     clamped to 0.25..4; fewer than 20 such blocks (a dark, cap on, an empty field): no change. The optics settings'
     `wbR`/`wbB` (both > 0) replace the measured gains. The FITS data is never changed: session.txt and a second `HISTORY` card (the header
     written again in place, same size) give the gains. The MJPEG live view is the sensor's own ISP output
-    and is not white-balanced by the Link (no sensor registers written for it).
+    and is not white-balanced by Iris (no sensor registers written for it).
 - **Card files (`/api/cam/file`, `/api/files`, `/api/images`; `net/Files`, rules in `core/Files`).**
   The phone's Images page, the Camera page's Last stack links and Settings > SD card's folder list reach the card's
-  `OAFE/NIGHTS` (the nights, their `STACKED`, `RAWS`, `DARKRUNS` and one level of run folders; NIGHTS and a night
-  folder hold no reachable files), `OAFE/DARKS` (and `RUNS` with one level of dark run folders), `OAFE/BACKUP`, `OAFE/FIRMWARE` and `OAFE/LOGS`, nothing else: card-relative paths of
+  `OAC/NIGHTS` (the nights, their `STACKED`, `RAWS`, `DARKRUNS` and one level of run folders; NIGHTS and a night
+  folder hold no reachable files), `OAC/DARKS` (and `RUNS` with one level of dark run folders), `OAC/BACKUP`, `OAC/FIRMWARE` and `OAC/LOGS`, nothing else: card-relative paths of
   `[A-Za-z0-9._-]` parts (1..96 chars, no leading or trailing dot, no `..`), checked after %-decoding. One worker task
   (the old `camfile` task; now a 6 KB stack in PSRAM, as it never writes flash or NVS, logging its low-water mark)
   does every request, one at a time with one more waiting (503 busy beyond that; each holds its httpd session); GETs reach it through `httpd_req_async_handler_begin`, so the httpd task never touches the card and a
   WebSocket STOP never waits behind it; each card step is its own SD job, so session frame writes interleave.
-  `session::fileBusy()` (= `files::busy()`) holds a card format and the Link's reboot gate while it works.
+  `session::fileBusy()` (= `files::busy()`) holds a card format and Iris's reboot gate while it works.
   - `GET /api/cam/file?path=` the file at full size in 16 KB chunks (`cfg::kCamFileChunk`, a PSRAM buffer per
     download, 4 KB internal only when PSRAM has none: no standing internal buffer, the RAW re-init needs a ~30 KB
     internal DMA block), always
@@ -825,7 +825,7 @@ share (below):
     newest first). FAT
     keeps no order, so each page reads the whole folder through FatFs `f_readdir` (name, size and date in one pass, 64
     entries per SD job; a stat per name would rescan the folder) and keeps only the page (`core/Files` `Page`, PSRAM);
-    the next page starts below the last name. Dates come from FAT and count only when the Link's clock was set (SNTP
+    the next page starts below the last name. Dates come from FAT and count only when Iris's clock was set (SNTP
     over a hotspot with internet), else `time` is 0.
   - `GET /api/images` (v0.21, the Images page; query keys `offset`, `limit`, `per`, `night`, `group`, each at most once,
     values `[A-Za-z0-9-]`, else 400 `query`): the nights page `?offset&limit=1..5&per=1..10` ->
@@ -836,7 +836,7 @@ share (below):
     "time"}`. Nights newest first with NODATE on top; masters shortest exposure, then lowest gain. One pass per folder
     keeps the first `offset+limit` in order (`core/Files` `Window`); `offset+limit` <= 400.
   - `POST /api/files {"delete":"<path>"}` (a file, or a run folder: that whole run with its stacks) or `{"session":"<run
-    folder>"}` (the same; a dark run's master in `OAFE/DARKS` stays; a master's own delete takes its `.txt`; a night
+    folder>"}` (the same; a dark run's master in `OAC/DARKS` stays; a master's own delete takes its `.txt`; a night
     folder the run leaves empty goes too, with its empty group folders, unless a session runs; `"raw":true` with a dark
     run's folder, the page's Delete RAW: the worker checks the run's master dark first and answers 409 `nomaster`,
     nothing deleted, when it is not on the card) answers 202
@@ -846,7 +846,7 @@ share (below):
     task, no card access) `{"busy","deleting","last":"ok|failed|"}` for the page to wait on. A delete starts only when the worker is idle, so it never
     races a download (FatFs file locking is off).
   - Refusals: 409 `writing` for a folder being written (compared with ASCII case folded, as FAT does; the running
-    run's folder and its `STACKED` JPEG, `OAFE/DARKS` while it stacks, `OAFE/FIRMWARE` and `OAFE/BACKUP`
+    run's folder and its `STACKED` JPEG, `OAC/DARKS` while it stacks, `OAC/FIRMWARE` and `OAC/BACKUP`
     during a controller update, everything during a format; a night stays listable; a guide loop writes nothing;
     `/api/images` refuses by the folder it lists), 503 `nocard`, 400 `path`, 404 `gone`, 403
     `origin` for a delete from another page.
@@ -858,7 +858,7 @@ share (below):
   block keeps the pixel pitch (1.4 um, the OV5640 datasheet), the module lens focal length (3.6 mm default: OV5640
   modules ship 3.3-3.7 mm lenses; the old 1.4"/px estimate implied ~3.7 mm), afocal (default) or prime focus and the
   stack JPEG white balance, and the location setting (`off` by default, `fuzzy` whole degrees, `lat` latitude only,
-  `exact`: how much of the Drive's site the images and session texts carry, `core/Optics opticsSite`). One preset is active, always of the camera mode's kind (afocal presets have an eyepiece),
+  `exact`: how much of Motus's site the images and session texts carry, `core/Optics opticsSite`). One preset is active, always of the camera mode's kind (afocal presets have an eyepiece),
   or none (`active` -1: scale 0, so plate solving and polar alignment are refused with `nooptics`, the guider uses its
   calibration's scale and the FITS get no optics cards). Stored as one NVS blob (layout `OPT5` since v0.22: `OPT4` plus
   the location setting, an `OPT4` blob migrates with it off; `OPT4` since v0.21: each preset
@@ -872,7 +872,7 @@ share (below):
   (`2 f_lens tan(afov/2) / pitch`). Warnings (afocal): `pupil` when the exit pupil is over 1.1x the lens opening
   (`kOpticsLensOpeningMm`, ~1.5 mm: light lost, vignetting off the eye point), `field` when the circle is narrower than
   the frame height. Defaults (`opticsDefaults()`): empty, no telescope, lists or presets, only the camera hardware's
-  pitch (1.4 um) and lens (3.6 mm); a stored `OPT3` blob is never replaced, there is no reset request. Upgrade: v0.16.0 and older stored the optics only after an edit, so a Link that has earlier firmware's keys in NVS (`nets`, `ssid`, `appass`, `updch`, read before `wifi::begin` writes anything), no optics blob and no `optboot` marker gets `opticsLegacyKit()` (the old 76/700 kit) once, saved at once; a fresh Link stays empty. The first boot writes `optboot` either way, so a later boot never decides again.
+  pitch (1.4 um) and lens (3.6 mm); a stored `OPT3` blob is never replaced, there is no reset request. Upgrade: v0.16.0 and older stored the optics only after an edit, so an Iris unit that has earlier firmware's keys in NVS (`nets`, `ssid`, `appass`, `updch`, read before `wifi::begin` writes anything), no optics blob and no `optboot` marker gets `opticsLegacyKit()` (the old 76/700 kit) once, saved at once; a fresh Iris unit stays empty. The first boot writes `optboot` either way, so a later boot never decides again.
   - Removing an eyepiece or Barlow removes its presets and shifts the others' indices; when the active preset goes,
     the mode's first preset becomes active, or none. A camera mode change makes the new mode's first preset active (or
     none). Adding a preset while none is active (of that kind) makes it active.
@@ -887,7 +887,7 @@ share (below):
     what it rests on) re-reads `GET /api/optics` and refuses with a message while `busy`, else asks in the page's one
     confirm box ("Switch to 12.5 mm + 3x? Pixel scale 0.48"/px, plate solving and guiding use it.") and POSTs only
     after Switch; a removal that moved the active preset says what is in use now.
-  - Busy rule (Link): a POST that changes the active preset's pixel scale or camera position (switch, mode, telescope,
+  - Busy rule (Iris): a POST that changes the active preset's pixel scale or camera position (switch, mode, telescope,
     lens, pitch, an edit or removal under the active preset, `measured`, clear, `posPreset`) is refused with 409 `inuse`
     while an imaging session runs (`session::imaging()`), a solve, Centre or polar run goes (`solve::busy()`) or a guide
     calibration runs (`guide::calibrating()`); automatic guiding restarts with the new position's calibration instead.
@@ -904,7 +904,7 @@ share (below):
     Light frames and stacks also get the pointing, `OBJCTRA`/`OBJCTDEC` ('HH MM SS.s', '+DD MM SS'; the mount's
     `:GR#`/`:GD#` at the start, JNow precessed to J2000; only when a page showed the mount within 10 s and the start
     time is known), and the site cards `SITELAT`/`SITELONG` (degrees, north and east positive) only as the location
-    setting allows (`core/Optics opticsSite`; the latitude is the Drive's `:Gt#`, read by `SiteRead` right after
+    setting allows (`core/Optics opticsSite`; the latitude is Motus's `:Gt#`, read by `SiteRead` right after
     `:Gg#`). A re-stack copies frame 1's pointing and filters its site again with today's setting (only ever narrower).
     The header budget (one 2880-byte block) is full at the fullest light frame and stack: the 16-bit frames left out
     `BSCALE` (the default 1) and `DATAMIN`, the stack the JPEG white balance `HISTORY` card (the session text keeps it).
@@ -924,7 +924,7 @@ share (below):
     none),"camMode","eyes":[[fl,afov],...],"barlows":[...],"presets":[{"e","b","n","pos","ffl","scale","fovW","fovH",
     "mag","warn":[...]},...],"active","position","busy","opening","w","h","efl","scale","fovW","fovH","fRatio","exitPupil","mag",
     "trueField","circlePx","location","wbR","wbB","warn":[...]}` (the derived values of the active preset, 0 with none).
-- **Autoguiding (`/api/guide`).** One camera images and guides: the Link keeps a star field on the same pixels with
+- **Autoguiding (`/api/guide`).** One camera images and guides: Iris keeps a star field on the same pixels with
   LX200 guide pulses (`hw/Guide`, math and state machine in `core/Guide`). Its own idle+1 task runs the guider on what
   the camera task hands over (it never touches the sensor):
   - Automatic guiding (v0.21, `core/Guide GuideAuto`, run by the guide task every 200 ms and on each event; no phone
@@ -936,7 +936,7 @@ share (below):
     settle time (`settle`, 5 s, 2-120) once an `:XU#` whose poll went out after the move shows Tracking; a stop waits
     for a real transition (a fresh not-tracking reply or a client `:MT1#`, then a fresh Tracking). A failed run is not
     retried until the next interruption. At the finder the loop yields (`paused:busy`, then a settle) to solves (Align,
-    polar, Centre), autofocus and Link or Drive installs, and to Live view (a refused stream request or
+    polar, Centre), autofocus and Iris or Motus installs, and to Live view (a refused stream request or
     `POST /api/cam` stamps a 15 s claim, `cam::liveHeld`); their refusals and the update gates leave the automatic loop
     out (`guide::autoLoop`), and `POST /api/cam` answers 409 `guiding` meanwhile.
   - Source `session`: after each imaging session frame, its star-field offset (the stacker's binned stars and pair
@@ -950,9 +950,9 @@ share (below):
   - One calibration per camera position (`GuidePosCal`: the calibration, the pixel scale it was made at, its UTC date),
     stored in NVS `GDE2` with the settings and prefs (a `GDE1` calibration becomes the eyepiece's, at that boot's optics
     scale). v0.22 keeps each one's mount DEC and recalibrate baseline in its own key `gdCalX` (`GuideMeta`, keyed to the
-    calibration's date and RA rate), so a v0.21 Link still reads `GDE2` after a downgrade, and a calibration it makes
+    calibration's date and RA rate), so v0.21 Iris still reads `GDE2` after a downgrade, and a calibration it makes
     then reads as "DEC unknown" back on v0.22. It is rescaled when used (`guideCalAt`:
-    rates x made/now; the RA rates x cos(DEC now) / cos(DEC made at), each |DEC| held at 60 deg, the DEC from the Link's
+    rates x made/now; the RA rates x cos(DEC now) / cos(DEC made at), each |DEC| held at 60 deg, the DEC from Iris's
     `:GD#` (sent after `:XU#` while a page shows the mount or guiding runs or calibrates), kept through a run), never rewritten; 30 % or
     more apart is `nocal:scale`; an unknown scale or DEC is not rescaled for.
   - Recalibrate hint (v0.22): after every good solve (`guide::solved`) the frame direction of sky east
@@ -974,26 +974,26 @@ share (below):
   - Correction per frame: the offset split along the calibrated axes (2x2 inverse), minus aggressiveness (default 0.7
     each) times the error (RA blended 10 % with the previous one), nothing inside the min move (0.5 px) or under 20 ms,
     at most the max pulse (2000 ms), DEC optionally North or South only. DEC backlash: a DEC pulse that reverses the
-    last one gets the calibration's backlash added (at most the max pulse); the first pulse of a run gets none. The
-    Link is the only owner of guide-pulse backlash (the Drive never lengthens a pulse and only books the guide steps
+    last one gets the calibration's backlash added (at most the max pulse); the first pulse of a run gets none.
+    Iris is the only owner of guide-pulse backlash (Motus never lengthens a pulse and only books the guide steps
     for its own DEC slack). The page's **Use as DEC backlash** converts the measured ms to DEC steps (ms x rateDec x
-    scale / 3600 x `decsteps`) and stores it in the Drive's `decbl` row with `:XCS` (GoTos and jogs). The calibration
+    scale / 3600 x `decsteps`) and stores it in Motus's `decbl` row with `:XCS` (GoTos and jogs). The calibration
     measures at most the first South's 9.999 s (about 75", 40 DEC steps; 5 s before v0.22): at that ceiling the page says "over n steps" and offers
     nothing. Any stored calibration adds its backlash from the next guiding run on; North or South only avoids it. A match of fewer than 3 stars counts only
     within 8 px of the last offset, any offset over 200 px is a false match; 5 frames in a row without a usable star end
     guiding (`lost`; `lost` state meanwhile).
-  - Pulses: the loop task asks the Link's `:XU#` poll first (at once, between client commands) and sends
+  - Pulses: the loop task asks Iris's `:XU#` poll first (at once, between client commands) and sends
     `:Mgw/e<ms>#` and `:Mgn/s<ms>#` only when the mount state is 1 (Tracking): the firmware ignores pulses while not
     tracking, and a pulse during a slew would hold the slew's steps. Not tracking ends guiding (`notracking`), no
-    reply too (`norobin`). Pulses are silent motion commands: a STOP drops them from the queue.
+    reply too (`nomotus`). Pulses are silent motion commands: a STOP drops them from the queue.
   - Every client motion command ends the guiding run at submit (`Arbiter::setWatch` -> `core/Guide guideCmdOf` ->
-    `guide::command`) and the Link's queued pulses go with it (`Arbiter::dropMotionOf(0)`). `guideCmdOf` classes:
+    `guide::command`) and Iris's queued pulses go with it (`Arbiter::dropMotionOf(0)`). `guideCmdOf` classes:
     **Stop** `:Q#` and other `:Q...` (`waiting:stop`), **Park** `:hP#`, **Home** `:hF#`/`:MHR`/`:MHD`, **TrackOff**
-    `:MT0#`; **Pause** the jog releases `:Qa/e/w/n/s#` (the Drive leaves tracking on) and every other move (`:MS#`,
+    `:MT0#`; **Pause** the jog releases `:Qa/e/w/n/s#` (Motus leaves tracking on) and every other move (`:MS#`,
     `:Mn/s/e/w`, `:MX..`, `:MAZ`/`:MAL`/`:MAA`, `:XCM` but focus, `:XCR`, `:XD`, manual slews); **TrackOn** `:MT1#`;
     **None** pulses, focus, reads and sets. A calibration interrupted by one fails `stopped`, `tracking` or `moved`
     (`guideCmdError`). Every `:XU#` reply reaches the supervisor (`guide::mountState`), so the LCD's moves pause and its
-    STOP (tracking off) stops it; a poll sent during the guider's own polar nudge does not count. The Link's own moves
+    STOP (tracking off) stops it; a poll sent during the guider's own polar nudge does not count. Iris's own moves
     (Centre, nudges, Align, polar) call `guide::yieldNow()`.
   - **`POST /api/guide`** `{"calibrate":true[,"exp":s,"gain":n,"time":"YYYYMMDDTHHMMSSZ"]}` -> 202 (stored for the
     active position at its scale, dated by `time`, else SNTP; at the finder it takes over the automatic loop);
@@ -1032,19 +1032,19 @@ share (below):
     `:XU#` last target changed, not by a Centre's own GoTo) and by an optics scale change. Start is refused `busy`
     while autofocus runs (its JPEG sweep).
   - Centre on target (`hw/Solve` jobs `Centre`, `Step`): a solve of the loop's next frame begun after the last move and
-    the settle (else one RAW exposure with Auto exposure), the offset to the target (the request's RA/Dec, else the
-    Drive's `:Gr`/`:Gd`), then a GoTo to `mountReading + (target - solved)` with `:Sr`, `:Sd`, `:MS#` in the mount's own
+    the settle (else one RAW exposure with Auto exposure), the offset to the target (the request's RA/Dec, else
+    Motus's `:Gr`/`:Gd`), then a GoTo to `mountReading + (target - solved)` with `:Sr`, `:Sd`, `:MS#` in the mount's own
     coordinates, never a Sync (a bad solve would re-base every later GoTo; `:XCM` is not used because its DEC sign
     flips with the pier side). Before every `:Sr`/`:Sd` and again before `:MS#` a fresh `:XU#` passes `alignMoveGate`
     (tracking, no client move or STOP since the start), with the target read back (within 20″) in between;
     `guide::yieldNow()` before and after; `waitStill`, then the settle time. Up to 3 moves until within 1′;
     ends `rounds`, `diverging` (grew by more than 0.2′), `far` (over 3°), `moved`, `trackoff`,
-    `goto`, `move`, `stopped`, `lease` or a solver token. Any STOP ends it (`solve::stop()`). `centreTargetOf` maps the
-    Drive's target, now the aim, back to the original for later Centres; other clients reading `:Gr`/`:Gd` see the aim.
+    `goto`, `move`, `stopped`, `lease` or a solver token. Any STOP ends it (`solve::stop()`). `centreTargetOf` maps
+    Motus's target, now the aim, back to the original for later Centres; other clients reading `:Gr`/`:Gd` see the aim.
   - Centre after every GoTo (`centreGoto`, default on): `GotoWatch` on every `:XU#` reply fires once on Slewing ->
     Tracking (a client STOP or move during the slew cancels it), and on a client GoTo shorter than one poll (`xuTarget`:
     the last target changed between two Tracking polls with one accepted client `:MS#`, `Arbiter::gotos`, as the only intervention; a Sync has none, so it never
-    counts; an LCD GoTo that short is missed). The Link's own GoTos never trigger one (`centreOwnArrival`: a Centre runs
+    counts; an LCD GoTo that short is missed). Iris's own GoTos never trigger one (`centreOwnArrival`: a Centre runs
     and the arrival's target is its last aim); another GoTo ending during a Centre ends it without the halt its move
     would owe (`solve::centreDrop`) and the automatic Centre follows once the solve task is free (`ArrivalWait`, 15 s). Skips, each a `centre.seq` event with `source:"goto"`: `off`, `finder`,
     `nocam`, `session`, `busy`, then in the solve job `solar`/`typed` (the page's mark within 1′ and 10 min of the
@@ -1053,18 +1053,18 @@ share (below):
   - Keep centred (eyepiece, no session, its own switch): the loop's frames go to the guider (`GuideAutoIn::keep`) with
     the eyepiece calibration, paused and resumed like guiding (a nudge sets a new spot); `KeepTimer` solves a frame every
     5 min: the first anchors the field, later ones Centre on that anchor with one move at most.
-- **Plate solving and polar alignment (`/api/cam/solve`, `hw/Solve`, `core/Solve`).** On the Link, so it works
+- **Plate solving and polar alignment (`/api/cam/solve`, `hw/Solve`, `core/Solve`).** On Iris, so it works
   without the phone's maths and for Stellarium users; its own idle+1 task. Near solving only (no blind solve):
-  - Hint: the mount's position, `:GR#`/`:GD#` sent as the Link's own commands through the arbiter (one at a time,
+  - Hint: the mount's position, `:GR#`/`:GD#` sent as Iris's own commands through the arbiter (one at a time,
     between client commands), or `"ra"`/`"dec"` in the request (JNow). Precession JNow <-> J2000 as `app/astro.js`
     (`core/Solve` port, tested against astro.js numbers); the time is the phone's `"time"` plus the time since, else
-    (v0.21) the Link's SNTP clock, else the build date.
+    (v0.21) Iris's SNTP clock, else the build date.
   - Stars: one RAW exposure taken by the camera task with the session setup (`session::snapStars`: two frames
     dropped, as a session does, so about 3x the exposure), or the last imaging session frame's stars
     (`"source":"session"`, allowed while a session runs). The stacker's star finder on the 4x4-binned luminance
     (hot pixels are not stars), brightest 40, those beyond `kSolveMaskPx` from the centre (vignetting) dropped.
-  - Catalog: `OAFE/CATALOG/stars.bin` on the card (Tycho-2 to VT 12, 2 deg Dec bands of RA tiles, stars brightest first;
-    `firmware/link/tools/make_catalog.py`, wiki Star Catalog; built on the Link from CDS or uploaded, "Star catalog" above). The tiles within the radius plus a field are loaded into PSRAM, at most
+  - Catalog: `OAC/CATALOG/stars.bin` on the card (Tycho-2 to VT 12, 2 deg Dec bands of RA tiles, stars brightest first;
+    `firmware/iris/tools/make_catalog.py`, wiki Star Catalog; built on Iris from CDS or uploaded, "Star catalog" above). The tiles within the radius plus a field are loaded into PSRAM, at most
     `kSolveDensity` stars per square degree.
   - Search: triangles of the 12 brightest image stars (side ratios: scale and rotation free, either parity) against
     triangles of the 16 brightest catalog stars in field-sized patches laid out from the hint outwards, every scale
@@ -1076,21 +1076,21 @@ share (below):
     fields, 1.4"/px: 33/40 solved when stars to mag 11.5 are detected, 18/40 to 10.5, 2/40 to 9.5 (Tycho-2 is thin:
     14-17 stars in a 0.45 deg circle at the galactic poles); 0.4 s per solve over the whole scale range, 0.04 s with
     the stored scale (host, -O2). The ESP32 is estimated 40-60x slower (single-precision FPU, 240 MHz).
-  - Sync: `:Sr`, `:Sd`, `:CM#` as the Link's own commands, each only after the previous reply (`1`, `1`, `...#`), so
+  - Sync: `:Sr`, `:Sd`, `:CM#` as Iris's own commands, each only after the previous reply (`1`, `1`, `...#`), so
     a lost reply never shifts onto the next. A STOP from any client (`Arbiter::stops`, seen in the same loop pass) or the panel's Stop ends a run: a queued solver
     command is dropped and none but a STOP is handed out afterwards (`core/SolveLink`), so a STOP between `:XCA0#` and
     `:MXr` never lets the turn out; a turn already going gets `:Q#` on any end but the normal one (panel Stop, timeout,
-    a failed step), written by the loop at once (`solve::takeStop`), never as a queued Link
+    a failed step), written by the loop at once (`solve::takeStop`), never as a queued Iris
     command. A Sync to a stale solve is refused (`"syncError":"moved"`): a client's move or STOP since the solve
     (`Arbiter::interventions`, which also drops the solve at once), or the mount's `:GR`/`:GD` re-read before the
     Sync more than `kSolveSyncMoveArcmin` from the solve's (as it was, or with RA following the sky when tracking is
-    off), which covers the LCD and the Link's own GoTos.
-  - Set home from solve: `POST {"sync":true,"home":true}` is the same job with the same stale check, sending the
-    Drive's `:XHS<raSec>,<decArcSec>#` instead of the Sync triple (§4a); its refusals come back as `syncError`
-    (`homerefused`, `homefar`, `homepole`, `homebig`, `homeside`, `hometrack`, `nohome` for a Drive without it). Since
+    off), which covers the LCD and Iris's own GoTos.
+  - Set home from solve: `POST {"sync":true,"home":true}` is the same job with the same stale check, sending
+    Motus's `:XHS<raSec>,<decArcSec>#` instead of the Sync triple (§4a); its refusals come back as `syncError`
+    (`homerefused`, `homefar`, `homepole`, `homebig`, `homeside`, `hometrack`, `nohome` for a Motus build without it). Since
     v0.20 the phone no longer offers it as a button: the automatic alignment's true-home stage sends `:XHS` itself.
   - Polar alignment: solve, turn RA by an angle (`:XCA0#` for the steps per degree, `:MXr<n>#`, `:XU#` until idle or
-    tracking), solve again. The firmware checks no limit on a step move, so before it the Link reads the RA axis
+    tracking), solve again. The firmware checks no limit on a step move, so before it Iris reads the RA axis
     (`:GX#` RA and tracking steps, `:XGT#` tracking speed: hours from home as the firmware's own slew limits count
     them) and turns the other way (toward home) when the asked turn would end past `kRaPhysicalLimitH` -
     `kPolarLimitGuardH` (7 - 0.5 h), or fails with `limit` when neither way fits. Each solve is the camera's orientation in Earth-fixed axes (its centre and image-up vector,
@@ -1102,28 +1102,28 @@ share (below):
     (unlifted, frames 14 deg up biased it by up to ~2'), and the errors are against the refracted pole (|lat| plus the
     refraction there, ~1' at 45 deg), where the sky near the pole appears to turn; frames near the pole used to aim
     near the true pole, so their result moves by about that 1'. Correct ALT
-    (`{"alt":true,"run":n}`) is sent by the Link, `:MAL<arcmin>#` (positive raises, as the ALT motor's direction
+    (`{"alt":true,"run":n}`) is sent by Iris, `:MAL<arcmin>#` (positive raises, as the ALT motor's direction
     setting has it, at most 120'), once per polar result: each result counts up `polarRun`, a second Correct ALT for
     the same one (or an older one) is refused `altused`; it drops the last solve (no Sync to it). Correct AZ
     (`{"az":true,"run":n}`, `azused`) is the same with `:MAZ<arcmin>#` (the sky error over cos latitude, as AZ-axis
     arcmin; the sign is `kMazRightSign`, not bench-verified). Both first read `:XU#` (`nomotor` when the motor is not
-    fitted or its driver failed; `nomount` with a Drive built with `USE_LCD_UI 0`, whose `:XU#` is `#`; `moved` when a
+    fitted or its driver failed; `nomount` with Motus built with `USE_LCD_UI 0`, whose `:XU#` is `#`; `moved` when a
     client moved or stopped the mount since the POST) and wait until the motor stopped, then read `:XU#` again: a move
-    the Drive's AZ/ALT software limit refused (rows `azlim`/`altlim`, default 5 deg from home) ends the run
-    `altazlimit` (`:MAL`/`:MAZ` are silent, so the Link compares `:XU#` field 14, the Drive's refusal count, before and
+    Motus's AZ/ALT software limit refused (rows `azlim`/`altlim`, default 5 deg from home) ends the run
+    `altazlimit` (`:MAL`/`:MAZ` are silent, so Iris compares `:XU#` field 14, Motus's refusal count, before and
     after; a guider's polar nudge turns off for the run instead of ending guiding; the RA turn's `limit` is another
     token); a refusal that sent nothing gives the result back. The automatic loop (`{"polar":true,"auto":true}`) needs a tracking mount (`notracking`):
     the polar alignment, then Correct ALT + AZ and a refresh, until both errors are under 3', at most 5 rounds, or
     stops with `diverging` when the total error grew twice in a row (`rounds` when not there after the last one).
   - The automatic alignment (v0.20, `{"polar":true,"auto":true,"align":true}`, Adjust > Align's one button after its
     own autofocus stage): the automatic loop, then `homing` (`:hF#`, the wait until the mount tracks again at home),
-    at every site (v0.22: southern sites too, untested on a real mount) `decturn` (`:XCA1#`, `:MXd`: DEC `kAlignDecTurnDeg` = 20° off the pole, positive in the Drive's
+    at every site (v0.22: southern sites too, untested on a real mount) `decturn` (`:XCA1#`, `:MXd`: DEC `kAlignDecTurnDeg` = 20° off the pole, positive in Motus's
     own DEC sign, the side `:XHS` takes), `homesolve` (a solve, then `:XHS`: `homeRa`/`homeDec` the shifts), then
-    `return` (`:hF#`). Every move is the Link's (`setTurning`: any end but the normal one halts it with `:Q#`), checked
+    `return` (`:hF#`). Every move is Iris's (`setTurning`: any end but the normal one halts it with `:Q#`), checked
     against a client's move since the start (`moved`), the LCD's STOP (tracking -> idle) and every STOP; a failure
     keeps its step in `polarAt`. Before each move it starts (the first RA turn, both `:hF#`, `:MXd`) and before `:XHS`
     it reads `:XU#` and needs Tracking with no client intervention since the run began (`core/Solve alignMoveGate`:
-    `trackoff`, `moved`): the LCD's STOP reaches the Link only as tracking off. The page sends the status `iv`
+    `trackoff`, `moved`): the LCD's STOP reaches Iris only as tracking off. The page sends the status `iv`
     (`Arbiter::interventions`) it read before its autofocus as `since`; the POST is refused `moved` when it changed, and
     the run counts from it. The page never sends a move or `:MT1#` between the stages (tracking is a readiness item the
     user starts), so a STOP the page did not see cannot be undone or missed.
@@ -1140,8 +1140,8 @@ share (below):
   - Polar correction while guiding (opt-in `polarFix`, `core/Guide`): the DEC drift without the guider's corrections,
     fitted over windows of 5 min and 20 frames, is the polar error's component along (s sin H, cos H) (drift method:
     dDec/dt = -w (s E sin H + A cos H)); its size needs no hour angle. A nudge of at most 2' (and a field shift of half
-    the guider's 200 px; 20' per Link boot) goes through hw/Solve between frames only (the camera task waits): it reads
-    the Drive's LST (`:XGL#`), RA (`:GR#`) and latitude (`:Gt#`) for the hour angle at the window's middle, splits the
+    the guider's 200 px; 20' per Iris boot) goes through hw/Solve between frames only (the camera task waits): it reads
+    Motus's LST (`:XGL#`), RA (`:GR#`) and latitude (`:Gt#`) for the hour angle at the window's middle, splits the
     nudge into ALT and AZ and moves only while guiding runs, the mount tracks with its clock set and no client moved
     it. RA/DEC guiding then re-centres the star (no jump rule meanwhile). The first window after a nudge must drift
     less the same way, else the correction turns off (`diverging`). Host-tested only.
@@ -1149,104 +1149,104 @@ share (below):
     `lowmem` (RAW init, catalog load) or `catstars` (more catalog stars in the cone than the room sized for them).
   Socket budget: lwIP has 16 sockets, all spoken for: httpd 5 + 3, :4030 4, the live view 3, and one outbound HTTPS
   client shared by the GitHub update download and the catalog build (`net/Outbound`, one at a time; the other gets busy).
-- **One arbiter for all clients (D6).** Web app(s), Stellarium and the Link's own polls share the
-  Drive link:
+- **One arbiter for all clients (D6).** Web app(s), Stellarium and Iris's own polls share the
+  Motus link:
   - Client bytes are framed into `:…#` commands (and the `0x06` ACK query); other bytes are dropped,
     a command over 31 characters is dropped with no reply, up to its `#` (a local `0` would overtake
     replies still queued for that client).
-    Clients cannot send `:XN…` (the Link's own).
+    Clients cannot send `:XN…` (Iris's own).
   - **One command in flight.** Its reply is collected by a per-command reply-shape table (built from
     the firmware's Meade parser; unknown `:X…` commands are `#`-terminated, other unknown commands
     end on `#` or 150 ms of silence) and goes back to the sender only, one reply per reply-bearing
-    command in submission order. Order: STOP class first, then round-robin across clients, the
-    Link's own commands (`:XN` and `:XU#` polls, guide pulses and plate-solve commands, the SNTP clock set) only between commands.
+    command in submission order. Order: STOP class first, then round-robin across clients,
+    Iris's own commands (`:XN` and `:XU#` polls, guide pulses and plate-solve commands, the SNTP clock set) only between commands.
   - **STOP first.** `:Q#`, `:Qe#`, `:Qw#`, `:Qn#`, `:Qs#` are written at once, even with a reply in
-    flight (the Drive answers in order and a STOP has no reply), and queued motion commands are
-    dropped. Budget: within 20 ms of reaching the Link.
+    flight (Motus answers in order and a STOP has no reply), and queued motion commands are
+    dropped. Budget: within 20 ms of reaching Iris.
   - **A client's runs end with it.** When a client goes (disconnect, a WebSocket silent for 12 s, a kick), each jog
-    direction whose `:Me/:Mw/:Mn/:Ms#` it was the last to send to the Drive gets its `:Qe/:Qw/:Qn/:Qs#` written at
+    direction whose `:Me/:Mw/:Mn/:Ms#` it was the last to send to Motus gets its `:Qe/:Qw/:Qn/:Qs#` written at
     once (as a STOP), so does an axis whose manual slew (`:XSX`/`:XSY` with a speed) it set last (`:Qe#` for RA, `:Qn#`
     for DEC: the firmware ramps a manual slew down on any STOP and tracking comes back on arrival; a jog, `:hF#`, `:hP#`
     or `:MXr`/`:MXd` from anyone ends the manual slew in the firmware and the owner with it), manual mode it armed last
     with `:XSM1#` (which stops tracking) is left with `:XSM0#` so tracking comes back if it was on before (skipped and handed over while
-    another client still owns a manual slew; the Drive ignores `:XSM0#` once a GoTo, home or jog disarmed it),
+    another client still owns a manual slew; Motus ignores `:XSM0#` once a GoTo, home or jog disarmed it),
     and a focus run it started with `:F+#`/`:F-#` is halted (the motor stops, which also ends an autofocus run). A later `:Qx#`, `:Qa#`, `:FQ#` or `:Q#` from anyone clears what it stopped, so nothing is
     stopped twice; a jog still queued when the client went was never sent and needs nothing.
   - **Target hold.** `:Sr`/`:Sd` hold the target for the sender until its `:MS`/`:CM` or 2 s
     (paused while the holder's command waits for a reply); another client's target commands wait,
     reads and moves pass.
-  - A reply the Drive never gives is given up after 3 s and the link drains to 150 ms of silence; a
+  - A reply Motus never gives is given up after 3 s and the link drains to 150 ms of silence; a
     client that disconnects loses its queue (and its runs, above); one that falls 16 commands behind is kicked.
   - Tunables (hold, caps, queue sizes, ports) are compile-time constants in
-    `firmware/link/include/BridgeConfig.hpp`; pins come from the board file (`include/boards/<board>.hpp`) and the
-    user options (WiFi defaults, focus, features, release repo) from `include/Configuration_bridge.hpp`
+    `firmware/iris/include/IrisConfig.hpp`; pins come from the board file (`include/boards/<board>.hpp`) and the
+    user options (WiFi defaults, focus, features, release repo) from `include/Configuration_iris.hpp`
     (`docs/configuration.md`): change, rebuild and flash.
-- **Status to the Drive (`:XN`).** The Drive stays a plain LX200 command server; the ESP32 polls it
+- **Status to Motus (`:XN`).** Motus stays a plain LX200 command server; the ESP32 polls it
   about once a second. Every command fits the 31-character LX200 limit:
 
   | Command | Meaning | Reply |
   |---|---|---|
   | `:XNM<m>,<clients>,<rssi>#` | status: m 0 Off, 1 Hotspot, 2 Own WiFi, 3 Connecting; clients 0..9; rssi -127..0 dBm (0 = unknown) | `1`, `0` if malformed |
   | `:XNI<a.b.c.d>#` | IPv4 address | `1`, `0` if malformed |
-  | `:XNN<ssid>#` | WiFi name, cut to 20 printable ASCII characters by the ESP32 (it must replace `#`, 0x06 and every other control byte, which the Drive's serial reader would drop or act on, with `?`); spaces are kept | `1` |
+  | `:XNN<ssid>#` | WiFi name, cut to 20 printable ASCII characters by the ESP32 (it must replace `#`, 0x06 and every other control byte, which Motus's serial reader would drop or act on, with `?`); spaces are kept | `1` |
   | `:XNG#` | the Own WiFi choice from the LCD | `0#` Auto, `1#` On, `2#` Off |
-  | `:XNF<pos>,<m>#` | the Link's focus motor: position in half steps, m 1 while moving (its own period ahead of the rotation: 250 ms while the motor moves, an autofocus run is live or for 10 s after a reply with an order, else 1 s) | the LCD's focus orders since the last poll, `[S][Z]<n>#`: S stop, then Z set zero, then move by n (n may be 0), e.g. `0#`, `-120#`, `S0#` (repeated until confirmed), `Z40#`; `0#` without `FOCUS_ON_BRIDGE`; `#` if malformed |
-  | `:XNZ#` | v0.20: a client zeroed the Link's focus (phone Set zero, `:FP0#`); sent once per zero, not a poll, fire and forget | `1#` (the Drive's Focus home flag); a v0.19 Drive is silent |
-  | `:XNS<tag><count>[<index><joined><ssid>]#` | after v0.22.0: one saved network for the LCD (no password), in turn every 250 ms while the Drive's `:XU#` field 20 is not the list's tag, only to a Drive with that field | `1#`, `0#` malformed |
-  | `:XNC<channel>#` | after v0.22.0: the update channel, every second, only to a Drive whose `:XU#` has field 20 | the LCD's orders, `<channel>[J<index><tag>]#`: the channel to use (Settings > System > Updates), a join from Settings > Network > Saved networks |
-  | `:XNP<n>#` | v0.20: the Link's focus half steps per mm * 10 (Focus card settings), for the LCD's Focus sizes in mm; at boot, on a change and once the Drive answers after a lost `:XU#` reply, only to a Drive whose `:XU#` has the lock field | `1#` (`0#` malformed) |
+  | `:XNF<pos>,<m>#` | Iris's focus motor: position in half steps, m 1 while moving (its own period ahead of the rotation: 250 ms while the motor moves, an autofocus run is live or for 10 s after a reply with an order, else 1 s) | the LCD's focus orders since the last poll, `[S][Z]<n>#`: S stop, then Z set zero, then move by n (n may be 0), e.g. `0#`, `-120#`, `S0#` (repeated until confirmed), `Z40#`; `0#` without `FOCUS_ON_IRIS`; `#` if malformed |
+  | `:XNZ#` | v0.20: a client zeroed Iris's focus (phone Set zero, `:FP0#`); sent once per zero, not a poll, fire and forget | `1#` (Motus's Focus home flag); v0.19 Motus is silent |
+  | `:XNS<tag><count>[<index><joined><ssid>]#` | after v0.22.0: one saved network for the LCD (no password), in turn every 250 ms while Motus's `:XU#` field 20 is not the list's tag, only to a Motus build with that field | `1#`, `0#` malformed |
+  | `:XNC<channel>#` | after v0.22.0: the update channel, every second, only to a Motus build whose `:XU#` has field 20 | the LCD's orders, `<channel>[J<index><tag>]#`: the channel to use (Settings > System > Updates), a join from Settings > Network > Saved networks |
+  | `:XNP<n>#` | v0.20: Iris's focus half steps per mm * 10 (Focus card settings), for the LCD's Focus sizes in mm; at boot, on a change and once Motus answers after a lost `:XU#` reply, only to a Motus build whose `:XU#` has the lock field | `1#` (`0#` malformed) |
 
-  The Link is not a pure byte pipe: its polls share the stream with client traffic, so it sends one
-  only between complete commands, with one command in flight at a time (the Drive buffers up to `#`,
+  Iris is not a pure byte pipe: its polls share the stream with client traffic, so it sends one
+  only between complete commands, with one command in flight at a time (Motus buffers up to `#`,
   and the `1`/`0` replies have no terminator, so a poll sent mid-command or before a reply has fully
-  arrived would corrupt both). `:XN` is accepted on USB serial too; it is meant for the Link port
+  arrived would corrupt both). `:XN` is accepted on USB serial too; it is meant for the Iris port
   only (the values are bounded and only displayed).
 
-  An `:XNF` that gets no reply (Drive firmware without it) pauses that poll for 30 s instead of costing a 3 s
+  An `:XNF` that gets no reply (Motus firmware without it) pauses that poll for 30 s instead of costing a 3 s
   reply cap every poll.
 
-  Beside the `:XN` polls the Link reads the Drive's UI state `:XU#` (docs/lx200-extensions.md) every second
+  Beside the `:XN` polls Iris reads Motus's UI state `:XU#` (docs/lx200-extensions.md) every second
   (`kXuPollMs`, its own timer; 3 unanswered in a row pause it 10 s). Its `state` field is the mount's real motion:
   Slewing, Jogging (jogs, step moves, manual slew, driver check), Parking or Homing (home) gate
-  phone updates, their reboot and WiFi scans (`core/XnPoller` `RobinMotion`), on top of the motion commands of the
-  last 5 s (a GoTo shows one poll late) and the Link's own runs (guiding, a plate solve or polar run;
-  an imaging session, its stacking and a file download hold phone updates only). Tracking does not. No Drive, or a
+  phone updates, their reboot and WiFi scans (`core/XnPoller` `MotusMotion`), on top of the motion commands of the
+  last 5 s (a GoTo shows one poll late) and Iris's own runs (guiding, a plate solve or polar run;
+  an imaging session, its stacking and a file download hold phone updates only). Tracking does not. No Motus, or a
   firmware that answers `#`, counts as not moving once the last moving state is 15 s old (`kXuStaleMs`).
-  This is the Link's only `:XU#`: guiding (tracking before each pulse), the SNTP clock set (clock unset) and the polar run (RA turn over) wait for it instead of sending their own;
+  This is Iris's only `:XU#`: guiding (tracking before each pulse), the SNTP clock set (clock unset) and the polar run (RA turn over) wait for it instead of sending their own;
   `XnPoller::uiNow` sends the poll at once for them and each takes the reply of a poll sent after it asked. Guiding
   and polar runs refuse each other (409 busy). The page gets this poll's reply as the `mnt` push (below:
   the reply text, `:GR#` and `:GD#` sent after each answered `:XU#` only while a page subscribes or guiding runs (v0.22), at most once a second,
   and the age of the `:XU#` reply), so it sends no mount polls of its own.
 
-  The LCD's Settings > Network page shows the status and **No Link** after 5 s without `:XNM`; turning the knob there
-  picks the click bar, Own WiFi or Saved networks (the list, a click joins one: `:XNC`), and Settings > System has the
-  Link's update channel (Updates). Both lock without `:XNC` for 5 s.
-  The values are untrusted (the Link is a trust boundary): the Drive checks digits, ranges and
+  The LCD's Settings > Network page shows the status and **No Iris** after 5 s without `:XNM`; turning the knob there
+  picks the click bar, Own WiFi or Saved networks (the list, a click joins one: `:XNC`), and Settings > System has
+  Iris's update channel (Updates). Both lock without `:XNC` for 5 s.
+  The values are untrusted (Iris is a trust boundary): Motus checks digits, ranges and
   separators strictly and keeps them in fixed buffers.
 
-- **Time sources.** The Drive's clock (its crystal keeps it and the sidereal rate between sets) comes from:
+- **Time sources.** Motus's clock (its crystal keeps it and the sidereal rate between sets) comes from:
   1. **The phone** (normal case): on connect the page sends `:SG` (UTC offset from the phone's zone), `:SC`, `:SL`
      when the board has no clock since boot, and silently re-sets it when it is over 2 s off while idle and not
      synced (§7). A phone, the LCD's Setup or Stellarium always win.
-  2. **SNTP on the Link** (no phone needed, `core/ClockSync`, `net/Sntp`): once the station first has an address
-     (a hotspot with internet, auto-join included) the Link starts SNTP (`pool.ntp.org`, `time.google.com`; lwIP's
-     raw UDP, no socket slot). After its first sync, once per Drive boot (the Link's own, or a Drive reset with the Link up:
+  2. **SNTP on Iris** (no phone needed, `core/ClockSync`, `net/Sntp`): once the station first has an address
+     (a hotspot with internet, auto-join included) Iris starts SNTP (`pool.ntp.org`, `time.google.com`; lwIP's
+     raw UDP, no socket slot). After its first sync, once per Motus boot (Iris's own, or a Motus reset with Iris up:
      every `:XU#` reply goes to `ClockSync::observeXu`, and date and time unset after they were seen set start it over,
      forgetting the old boot's client clock commands), it reads `:GG#` and a fresh `:XU#` poll as its own
-     commands (between client commands, like the `:XN` polls) and, only if `:XU` shows the Drive's date **and** time
+     commands (between client commands, like the `:XN` polls) and, only if `:XU` shows Motus's date **and** time
      both unset since its boot and no Sync in effect (a new clock would shift the alignment; tracking or moving: it
      reads again later), and no client has sent `:SC`, `:SL` or `:SG` since then
-     (`Arbiter::clientClock`), sends `:SC<MM/DD/YY>#` and `:SL<HH:MM:SS>#` as UTC plus the Drive's own stored offset
-     (`local = UTC - :GG`). It never sends `:SG`: the Link has no time zone, the offset the phone or the LCD set last
-     stays in the Drive's EEPROM (a fresh board keeps 0, so its LCD shows UTC until a phone connects; the page sends its zone when the board's differs, idle and not synced; the sky math
+     (`Arbiter::clientClock`), sends `:SC<MM/DD/YY>#` and `:SL<HH:MM:SS>#` as UTC plus Motus's own stored offset
+     (`local = UTC - :GG`). It never sends `:SG`: Iris has no time zone, the offset the phone or the LCD set last
+     stays in Motus's EEPROM (a fresh board keeps 0, so its LCD shows UTC until a phone connects; the page sends its zone when the board's differs, idle and not synced; the sky math
      uses UTC either way). Midnight between `:SC` and `:SL` resends `:SC`; an unanswered or refused command is sent
      again after 30 s. With no internet (own access point only) nothing happens: the phone sets the clock as before.
   3. **The LCD** (Settings > Setup), by hand.
 
 - **Location: the GitHub Pages hop (D2).** A plain-HTTP page gets no GPS, and an HTTPS page cannot
-  talk to the HTTP Link from Safari or Firefox. So "Use phone location" opens one static HTTPS page
+  talk to Iris over HTTP from Safari or Firefox. So "Use phone location" opens one static HTTPS page
   on GitHub Pages (`pages/loc.html`, slice `webui-core`) that asks for GPS and hands the position back
-  to the Link page (`postMessage`, or a `#loc=` fragment redirect) to private addresses only
+  to the Iris page (`postMessage`, or a `#loc=` fragment redirect) to private addresses only
   (10/8, 172.16/12, 192.168/16, `*.local`, `http://`). It needs the phone to have internet; with none,
   the site is typed (the board keeps the last one). The hop sends nothing until the user taps Send under the return address it shows, and the
   reply carries back a one-time nonce the app made. It posts the fix only to the window that opened it (aimed
@@ -1258,27 +1258,27 @@ share (below):
   (`hardware/camera-cap/`). The focus 28BYJ-48 plugs into that ULN2003 and the ESP32 drives it (IN1..IN4 on
   GPIO 1, 14, 21, 47; [wiring.md](wiring.md)). Power: about 0.5 A ESP32 + 0.24 A motor = about 0.75 A at 5.1 V
   from the module's own Mini-360, fed with 15 V (about 0.3 A) over the USB-C cable's VBUS.
-  - **Motor (`firmware/link/src/hw/Focus`, `core/FocusStepper`).** Half steps from an `esp_timer` (never the loop), with
+  - **Motor (`firmware/iris/src/hw/Focus`, `core/FocusStepper`).** Half steps from an `esp_timer` (never the loop), with
     a start and stop ramp (800 half steps/s at rate 4, 1000/s^2); `:F1#`..`:F4#` pick 5, 20, 50 or 100 % of the
-    speed as on the Drive. Moves stay within 0..`kFocusMaxSteps` (100 000 by default; a fresh board starts at 50 000,
+    speed as on Motus. Moves stay within 0..`kFocusMaxSteps` (100 000 by default; a fresh board starts at 50 000,
     as OAT's focuser, so set zero at the racked-in end). The position (and the coil phase) goes to NVS when a move
-    ends or zero is set, never per step; the coils go low 0.5 s after a move. All in `BridgeConfig.hpp`.
-  - **LX200.** The Link answers every `:F...` command and `:MXf<n>#` itself, with the firmware's reply forms
-    (`:Fp#` `nnn#`, `:FB#` `0`/`1`, `:FP<n>#` `1`, `:MXf<n>#` `1`, the rest silent): they never reach the Drive. The
+    ends or zero is set, never per step; the coils go low 0.5 s after a move. All in `IrisConfig.hpp`.
+  - **LX200.** Iris answers every `:F...` command and `:MXf<n>#` itself, with the firmware's reply forms
+    (`:Fp#` `nnn#`, `:FB#` `0`/`1`, `:FP<n>#` `1`, `:MXf<n>#` `1`, the rest silent): they never reach Motus. The
     effect is immediate, the reply waits for the client's earlier replies. `:Q#` stops the focus too (as the
     firmware's stop-all; `:Qe#` etc. do not). A client's `:F+#`/`:F-#` run is halted when it disconnects. While an
     autofocus run is live, `:XNF` reports moving the whole time (gaps between samples too), so an LCD click then is a
-    focus STOP. With `kFocusOnBridge` false they go to the Drive as before.
-  - **LCD.** With `FOCUS_ON_BRIDGE` (the robin_e3 example config; the Drive's own focuser off there, its code kept as
-    the fallback) the LCD's Focus axis shows the Link's position from `:XNF` and is hidden after 5 s without it;
-    its Focus moves, STOP and Set Focus home are queued on the Drive and handed over in the `:XNF` reply (Set home
-    all leaves the Link focus zero alone). The Link's focus motion is not mount motion: while only it moves, the
+    focus STOP. With `kFocusOnIris` false they go to Motus as before.
+  - **LCD.** With `FOCUS_ON_IRIS` (the robin_e3 example config; Motus's own focuser off there, its code kept as
+    the fallback) the LCD's Focus axis shows Iris's position from `:XNF` and is hidden after 5 s without it;
+    its Focus moves, STOP and Set Focus home are queued on Motus and handed over in the `:XNF` reply (Set home
+    all leaves the Iris focus zero alone). Iris's focus motion is not mount motion: while only it moves, the
     LCD shows the STOP bar and a click stops just the focus (tracking goes on); a mount STOP stops the focus too.
   - **`GET /api/focus`** returns `{"pos":n,"moving":bool,"target":n,"max":n,"backlash":n}`. **`POST /api/focus`** with
     exactly one of `{"move":n}` (relative), `{"to":n}` (absolute), `{"stop":true}`, `{"zero":true}` (halts and sets 0),
     `{"backlash":n}` (half steps 0..2000, NVS; 0 = off, the default) returns 200 `{"ok":true}`; else `{"ok":false,"error":...}`: 400 `invalid`, 403 `host`/origin, 503 `off` (focus
-    not on the Link). The `:XNF` poll is in [lx200-extensions.md](lx200-extensions.md).
-  - **Autofocus (`firmware/link/src/hw/Autofocus`, `core/Autofocus`; since `autofocus`).** Its own task (core 0, priority 1:
+    not on Iris). The `:XNF` poll is in [lx200-extensions.md](lx200-extensions.md).
+  - **Autofocus (`firmware/iris/src/hw/Autofocus`, `core/Autofocus`; since `autofocus`).** Its own task (core 0, priority 1:
     above the SD task, below the camera task and httpd) sweeps the focuser from pos-range/2 to pos+range/2 (clamped to 0..max) every `step`, 5 to 41 positions.
     At each it waits for rest, 0.3 s, then asks the camera task for a live view frame (two dropped first, so it began
     after the move) and decodes only the centre 256x256 crop at full resolution to gray with the ROM's TJpgDec (the
@@ -1299,34 +1299,34 @@ share (below):
 
 Open risks: Android Chrome's `.local` resolution and WiFi throughput with the camera streaming.
 
-## 6a. Controller updates (OAFE loader)
+## 6a. Controller updates (OAC loader)
 
 The Robin E3 runs our own loader in its first 16 KB (`firmware/loader/`, `robin_e3_loader`) and the app at
 `0x08004000`; protocol, header, commit marker and threat model in [loader-protocol.md](loader-protocol.md).
 
-- **Why.** BOOT0 is tied low on the board (no ROM bootloader) and the Drive-Link cable is RX/TX only: the loader is the only
+- **Why.** BOOT0 is tied low on the board (no ROM bootloader) and the Motus-Iris cable is RX/TX only: the loader is the only
   way to reflash without an ST-Link.
-- **Update path.** Phone > `POST /api/robin/update` > Link (`hw/RobinUpdate`): the signed release image
-  (`robin-<env>-firmware.bin` from GitHub or uploaded, kept in `/OAFE/FIRMWARE/`), checked against the board the Drive
-  reports (`:XNV#`); every settings row backed up to `/OAFE/BACKUP/`; `:XNB#` (refused while anything moves or tracks)
-  resets the Drive into its loader; the Link owns the UART (the arbiter answers clients with refusals, so nothing can
+- **Update path.** Phone > `POST /api/motus/update` > Iris (`hw/MotusUpdate`): the signed release image
+  (`motus-<env>-firmware.bin` from GitHub or uploaded, kept in `/OAC/FIRMWARE/`), checked against the board Motus
+  reports (`:XNV#`); every settings row backed up to `/OAC/BACKUP/`; `:XNB#` (refused while anything moves or tracks)
+  resets Motus into its loader; Iris owns the UART (the arbiter answers clients with refusals, so nothing can
   move) and runs the session (HELLO, START erases the image range, WRITE with the first page last, VERIFY, COMMIT with
   the signature, BOOT); then `:XNV#` and the rows again, and the page lists what changed.
-- **Recovery.** From START until COMMIT the Drive has no bootable app and waits in its loader; the image stays on the
-  card and the next install (or a power cycle: the loader listens 300 ms for the Link at every boot) finishes it.
-- **First install** is the combined `robin-robin_e3-full.bin` at `0x08000000` by ST-Link (installer). Custom builds
+- **Recovery.** From START until COMMIT Motus has no bootable app and waits in its loader; the image stays on the
+  card and the next install (or a power cycle: the loader listens 300 ms for Iris at every boot) finishes it.
+- **First install** is the combined `motus-robin_e3-full.bin` at `0x08000000` by ST-Link (installer). Custom builds
   stay on the ST-Link (the app alone at `0x08004000`; the loader commits an ST-Link-written app by its CRC).
-- **Other boards** keep their vendor SD bootloader (no OAFE loader yet).
+- **Other boards** keep their vendor SD bootloader (no OAC loader yet).
 
 ## 7. Phone app (`app/`)
 
 One plain web app (HTML, CSS, ES modules), served over plain HTTP by the ESP32 from its firmware image and loaded
 from it each time ("Add to Home Screen" is only a shortcut). There is no service worker (a plain-HTTP origin
-cannot register one) and no PWA install; offline works because the app lives on the Link. No framework
+cannot register one) and no PWA install; offline works because the app lives on Iris. No framework
 build step unless it earns its place. Pages (slice `webui-core`, they mirror the LCD, §3a): Status, Point (RA/Dec editors, catalog search, confirm with Alt, Az and Sun distance, GO / SYNC),
-Adjust (three tabs. Step: axis tabs, the LCD's angle lists from `:XCI` moved by `:XCM` (a v0.19 Drive: `:XCA`
+Adjust (three tabs. Step: axis tabs, the LCD's angle lists from `:XCI` moved by `:XCM` (v0.19 Motus: `:XCA`
 and `:MX`), the position from home and Set home per axis; Hold: the 3x3 pad (RA/DEC jog, AZ/ALT `:XCR`/`:XSQ`) and the
-focuser; one speed bar; the Link focuser and autofocus; Go home, Set home for all. Align: the automatic alignment
+focuser; one speed bar; the Iris focuser and autofocus; Go home, Set home for all. Align: the automatic alignment
 card: readiness, optics advice, the one-button run, Test on a bright star, Solve and sync here, Camera and focus
 settings), Camera (v0.21: the Optics dropdown, the target line, the Frame / Live view (Guide view at the finder)
 with overlays, the view settings sheet and the camera button (a single shot: a session of one frame), the Framing card (Centre on target, nudges, Keep centred), the
@@ -1339,7 +1339,7 @@ Tycho IDs and the BACKUP and FIRMWARE folders), Update). Point (v0.21) adds the 
 the star chart and the card's objects in the search. Status carries the optics preset chip too. Phone first: a bottom tab bar reaches every page and the mount bar
 is pinned above it on every page (lifted above the iOS keyboard, which also hides the tab bar): the only mount button,
 showing the `:XU` state and one action, STOP (`:Q#`) while anything moves (the page's own moves and holds at once,
-`lx.js` `pageMoving`; the Link focuser's Go to and tap moves, `focus.moving` without autofocus), while a confirm box
+`lx.js` `pageMoving`; the Iris focuser's Go to and tap moves, `focus.moving` without autofocus), while a confirm box
 is open, on a fault, with `:XU` older than 4 s and with the link down (latched; the first 3 s of such a stall keep the last
 state words, with STOP as the action, so a short network stall does not flicker the bar and a tap in it stops); otherwise Stop tracking
 (`:MT0#`, after a confirm), Start tracking (`:MT1#`, needs the setup locks clear) or Unpark (`:hU#`), the two starts only 2.5 s
@@ -1348,10 +1348,10 @@ from `:XU` (lx200-extensions.md). Five languages, one file each in `app/lang/` (
 `app.js` (router, Status, mount bar, clock), `align.js` (the alignment pick) and one module per page. `tools/astro_check.html` checks `astro.js`.
 
 - **Transport:** WebSocket `ws://` to `/ws` on the page's own origin (all phones). The socket carries raw reply bytes,
-  so `lx.js` frames each reply by the command's shape (as `firmware/link/src/core/ReplyShape.cpp`), one reply-bearing command
+  so `lx.js` frames each reply by the command's shape (as `firmware/iris/src/core/ReplyShape.cpp`), one reply-bearing command
   in flight. The jog pad starts `:Me/:Mw/:Mn/:Ms#` and releases with the matching `:Qe/:Qw/:Qn/:Qs#` (`:Q#` would also
   stop tracking) on pointer up, page hide and blur; the focus hold pad sends `:F4#` then `:F+#` (in) or `:F-#` (out)
-  and releases with `:FQ#` (taps and Go use `POST /api/focus`). The Link stops a gone client's jog and focus run
+  and releases with `:FQ#` (taps and Go use `POST /api/focus`). Iris stops a gone client's jog and focus run
   (§6); the page also owes every stop it sends (a release, STOP, the held run's stop when the socket drops) until the
   reply to a later command proves it went out, and writes the owed ones first on every reconnect. A STOP pressed with
   the link down is latched that way and shown in a banner until it goes out.
@@ -1375,7 +1375,7 @@ from `:XU` (lx200-extensions.md). Five languages, one file each in `app/lang/` (
 
 ## 8. Roadmap (slices)
 
-Each slice is its own feature branch, plan, and release. The Link and phone app slices (5 onward)
+Each slice is its own feature branch, plan, and release. The Iris and phone app slices (5 onward)
 are specified in `plans/archive/bridge-webui/design.md` §11 (the rows marked – follow its order).
 
 | # | Slice | Testable when |
@@ -1392,13 +1392,13 @@ are specified in `plans/archive/bridge-webui/design.md` §11 (the rows marked �
 | – | `camera-live`: MJPEG live view, camera controls, frames to SD | after camera test, `bridge-core` |
 | – | `webui-core`: the pages (Status, Point, Adjust, Settings, ...), Pages location hop, EN/TR | after `fw-ui-protocol`, `bridge-core` |
 | – | `camera-stack`: long RAW exposures (register timing), sessions to SD as FITS, ESP32 stacking, preview | after `camera-live` |
-| – | `focus-esp32`: the Link drives the camera module's focus motor, LCD focus queue | after `bridge-core` |
-| – | `autofocus`: HFD V-curve sweep on the Link, `/api/focus/auto` | after `camera-live`, `focus-esp32` |
+| – | `focus-esp32`: Iris drives the camera module's focus motor, LCD focus queue | after `bridge-core` |
+| – | `autofocus`: HFD V-curve sweep on Iris, `/api/focus/auto` | after `camera-live`, `focus-esp32` |
 | – | `autoguide`: guide pulses from the session's frames or a guide loop, calibration, `/api/guide`, phone graph | after `camera-stack`, night sky bench |
-| – | `plate-solve`: near plate solving on the Link (Tycho-2 on the card), Sync, re-centre, polar alignment by two solves, `/api/cam/solve` | after `camera-stack` |
+| – | `plate-solve`: near plate solving on Iris (Tycho-2 on the card), Sync, re-centre, polar alignment by two solves, `/api/cam/solve` | after `camera-stack` |
 
 Shipped in v0.11.0: `fw-ui-protocol`, `camera-live`, `webui-core`, `focus-esp32` and `autofocus`, on top of `bridge-core`
 (v0.9.0) and slices 0-4. `robin-level` (slice 4: MPU-6050 level and RA home) and `camera-stack` (long exposures by sensor
 registers up to 50 s then, sessions, stacking) shipped in v0.12.0. v0.13.0 ships `autoguide`, `plate-solve` (with polar
-alignment), the alignment pick, Motors rows, the DEC sensor and signed Link updates; none of it has run
+alignment), the alignment pick, Motors rows, the DEC sensor and signed Iris updates; none of it has run
 under a sky yet (`docs/first-night.md`).

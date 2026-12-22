@@ -43,11 +43,11 @@ function route() {
 addEventListener("hashchange", route);
 
 // ---- the docked bar: the mount's mechanical state and the one action it offers ----
-// STOP (:Q# with priority; the bridge writes it at once and also stops its focuser) whenever anything moves, on a fault,
+// STOP (:Q# with priority; Iris writes it at once and also stops its focuser) whenever anything moves, on a fault,
 // with no fresh :XU# (over 4 s old, or none yet) and with the link down (lx.js latches it and sends it first on the
 // reconnect; the banner shows it pending till then). Otherwise tracking offers Stop tracking (after a confirm), idle
 // Start tracking, parked Unpark (the starts only LINGER_MS after the last STOP reason or tap, and only after a fresh
-// :XU# read at the tap still gives them). The Link focuser's own Go to and tap moves count as moving (:Q# stops it too).
+// :XU# read at the tap still gives them). Iris focuser's own Go to and tap moves count as moving (:Q# stops it too).
 // Software jobs (session, guiding, solve, autofocus, catalog) never change it, but while a job of the Align card runs
 // (S.autoRun, solve.js: the automatic alignment moves the mount between its solves; S.zenithRun, zenith.js: Measure sky) the action is STOP. A network stall (link down or no fresh
 // :XU#) keeps the last state words for GRACE_MS, but the action is STOP from its first moment (what it shows is what it
@@ -96,7 +96,7 @@ function halt() {
   // No socket (a watcher with both slots taken, or reconnecting): the same :Q# over HTTP, first in the urgent lane.
   if (!link.up) postJson("/api/stop", { stop: true });
   emit("stop");
-  if (!stop(":Q#")) postJson("/api/focus", { stop: true }); // a Link before /api/stop: at least its focuser
+  if (!stop(":Q#")) postJson("/api/focus", { stop: true }); // an Iris before /api/stop: at least its focuser
   stopUntil = Date.now() + LINGER_MS;
   renderBar();
 }
@@ -122,7 +122,7 @@ $("stop").onclick = async () => {
   if (stopped(m)) return;
   const r = await send(ACT[act][1]);
   if (stopped(m)) return; // a STOP dropped or overtook it: no "refused"
-  barErr = r === "1" ? "" : lockText() || t("refused"); // :MT1# "0": the setup lock says why (v0.20 Drive)
+  barErr = r === "1" ? "" : lockText() || t("refused"); // :MT1# "0": the setup lock says why (v0.20 Motus)
   if (barErr) setTimeout(() => { barErr = ""; banner(); }, 6000);
   banner();
   poll();
@@ -155,19 +155,19 @@ if (vv) {
   addEventListener("focusout", () => setTimeout(fit, 50)); // after the focus has moved on
 }
 
-// ---- the mount state: pushed by the Link (topic mnt: its own :XU# poll, :GR#, :GD#, every second with the age of the
-// :XU#), else polled here (:XU#, :GR#, :GD# about once a second while the page is visible; a Link without the topic) ----
+// ---- the mount state: pushed by Iris (topic mnt: its own :XU# poll, :GR#, :GD#, every second with the age of the
+// :XU#), else polled here (:XU#, :GR#, :GD# about once a second while the page is visible; an Iris without the topic) ----
 on("push:mnt", (b) => {
   const xu = parseXu(b.xu), at = Date.now() - (b.age || 0);
   // Never over a newer state (the tap-time read), nor one read before the page's own last move, :MT or :hU (it would
   // show the state from before it for up to ~2 s; the next frame follows within a second). ponytail: `at` is the
-  // phone's clock minus the Link's age, off by the frame's network delay (biased to accept). Upgrade: a sequence
+  // phone's clock minus Iris's age, off by the frame's network delay (biased to accept). Upgrade: a sequence
   // number in :XU#.
   if (xu && at >= S.xuAt && at >= lastAct()) {
     S.xu = xu;
-    S.xuAt = at; // stale() counts the Link's age of it plus the time since the frame came
+    S.xuAt = at; // stale() counts Iris's age of it plus the time since the frame came
   }
-  if (b.age > 4000) S.ra = S.dec = null; // a deaf Drive: no frozen position (as the poll's missed reply)
+  if (b.age > 4000) S.ra = S.dec = null; // a deaf Motus: no frozen position (as the poll's missed reply)
   else {
     if (b.ra) S.ra = A.parseSexa(b.ra) * 15; // empty: no reply yet since this subscription; keep the last
     if (b.dec) S.dec = A.parseSexa(b.dec);
@@ -254,14 +254,14 @@ async function boardOffset() {
 // On connect: unset since boot -> push at once. Off by more than 2 s -> push silently when idle and not synced, else
 // offer it (it clears a Sync). Read twice before acting, so a read across midnight is not taken for a wrong clock.
 async function checkClock() {
-  if (!S.xu || watching()) return; // a watching phone sets nothing (the Link would refuse it)
+  if (!S.xu || watching()) return; // a watching phone sets nothing (Iris would refuse it)
   if (!S.xu.date || !S.xu.time) return pushTime();
   let off = await boardOffset();
   if (off !== null && Math.abs(off) > 2) {
     await sleep(1500);
     off = await boardOffset();
   }
-  // A right clock with another UTC offset (the bridge's SNTP set keeps the board's stored one): the phone's zone, quietly.
+  // A right clock with another UTC offset (Iris's SNTP set keeps the board's stored one): the phone's zone, quietly.
   const zone = Math.max(-12, Math.min(14, Math.round(-new Date().getTimezoneOffset() / 60)));
   if (off === null || Math.abs(off) <= 2) {
     S.clockOff = 0;
@@ -270,7 +270,7 @@ async function checkClock() {
   else S.clockOff = off;
   render();
 }
-// The Robin rebooted while connected (its clock is unset again): push once more, at most every 10 s.
+// Motus rebooted while connected (its clock is unset again): push once more, at most every 10 s.
 function clockGuard() {
   if (watching()) return;
   if ((!S.xu.date || !S.xu.time) && Date.now() - lastPush > 10000) pushTime();
@@ -331,7 +331,7 @@ function banner() {
   if (!link.up) b.push([t("connDown")]);
   else if (S.xu) {
     if (S.xu.fault || S.xu.state === 7) b.push([t("stFault") + ": " + faultText(S.xu)]);
-    // date/time, site, home (v0.20 Drive; the clock alone before). The site: one tap confirms the stored one (as the LCD).
+    // date/time, site, home (v0.20 Motus; the clock alone before). The site: one tap confirms the stored one (as the LCD).
     if (S.xu.lock === "s" && S.site) b.push([lockText(), t("lkSiteUse", fmtDeg(S.site.lat, 2), fmtDeg(S.site.lonEast, 2)), async () => {
       barErr = (await confirmSite()) ? "" : t("refused");
       if (barErr) setTimeout(() => { barErr = ""; banner(); }, 6000);
@@ -346,7 +346,7 @@ function banner() {
     if (await ask(t("askClock"), t("bClockFix"))) pushTime();
   }]);
   if (langFail) b.push([t("langFail", LANGS[langFail]), t("langRetry"), () => switchLang(langFail)]);
-  // Ignore is stored on the Link (every phone); it shows again when the password is set to a default later.
+  // Ignore is stored on Iris (every phone); it shows again when the password is set to a default later.
   if (S.info && S.info.defaultPass && !S.info.defaultPassIgnored) b.push([t("defaultPass") + ignoreErr, t("bIgnore"), async () => {
     const r = await postJson("/api/wifi", { ignoreDefault: true });
     const ok = r.status === 200 && r.j.ok;
@@ -354,11 +354,11 @@ function banner() {
     if (ok) S.info.defaultPassIgnored = true;
     render();
   }]);
-  // The Link's background release check found a newer release, or the Drive is older than the Link or that release
-  // (also after a Link-only update): the banner stays until both match. Nothing is installed on its own; Update all
+  // Iris's background release check found a newer release, or Motus is older than Iris or that release
+  // (also after an Iris-only update): the banner stays until both match. Nothing is installed on its own; Update all
   // opens Settings > Update and asks there (net.js).
-  const newer = S.info && S.info.newer, driveOld = S.info && S.info.driveOld;
-  if ((newer || driveOld) && S.page !== "settings") b.push([[newer ? t("bUpdate", newer) : "", driveOld ? t("bDrive") : ""].filter(Boolean).join(" "), t("bUpdateAll"), () => {
+  const newer = S.info && S.info.newer, motusOld = S.info && S.info.motusOld;
+  if ((newer || motusOld) && S.page !== "settings") b.push([[newer ? t("bUpdate", newer) : "", motusOld ? t("bMotus") : ""].filter(Boolean).join(" "), t("bUpdateAll"), () => {
     location.hash = "#settings";
     document.querySelector("#setTabs [data-sub=upd]").click();
     emit("updAll");
@@ -388,9 +388,9 @@ function banner() {
 export function render() {
   if (!routed) return;
   document.documentElement.lang = getLang();
-  document.title = "OAFE · " + t(TITLE[S.page]);
+  document.title = "OAC · " + t(TITLE[S.page]);
   for (const e of document.querySelectorAll("[data-t]")) setText(e, t(e.dataset.t)); // keeps a ? button inside it
-  const newer = !!(S.info && (S.info.newer || S.info.driveOld)); // a dot on Settings and on its Update tab
+  const newer = !!(S.info && (S.info.newer || S.info.motusOld)); // a dot on Settings and on its Update tab
   document.querySelector('.tabbar a[href="#settings"]').classList.toggle("badge", newer);
   document.querySelector("#setTabs [data-sub=upd]").classList.toggle("badge", newer);
   $("pageTitle").textContent = t(TITLE[S.page]);
@@ -405,9 +405,9 @@ export function render() {
   emit("render");
 }
 on("info", render);
-let wasWatching = true; // prime.js starts as a watcher until the Link answers
+let wasWatching = true; // prime.js starts as a watcher until Iris answers
 on("prime", () => {
-  // Control came (the Link's first answer, or a handover): the clock check the link-up skipped while watching.
+  // Control came (Iris's first answer, or a handover): the clock check the link-up skipped while watching.
   if (wasWatching && !watching() && link.up) checkClock();
   wasWatching = watching();
   render();
@@ -451,4 +451,4 @@ Promise.race([ready, new Promise((r) => setTimeout(r, LANG_WAIT_MS))]).then(() =
   ready.then(render);
 });
 // The page script ran: index.html's load watchdog stands down (and hides its message if the script was just slow).
-if (window.oafeLoad) window.oafeLoad.up();
+if (window.oacLoad) window.oacLoad.up();

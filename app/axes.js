@@ -4,7 +4,7 @@
 
 export const RATE_CODES = ["RG", "RC", "RM", "RS"]; // the speed bar: Guide, Centre, Find, Max (the :XCM/:XCR rate 0..3)
 
-// :XCI<id># -> {fitted, def, sizes} (arc-seconds; Focus micrometres), null for "" (a v0.19 Drive's "#") or junk.
+// :XCI<id># -> {fitted, def, sizes} (arc-seconds; Focus micrometres), null for "" (a v0.19 Motus's "#") or junk.
 export function parseXci(s) {
   const m = /^([01]),(\d)\|(\d+(?:,\d+)*)$/.exec(s || "");
   return m && { fitted: m[1] === "1", def: +m[2], sizes: m[3].split(",").map(Number) };
@@ -34,8 +34,8 @@ export function parseAa(s) {
   const m = /^(-?\d+)\|(-?\d+)$/.exec(s || "");
   return m && { 2: +m[1], 4: +m[2] };
 }
-// RA + is east, as :Me# (the Drive's core::raCounterSign): the RA counter goes down for it at northern sites, so the RA
-// position from home is the counter times this sign (lat: the site's latitude; unknown: north). The Drive counts a site
+// RA + is east, as :Me# (Motus's core::raCounterSign): the RA counter goes down for it at northern sites, so the RA
+// position from home is the counter times this sign (lat: the site's latitude; unknown: north). Motus counts a site
 // as northern only above 0 (Mount configureHemisphere(latitude > 0)), so the equator is southern here too.
 export const raCounterSign = (lat) => (lat != null && lat <= 0 ? 1 : -1);
 // Steps -> degrees with :XCA's slew steps per degree (0: unknown).

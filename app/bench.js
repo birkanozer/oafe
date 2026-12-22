@@ -1,6 +1,6 @@
 // Camera page: the Sky test card (m21, plans/m21-sky-benchmark/design.md). One fixed field (NPS1) and one fixed
 // sequence: the phone checks, asks the location for this test, offers the missing master darks, does the ordinary GoTo
-// and Centre, then POST /api/cam/bench; from the first exposure the Link shoots on its own (GET /api/cam/bench for its
+// and Centre, then POST /api/cam/bench; from the first exposure Iris shoots on its own (GET /api/cam/bench for its
 // state). At the end the phone downloads each stack, measures it in the Worker (measwork.js: the docked STOP never
 // waits) and the controlling phone saves the result on the card; a watching phone only shows it. Tests not measured yet
 // (GET /api/images?group=bench "unmeasured") are offered when the page opens again. Pure helpers: benchkit.js.
@@ -142,7 +142,7 @@ async function ended() {
   if (saw) measureAll();
 }
 
-// ---- Start: darks, GoTo, Centre, the Link's batch ----
+// ---- Start: darks, GoTo, Centre, Iris's batch ----
 async function slewEnd(m, my) {
   let seen = false;
   for (const t0 = Date.now(); ; ) {
@@ -155,7 +155,7 @@ async function slewEnd(m, my) {
     if (Date.now() - t0 > 600000) return false;
   }
 }
-// The next Centre after seq0 from src ("goto": the Link's automatic one; "page": ours, renewing its lease) until it ends.
+// The next Centre after seq0 from src ("goto": Iris's automatic one; "page": ours, renewing its lease) until it ends.
 async function centreEnd(seq0, src, run, m, my) {
   for (const t0 = Date.now(); ; ) {
     await sleep(1000);
@@ -182,7 +182,7 @@ async function start() {
     }
     const p = K.fieldOfDate(A.jdOf(new Date()));
     const f0 = await getJson("/api/cam/frame"), seq0 = f0 && f0.centre ? f0.centre.seq : null;
-    // A star field, not a typed position: the Link's automatic Centre follows the GoTo.
+    // A star field, not a typed position: Iris's automatic Centre follows the GoTo.
     await postJson("/api/cam/frame", { mark: "object", ra: +p.ra.toFixed(5), dec: +p.dec.toFixed(5) });
     if (!(await setTarget(p, m))) return say(stopped(m) ? t("fail", errText("stopped")) : t("ptRefused"));
     const r = await send(":MS#");
@@ -237,9 +237,9 @@ function measureBuf(buf) {
 }
 // One test: its stack FITS downloaded, measured in the Worker, the result kept here and (controlling phone) saved.
 async function measureOne(it) {
-  // The airmass needs the site now (the Drive's, read at link-up): without it the zenith values would be lost for good.
+  // The airmass needs the site now (Motus's, read at link-up): without it the zenith values would be lost for good.
   if (!S.site && it.bench.loc !== "off") throw new Error("nosite");
-  const path = "OAFE/NIGHTS/" + it.night + "/RAWS/" + it.id + "/" + it.id + ".fits";
+  const path = "OAC/NIGHTS/" + it.night + "/RAWS/" + it.id + "/" + it.id + ".fits";
   const buf = await fetchApi("/api/cam/file?path=" + encodeURIComponent(path), { cache: "no-store", long: true, ms: 600000 },
     async (r) => (r.ok ? r.arrayBuffer() : null));
   if (!buf) throw new Error("gone");
@@ -265,12 +265,12 @@ async function measureAll(manual) {
     for (const f of failed) if (!aborted(f.err)) skipped.add(keyOf(f.it));
     const f = failed[0], why = f && errText(aborted(f.err) ? "stopped" : f.err.message);
     msg = !f ? "" : (f.err.save ? t("bnSaveFail", why) : t("bnNoMeasure", why)) + (failed.length > 1 ? " (+" + (failed.length - 1) + ")" : "");
-    await sleep(1500); // the Link appends the lines on its own task
+    await sleep(1500); // Iris appends the lines on its own task
     await loadList();
-    // A 202 is only "queued": a result the Link then dropped (logged there) shows as not measured again.
+    // A 202 is only "queued": a result Iris then dropped (logged there) shows as not measured again.
     const stillOpen = () => todo.filter((it) => !watching() && mine.has(keyOf(it)) && items.some((x) => keyOf(x) === keyOf(it) && x.unmeasured));
     let lost = stillOpen();
-    if (lost.length) { // the Link's writes may still be queued (one card job each): one more look before saying so
+    if (lost.length) { // Iris's writes may still be queued (one card job each): one more look before saying so
       await sleep(4000);
       await loadList();
       lost = stillOpen();

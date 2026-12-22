@@ -1,14 +1,14 @@
 # Third-party notices
 
-This project (an unofficial OpenAstroExplorer controller: `firmware/drive/`, `firmware/link/`, `app/`, `pages/`, `tools/`,
+This project (an unofficial OpenAstroExplorer controller: `firmware/motus/`, `firmware/iris/`, `app/`, `pages/`, `tools/`,
 `hardware/`, `docs/`) builds on the work below. Nothing here is a substitute for the licences themselves: the
 full texts are in the root [`LICENSE`](LICENSE) (GPL-3.0) and [`licenses/`](licenses/) (`LGPL-2.1.txt`,
 `Apache-2.0.txt`, and `OTHER-LICENSES.txt` for the rest). The upstream OpenAstroTracker-Firmware licence is
-[`firmware/drive/LICENSE`](firmware/drive/LICENSE).
+[`firmware/motus/LICENSE`](firmware/motus/LICENSE).
 
 **The project is GPL-3.0-or-later** (root `LICENSE`). Own code uses "or later"; AccelStepper says only "GPL V3", so the
-combined Drive image is effectively GPL-3.0. Upstream OpenAstroTracker-Firmware code is MIT and is combined here under
-GPL-3.0; its files keep their MIT notice (`firmware/drive/LICENSE`). Every other component below (LGPL-2.1+, Apache-2.0,
+combined OAC Motus (the mount controller) image is effectively GPL-3.0. Upstream OpenAstroTracker-Firmware code is MIT and is combined here under
+GPL-3.0; its files keep their MIT notice (`firmware/motus/LICENSE`). Every other component below (LGPL-2.1+, Apache-2.0,
 BSD, MIT, public domain) is GPL-3.0-compatible (Apache-2.0 is compatible with GPL-3.0, not with GPL-2.0-only).
 
 Checked on 2026-11-30 against the installed package files (`.pio/libdeps`, `.pio-core/packages`), the link maps
@@ -20,20 +20,20 @@ fetches it but no code from it reaches the image.
 
 | Release file | Contents | Resulting terms |
 |---|---|---|
-| `robin-firmware.bin` (Robin E3, STM32F103) | own code (GPL-3.0-or-later) + upstream OAT (MIT) + **AccelStepper (GPL-3.0)** + LGPL-2.1+ STM32duino parts + BSD/MIT/Apache parts | **GPL-3.0** |
-| `bridge-firmware.bin` (+ `.sig`) (ESP32-S3 CAM) | own code (GPL-3.0-or-later) + arduino-esp32 (LGPL-2.1+) + ESP-IDF (Apache-2.0 and permissive parts) | **GPL-3.0**; the LGPL core needs a relink path (below) |
-| `app/` page (built into the Link image) | own JavaScript, HTML, CSS; no libraries | GPL-3.0-or-later |
+| `motus-robin_e3-firmware.bin` (Robin E3, STM32F103) | own code (GPL-3.0-or-later) + upstream OAT (MIT) + **AccelStepper (GPL-3.0)** + LGPL-2.1+ STM32duino parts + BSD/MIT/Apache parts | **GPL-3.0** |
+| `iris-firmware.bin` (+ `.sig`) (ESP32-S3 CAM) | own code (GPL-3.0-or-later) + arduino-esp32 (LGPL-2.1+) + ESP-IDF (Apache-2.0 and permissive parts) | **GPL-3.0**; the LGPL core needs a relink path (below) |
+| `app/` page (built into the OAC Iris (the camera module) image) | own JavaScript, HTML, CSS; no libraries | GPL-3.0-or-later |
 
-### `robin-firmware.bin`: GPL-3.0 (AccelStepper is GPL-3.0 too)
+### `motus-robin_e3-firmware.bin`: GPL-3.0 (AccelStepper is GPL-3.0 too)
 
 AccelStepper (Mike McCauley) is offered under **GPL-3.0 or a paid commercial licence**, nothing else. The `robin_e3`
 image links it (`Mount.cpp` plans the RA, DEC, AZ and ALT motion with it), so the image may only be distributed under GPL-3.0, which is the project's licence anyway. The upstream OpenAstroTracker-Firmware v1.14.0 declares the same dependency
-(`waspinator/AccelStepper`), so this is not new with the Drive port. What you must do when you publish
-`robin-firmware.bin`:
+(`waspinator/AccelStepper`), so this is not new with the Motus port. What you must do when you publish
+`motus-robin_e3-firmware.bin`:
 
 - Say that it is licensed under GPL-3.0 (release notes and this file) and ship [`LICENSE`](LICENSE).
 - Offer the **complete corresponding source**: the repository at the release tag plus the exact library versions the
-  build used (the table below lists them; the `robin_e3` environment in `firmware/drive/platformio.ini` pins exactly
+  build used (the table below lists them; the `robin_e3` environment in `firmware/motus/platformio.ini` pins exactly
   these: AccelStepper 1.64, TMCStepper 0.7.3, U8g2 2.35.30, TinyGPSPlus 1.1.0, esp8266-oled-ssd1306 4.6.2), so the
   source is reproducible. A link to the tagged repository on the release page meets this for as long as it stays up.
 - Keep every copyright notice (this file, `licenses/OTHER-LICENSES.txt`): ST's HAL (BSD-3-Clause), U8g2 (BSD-2-Clause)
@@ -43,11 +43,11 @@ image links it (`Mount.cpp` plans the RA, DEC, AZ and ALT motion with it), so th
 - Upstream OAT files keep their MIT notice; they are combined into the GPL-3.0 whole, and anyone who redistributes
   the binary does so under GPL-3.0.
 
-### `bridge-firmware.bin`: GPL-3.0, LGPL relink path
+### `iris-firmware.bin`: GPL-3.0, LGPL relink path
 
 - arduino-esp32 (the Arduino core and its WiFi, mDNS, Preferences, Update, LittleFS, FS libraries) is
   **LGPL-2.1-or-later** and statically linked. LGPL section 6 asks that users can modify the library and relink: the
-  full source of the Link (this repository) and the build recipe (`firmware/link/platformio.ini`, PlatformIO with
+  full source of Iris (this repository) and the build recipe (`firmware/iris/platformio.ini`, PlatformIO with
   `espressif32@8.0.0`) are public, and any build can be flashed over USB. Ship `licenses/LGPL-2.1.txt`. The in-app
   updater accepts only images signed with the project's release key; that restricts the phone update path, not
   USB flashing, and LGPL-2.1 (unlike LGPL-3.0) has no "installation information" rule.
@@ -55,7 +55,7 @@ image links it (`Mount.cpp` plans the RA, DEC, AZ and ALT motion with it), so th
   is used under Apache-2.0. Keep the permissive notices in this file for FreeRTOS, lwIP, wpa_supplicant, newlib
   and the others listed below.
 - libgcc and libstdc++ are GPL-3.0 **with the GCC Runtime Library Exception**, which allows linking them into
-  any program; no GPL obligation follows from them (same for the ARM toolchain's libgcc in the Drive image).
+  any program; no GPL obligation follows from them (same for the ARM toolchain's libgcc in the Motus image).
 - Espressif's closed-source Wi-Fi, PHY, coexistence and Bluetooth libraries are published by Espressif in
   binary form under Apache-2.0 (repositories `esp32-wifi-lib`, `esp-phy-lib`).
 
@@ -63,15 +63,15 @@ image links it (`Mount.cpp` plans the RA, DEC, AZ and ALT motion with it), so th
 
 | Component | Version | Licence | Copyright | Used for |
 |---|---|---|---|---|
-| This repository (everything outside `firmware/drive/`'s upstream files and the data below) | git tag | GPL-3.0-or-later (root [`LICENSE`](LICENSE)) | the repository's authors | the Drive port, the OAFE Link (ESP32), the phone app, tools, docs |
-| [OpenAstroTracker-Firmware](https://github.com/OpenAstroTech/OpenAstroTracker-Firmware) | v1.14.0 (the `firmware/drive/` tree is a fork) | MIT, [`firmware/drive/LICENSE`](firmware/drive/LICENSE); combined here under GPL-3.0 | (c) 2020 OpenAstroTech | mount control, LX200 command set, menus, the base this firmware grew from |
-| `firmware/drive/src/libs/TimerInterrupt` (in the upstream tree) | as upstream | MIT, `firmware/drive/src/libs/TimerInterrupt/LICENSE` | (c) 2019 Khoi Hoang | AVR only: declared, not linked (`lib_ignore` in `robin_e3`) |
+| This repository (everything outside `firmware/motus/`'s upstream files and the data below) | git tag | GPL-3.0-or-later (root [`LICENSE`](LICENSE)) | the repository's authors | the Motus port, Iris (ESP32), the phone app, tools, docs |
+| [OpenAstroTracker-Firmware](https://github.com/OpenAstroTech/OpenAstroTracker-Firmware) | v1.14.0 (the `firmware/motus/` tree is a fork) | MIT, [`firmware/motus/LICENSE`](firmware/motus/LICENSE); combined here under GPL-3.0 | (c) 2020 OpenAstroTech | mount control, LX200 command set, menus, the base this firmware grew from |
+| `firmware/motus/src/libs/TimerInterrupt` (in the upstream tree) | as upstream | MIT, `firmware/motus/src/libs/TimerInterrupt/LICENSE` | (c) 2019 Khoi Hoang | AVR only: declared, not linked (`lib_ignore` in `robin_e3`) |
 
 The OpenAstroExplorer (OAE) mechanical design is by OpenAstroTech under **CC BY-NC 4.0**
 ([repository](https://github.com/OpenAstroTech/OpenAstroExplorer)). Nothing of it is redistributed here; the files in
 `hardware/` are own OpenSCAD designs for the camera module, camera arm and focus mount that fit an OAE.
 
-## 2. Robin E3 firmware (`firmware/drive/`, env `robin_e3`)
+## 2. Robin E3 firmware (`firmware/motus/`, env `robin_e3`)
 
 | Component | Version | Licence | Copyright | Used for / status |
 |---|---|---|---|---|
@@ -90,13 +90,13 @@ The OpenAstroExplorer (OAE) mechanical design is by OpenAstroTech under **CC BY-
 | LiquidCrystal, LiquidTWI2 | n/a | n/a | n/a | in `[common]` for upstream's other boards only; not in the `robin_e3` environment |
 | [GoogleTest](https://github.com/google/googletest) | 1.17.0 | BSD-3-Clause | (c) 2008 Google Inc. | host unit tests only (`pio test -e native`); not in any binary |
 
-## 3. OAFE Link on the ESP32-S3 (`firmware/link/`, env `esp32s3cam`)
+## 3. Iris on the ESP32-S3 (`firmware/iris/`, env `esp32s3cam`)
 
 | Component | Version | Licence | Copyright | Used for / status |
 |---|---|---|---|---|
 | [arduino-esp32](https://github.com/espressif/arduino-esp32) | 3.3.12 (PlatformIO `framework-arduinoespressif32` 4.30312.261116) | **LGPL-2.1-or-later** | (c) Arduino LLC, Espressif and contributors | Arduino API, WiFi/Network, ESPmDNS, Preferences, Update, LittleFS, FS. Statically linked |
 | [ESP-IDF](https://github.com/espressif/esp-idf) | v5.5.5 (inside the pre-built Arduino libs 3.3.12) | Apache-2.0 | (c) Espressif Systems | WiFi, `esp_http_server`, `esp_http_client`, TLS, SNTP, OTA partition writes, SD/MMC, drivers. Linked |
-| esp32-camera (`espressif/esp32-camera`) | 2.2.0, vendored and patched in `firmware/link/vendor/esp32-camera` (`PATCHES.md`) | Apache-2.0 | (c) 2015-2016 Espressif Systems | OV5640 driver and capture. Linked |
+| esp32-camera (`espressif/esp32-camera`) | 2.2.0, vendored and patched in `firmware/iris/vendor/esp32-camera` (`PATCHES.md`) | Apache-2.0 | (c) 2015-2016 Espressif Systems | OV5640 driver and capture. Linked |
 | [mbedTLS](https://github.com/Mbed-TLS/mbedtls) (in ESP-IDF) | as ESP-IDF | Apache-2.0 (dual "Apache-2.0 OR GPL-2.0-or-later"; used under Apache-2.0) | (c) Arm Limited | TLS for the GitHub and catalog downloads, SHA-512 for the update check |
 | [FreeRTOS kernel](https://github.com/FreeRTOS/FreeRTOS-Kernel) (in ESP-IDF) | as ESP-IDF | MIT | (c) Amazon.com, Inc. or its affiliates | tasks. Linked |
 | [lwIP](https://savannah.nongnu.org/projects/lwip/) (in ESP-IDF) | as ESP-IDF | BSD-3-Clause | (c) 2001, 2002 Swedish Institute of Computer Science | TCP/IP, sockets, SNTP. Linked |
@@ -106,28 +106,28 @@ The OpenAstroExplorer (OAE) mechanical design is by OpenAstroTech under **CC BY-
 | SD/MMC host driver (in ESP-IDF) | as ESP-IDF | BSD, derived from the OpenBSD SD/MMC driver | (c) 2006 Uwe Stuehler | microSD access. Linked |
 | [esp_littlefs](https://github.com/joltwallet/esp_littlefs) | 1.22.3 | MIT | (c) 2020 Brian Pugh | LittleFS wrapper for the on-flash store. Linked |
 | [littlefs](https://github.com/littlefs-project/littlefs) (inside esp_littlefs) | as esp_littlefs | BSD-3-Clause | (c) 2022 The littlefs authors, (c) 2017 Arm Limited | the filesystem. Linked |
-| [espressif/mdns](https://github.com/espressif/esp-protocols) | 1.13.1 | Apache-2.0 | (c) Espressif Systems | `oafe.local`. Linked |
+| [espressif/mdns](https://github.com/espressif/esp-protocols) | 1.13.1 | Apache-2.0 | (c) Espressif Systems | `oac.local`. Linked |
 | cJSON (`espressif/cjson`), protobuf-c, http_parser, TLSF allocator, Xtensa HAL headers | as ESP-IDF | MIT; BSD-2-Clause; nginx (BSD-2-Clause) and Joyent (MIT) terms; BSD-3-Clause; MIT | Dave Gamble; Dave Benson; Igor Sysoev, Joyent and contributors; Matthew Conte; Tensilica | pulled in by the Arduino core and IDF. Linked |
 | Espressif Wi-Fi, PHY, coexistence, Bluetooth controller libraries | as ESP-IDF | Apache-2.0 (binary-only repositories `esp32-wifi-lib`, `esp-phy-lib`) | (c) Espressif Systems | radio. Linked |
 | libgcc, libstdc++ | xtensa-esp-elf GCC | GPL-3.0 with GCC Runtime Library Exception | Free Software Foundation | compiler runtime. Linked |
 | TJpgDec (in the ESP32-S3 mask ROM, `esp32s3/rom/tjpgd.h`) | R0.01 | ChaN's free licence (`licenses/OTHER-LICENSES.txt`) | (c) 2011 ChaN | decodes the centre crop for autofocus. Code is in the chip, not in the image |
 | Mozilla CA certificate list (ESP-IDF certificate bundle, `CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL`) | as ESP-IDF | MPL-2.0 (data) | Mozilla | trust roots for the HTTPS to GitHub and the catalog hosts. Linked as data |
-| [TweetNaCl](https://tweetnacl.cr.yp.to/) | n/a (algorithm reference) | public domain | Daniel J. Bernstein, Wesley Janssen, Tanja Lange, Peter Schwabe and others | the Ed25519 signature check in `firmware/common/oafe_loader/src/OafeSig.cpp` (built into the Link and the controller loader) follows its field and group code, verify side only. Own code, no files copied. SHA-512 there is an own implementation of FIPS 180-4 |
-| JPEG encoder (`firmware/link/src/core/Jpeg.cpp`) | n/a | own code | n/a | written from ITU-T T.81 (the Annex K tables, IJG-style quality scaling); no third-party source |
-| IAU Catalog of Star Names (IAU-CSN), IAU Working Group on Star Names (WGSN), <https://www.pas.rochester.edu/~emamajek/WGSN/IAU-CSN.txt> (version 2022-04-04, 71 800 bytes, 451 names) | 2022-04-04 | names: public domain by the WGSN's own statement ("not subject to copyright"); the list: "released under Creative Commons Attribution" (its header), credit "IAU Working Group on Star Names" | IAU WGSN | `firmware/link/src/core/StarNames.inc` (449 rows: name, J2000 RA/Dec, V mag; the two pulsar rows without a magnitude left out), generated by `firmware/link/tools/make_star_names.py`; the star chart's names (`core/Stars`). Facts, shipped in the image with this credit |
+| [TweetNaCl](https://tweetnacl.cr.yp.to/) | n/a (algorithm reference) | public domain | Daniel J. Bernstein, Wesley Janssen, Tanja Lange, Peter Schwabe and others | the Ed25519 signature check in `firmware/common/oac_loader/src/OacSig.cpp` (built into Iris and the controller loader) follows its field and group code, verify side only. Own code, no files copied. SHA-512 there is an own implementation of FIPS 180-4 |
+| JPEG encoder (`firmware/iris/src/core/Jpeg.cpp`) | n/a | own code | n/a | written from ITU-T T.81 (the Annex K tables, IJG-style quality scaling); no third-party source |
+| IAU Catalog of Star Names (IAU-CSN), IAU Working Group on Star Names (WGSN), <https://www.pas.rochester.edu/~emamajek/WGSN/IAU-CSN.txt> (version 2022-04-04, 71 800 bytes, 451 names) | 2022-04-04 | names: public domain by the WGSN's own statement ("not subject to copyright"); the list: "released under Creative Commons Attribution" (its header), credit "IAU Working Group on Star Names" | IAU WGSN | `firmware/iris/src/core/StarNames.inc` (449 rows: name, J2000 RA/Dec, V mag; the two pulsar rows without a magnitude left out), generated by `firmware/iris/tools/make_star_names.py`; the star chart's names (`core/Stars`). Facts, shipped in the image with this credit |
 | GoogleTest | 1.17.0 | BSD-3-Clause | (c) 2008 Google Inc. | host unit tests only |
 
 The only NOTICE file in the installed packages (`libraries/BLE/NOTICE` of arduino-esp32) belongs to the BLE
-library, which the Link does not use. Not used although the build tree contains them: `esp_https_ota` (the Link downloads with
+library, which Iris does not use. Not used although the build tree contains them: `esp_https_ota` (Iris downloads with
 `esp_http_client` and writes the OTA partition itself), the `esp_jpeg` encoder.
 
 ## 4. Phone app (`app/`) and the page on GitHub Pages (`pages/`)
 
 Own HTML, CSS and JavaScript; no framework and no third-party library is loaded or copied. The icon
-(`app/icon-180.png`) is generated by `firmware/link/tools/make_icon.py`. `pages/loc.html`, `pages/sw.js` and the
+(`app/icon-180.png`) is generated by `firmware/iris/tools/make_icon.py`. `pages/loc.html`, `pages/sw.js` and the
 calculator and explainer (`pages/calc.html`, `pages/explain.html`, `pages/*.js`, `pages/lang/`, `pages/pages.css`) are
 own code; their object table is in section 5. Formulas in `pages/reach.js` (and its twin
-`firmware/link/tools/reach_estimate.py`), implemented from the publications, no text copied: moonlight from K. Krisciunas
+`firmware/iris/tools/reach_estimate.py`), implemented from the publications, no text copied: moonlight from K. Krisciunas
 and B. E. Schaefer, "A model of the brightness of moonlight", PASP 103, 1033 (1991); the Moon's position from the
 Astronomical Almanac's low-precision formulas; the Bortle-to-SQM presets are approximate values from the usual
 published ranges (facts).
@@ -157,8 +157,8 @@ numbers). NGC 2000.0 (VizieR VII/118) is not a source: its data is licensed for 
 
 | Data | Licence | How it is used here |
 |---|---|---|
-| **Tycho-2 Catalogue** (Hog et al. 2000, A&A 355, L27; CDS catalogue [I/259](https://cdsarc.cds.unistra.fr/viz-bin/cat/I/259)), from observations by the ESA Hipparcos satellite | **CC BY-NC 3.0 IGO** (stated in the catalogue ReadMe: "License: CC-BY-NC-3.0 IGO"): non-commercial use, credit required, changes must be indicated | `firmware/link/tools/make_catalog.py` downloads it and writes `stars.bin` (positions moved to the epoch, magnitudes, 2.0 million stars) for the plate solver and `stars.ids` (the Tycho ID of each, 8.0 MB) for the star chart; data built on the user's device (the Link builds the same files, `firmware/link/src/core/Tycho.cpp`) or PC, not shipped: never committed or attached to a release |
-| **OpenNGC** (Mattia Verga, <https://github.com/mattiaverga/OpenNGC>), release `v20260501`: `database_files/NGC.csv` (3 876 288 bytes) and `database_files/addendum.csv` (17 484 bytes), fetched from `raw.githubusercontent.com` at that tag | **CC BY-SA 4.0** (the repository's REUSE file: `Files: *`, `License: CC-BY-SA-4.0`): use and adaptation allowed, credit required, adaptations under the same licence | data built on the user's device, not shipped: the user's Link (`firmware/link/src/core/Objects.cpp`) or `firmware/link/tools/make_objects.py` on their PC downloads the two files and writes `objects.bin` (14 023 objects: id, Messier number, type, position, magnitude, size, common names; 334 032 bytes) for the phone's object search; never committed (the test fixture rows are made up) or attached to a release. **On GitHub Pages only:** `.github/workflows/pages.yml` runs `tools/make_pages_ngc.py` (both files checked by sha256), which writes `ngc.json` (12 157 galaxies, nebulae and clusters: name, Messier number, common name, group, position, size, magnitude, surface brightness) for the calculator page (`pages/calc.html`), credited there; an adaptation under CC BY-SA 4.0, served by the Pages site, never committed (git-ignored) or attached to a release |
+| **Tycho-2 Catalogue** (Hog et al. 2000, A&A 355, L27; CDS catalogue [I/259](https://cdsarc.cds.unistra.fr/viz-bin/cat/I/259)), from observations by the ESA Hipparcos satellite | **CC BY-NC 3.0 IGO** (stated in the catalogue ReadMe: "License: CC-BY-NC-3.0 IGO"): non-commercial use, credit required, changes must be indicated | `firmware/iris/tools/make_catalog.py` downloads it and writes `stars.bin` (positions moved to the epoch, magnitudes, 2.0 million stars) for the plate solver and `stars.ids` (the Tycho ID of each, 8.0 MB) for the star chart; data built on the user's device (Iris builds the same files, `firmware/iris/src/core/Tycho.cpp`) or PC, not shipped: never committed or attached to a release |
+| **OpenNGC** (Mattia Verga, <https://github.com/mattiaverga/OpenNGC>), release `v20260501`: `database_files/NGC.csv` (3 876 288 bytes) and `database_files/addendum.csv` (17 484 bytes), fetched from `raw.githubusercontent.com` at that tag | **CC BY-SA 4.0** (the repository's REUSE file: `Files: *`, `License: CC-BY-SA-4.0`): use and adaptation allowed, credit required, adaptations under the same licence | data built on the user's device, not shipped: Iris (`firmware/iris/src/core/Objects.cpp`) or `firmware/iris/tools/make_objects.py` on their PC downloads the two files and writes `objects.bin` (14 023 objects: id, Messier number, type, position, magnitude, size, common names; 334 032 bytes) for the phone's object search; never committed (the test fixture rows are made up) or attached to a release. **On GitHub Pages only:** `.github/workflows/pages.yml` runs `tools/make_pages_ngc.py` (both files checked by sha256), which writes `ngc.json` (12 157 galaxies, nebulae and clusters: name, Messier number, common name, group, position, size, magnitude, surface brightness) for the calculator page (`pages/calc.html`), credited there; an adaptation under CC BY-SA 4.0, served by the Pages site, never committed (git-ignored) or attached to a release |
 
 **Credit text for Tycho-2** (README and any page or release note that mentions the plate solver): "This product
 uses the Tycho-2 Catalogue (Hog et al. 2000, A&A 355, L27), based on observations made with the ESA Hipparcos

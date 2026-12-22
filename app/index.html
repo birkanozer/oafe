@@ -7,9 +7,9 @@
 <meta name="theme-color" content="#000000">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="OAFE">
+<meta name="apple-mobile-web-app-title" content="OAC">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
-<title>OAFE</title>
+<title>OpenAstroCam</title>
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="style.css">
@@ -34,7 +34,7 @@
 
   <section data-page="point">
     <div><!-- left column in landscape, the confirm card (.sheet) beside it -->
-    <!-- point.js: after a GoTo with the camera on an eyepiece (the Link's automatic Centre, then one frame), or Camera view -->
+    <!-- point.js: after a GoTo with the camera on an eyepiece (Iris's automatic Centre, then one frame), or Camera view -->
     <div id="arrCard" class="card" hidden>
       <h2 id="arrH" data-help="help_arrived"></h2>
       <div class="row" id="arrStartRow" hidden><button id="arrStart" type="button"></button></div>
@@ -176,7 +176,7 @@
       <p id="slvMsg" class="msg" role="status"></p>
       <dl class="grid" id="slvGrid"></dl>
       <p id="slvUseHint" class="hint" data-t="slvUseHint" hidden></p>
-      <!-- Pointing model (solve.js, st.pm): the Link fits and loads it by itself; Off, On and Clear are the controlling phone's. -->
+      <!-- Pointing model (solve.js, st.pm): Iris fits and loads it by itself; Off, On and Clear are the controlling phone's. -->
       <div class="card" id="pmCard" hidden>
         <h2 data-t="pmTitle" data-help="help_pm"></h2>
         <p id="pmState"></p>
@@ -339,7 +339,7 @@
   </section>
 
   <section data-page="images">
-    <!-- images.js: the card's nights (sessions, an older Link's dark runs), the master darks, the dark runs; nothing loads before a tap -->
+    <!-- images.js: the card's nights (sessions, an older Iris's dark runs), the master darks, the dark runs; nothing loads before a tap -->
     <div id="imLayout" class="confirm" hidden>
       <p class="warn" data-t="imLayout"></p>
       <p class="hint" data-t="imLayoutHint"></p>
@@ -409,7 +409,7 @@
 
     <div data-sub="opt">
       <h2 data-t="optStep1"></h2>
-      <p class="hint"><a href="https://birkanozer.github.io/oafe/calc.html" target="_blank" rel="noopener" data-t="optCalcLink"></a></p>
+      <p class="hint"><a href="https://birkanozer.github.io/openastrocam/calc.html" target="_blank" rel="noopener" data-t="optCalcLink"></a></p>
       <form id="optTelForm" autocomplete="off">
         <label><span data-t="optName"></span><input id="optName" maxlength="23" spellcheck="false" data-help="help_optName"></label>
         <div class="row">
@@ -572,7 +572,7 @@
 
     <div data-sub="upd">
       <p data-help="help_updVersion"><span data-t="updCurrent"></span> <b id="updCur">-</b>, <span data-t="updLatest"></span> <b id="updLat">-</b></p>
-      <p id="updCustom" class="msg" data-t="customBridge" hidden></p>
+      <p id="updCustom" class="msg" data-t="customIris" hidden></p>
       <label data-help="help_updChannel"><span data-t="updChannel"></span>
         <select id="updChannel"><option value="stable" data-t="chStable"></option><option value="beta" data-t="chBeta"></option></select></label>
       <button type="button" id="updCheck" data-help="help_updCheck" data-t="updCheck"></button>
@@ -592,7 +592,7 @@
       </form>
       <h2 data-t="rfwTitle" data-help="help_rfw"></h2>
       <p id="rfwInfo">-</p>
-      <p id="rfwBridge" class="hint"></p>
+      <p id="rfwIris" class="hint"></p>
       <p><span data-t="rfwAvail"></span> <b id="rfwAvail">-</b> <span id="rfwCardHas"></span></p>
       <button type="button" id="rfwCheck" data-help="help_rfwCheck" data-t="updCheck"></button>
       <button type="button" id="rfwInstall" data-help="help_rfwInstall" hidden></button>
@@ -612,7 +612,7 @@
       <h2 data-t="home" data-help="homeNote"></h2>
       <p data-t="homeIos"></p>
       <p data-t="homeAndroid"></p>
-      <h2>OAFE</h2>
+      <h2>OpenAstroCam</h2>
       <p class="hint" data-t="about"></p>
     </div>
   </section>
@@ -687,23 +687,23 @@
   </nav>
 </footer>
 <script>
-// Load watchdog, a plain inline script so it runs even when the page script does not run (the Link inlines the bundle
+// Load watchdog, a plain inline script so it runs even when the page script does not run (Iris inlines the bundle
 // below at build time; a cut-off download or a script error leaves it dead): if app.js has not called
-// oafeLoad.up() within 8 s, a message with a Reload button replaces the empty page. app/fresh.js and the Link's refresh
-// stub (firmware/link/src/net/Http.cpp) call oafeLoad.fail() when they cannot fetch the page again. Inline styles only
-// (style.css may be what failed); the text in the five page languages (localStorage "oae-lang", else the browser's).
-window.oafeLoad = (function () {
+// oacLoad.up() within 8 s, a message with a Reload button replaces the empty page. app/fresh.js and Iris's refresh
+// stub (firmware/iris/src/net/Http.cpp) call oacLoad.fail() when they cannot fetch the page again. Inline styles only
+// (style.css may be what failed); the text in the five page languages (localStorage "oac-lang", else the browser's).
+window.oacLoad = (function () {
   var T = {
-    en: ["Could not load the page from the Link.", "Reload"],
-    tr: ["Sayfa Link'ten yüklenemedi.", "Yeniden yükle"],
-    fr: ["Impossible de charger la page depuis le Link.", "Recharger"],
-    de: ["Die Seite konnte nicht vom Link geladen werden.", "Neu laden"],
-    es: ["No se pudo cargar la página desde el Link.", "Recargar"]
+    en: ["Could not load the page from Iris.", "Reload"],
+    tr: ["Sayfa Iris'ten yüklenemedi.", "Yeniden yükle"],
+    fr: ["Impossible de charger la page depuis Iris.", "Recharger"],
+    de: ["Die Seite konnte nicht von Iris geladen werden.", "Neu laden"],
+    es: ["No se pudo cargar la página desde Iris.", "Recargar"]
   };
   var up = false;
   function text() {
     var l = [];
-    try { l.push(localStorage.getItem("oae-lang")); } catch (e) { /* storage blocked */ }
+    try { l.push(localStorage.getItem("oac-lang")); } catch (e) { /* storage blocked */ }
     l = l.concat(navigator.languages || [navigator.language]);
     for (var i = 0; i < l.length; i++) {
       var c = String(l[i] || "").slice(0, 2).toLowerCase();
@@ -725,7 +725,7 @@ window.oafeLoad = (function () {
     b.style.cssText = "font:inherit;min-height:44px;padding:8px 24px";
     b.textContent = m[1];
     b.onclick = function () {
-      try { sessionStorage.removeItem("oae-page-reload"); } catch (e) { /* no mark */ }
+      try { sessionStorage.removeItem("oac-page-reload"); } catch (e) { /* no mark */ }
       location.reload();
     };
     d.appendChild(p);

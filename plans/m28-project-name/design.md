@@ -61,9 +61,9 @@ This table is the spec. A name not covered here follows the same pattern; a new 
 
 | Was | Is |
 |---|---|
-| signature domains `"oae-bridge "`, `"oafe-robin "` | `"oac-iris "`, `"oac-motus "` |
+| signature domains `"oae-bridge "`, `"oafe-robin "` | `"oac-iris "`, `"oac-motus "`; assets `"oac-asset "` |
 | loader hello `OAFE`, app header magic `OAFH`, loader info `OAFELDR1` | `OACM`, `OACH`, `OACMLDR1` |
-| catalog magics `OAESTAR1`, `OAETYCID`, `OAFEOBJ1`, `OAFEOBJ2` | `OACSTAR1`, `OACTYCID`, `OACNOBJ1`, `OACNOBJ2` (8 bytes, fixed) |
+| catalog magics `OAESTAR1`, `OAETYCID`, `OAFEOBJ1`, `OAFEOBJ2` | `OACSTAR1`, `OACTYCID`, `OACNOBJ1` (8 bytes, fixed; the version field tells v1 from v2, there is no `OBJ2` magic) |
 | NVS namespace `oae` | `oac` |
 | card folder `/OAFE` | `/OAC` |
 | FITS / EXIF keys `OAFETEMP`, `OAFEMODE`, `OAFEBIAS`, `OAFEDIE`, `OAFEVTS` | `OACTEMP`, `OACMODE`, `OACBIAS`, `OACDIE`, `OACVTS` |

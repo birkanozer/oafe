@@ -1,15 +1,15 @@
 # Camera and Imaging
 
-The ESP32-S3 CAM on the eyepiece (or on the finder) does all camera work on the Link: the Frame and Live views, saved
+The ESP32-S3 CAM on the eyepiece (or on the finder) does all camera work on OAC Iris (the camera module): the Frame and Live views, saved
 images, long RAW exposures saved as FITS and stacked on the board, dark frames, Centre on target, plate solving, polar
-alignment by solving, automatic guiding and autofocus. Camera frames never go through the Drive; guide pulses, solve
+alignment by solving, automatic guiding and autofocus. Camera frames never go through OAC Motus (the mount controller); guide pulses, solve
 syncs and centring moves are ordinary LX200 commands to it. Words you may not know: [Glossary](Glossary).
 
 Where it is on the phone: the **Camera** page has the view, the Framing card, the imaging session, the last stack, the
 Sky test and guiding. **Settings > Camera** holds the Frame presets (and Create dark frames), the guide calibrations and the guide
 settings. Plate solving and polar alignment are on Adjust's **Align** tab (Solve and sync here, the automatic run and
 the Camera and focus settings), autofocus on the Camera page, on Adjust > Step > Focus and as the run's first stage. Point centres the
-target after a GoTo ([Link and Phone Guide](Link-and-Phone-Guide#point)). The saved images are on the **Images** page
+target after a GoTo ([Iris and Phone Guide](Iris-and-Phone-Guide#point)). The saved images are on the **Images** page
 ([Images and Sessions](Images-and-Sessions)).
 
 ## Contents
@@ -42,7 +42,7 @@ target line ("Target: Orion Nebula (M42)", **Change in Point**), then the pictur
 
 | Field | What it is |
 | --- | --- |
-| **Frame** / **Live** | Frame: short RAW exposures one after another on the Link, each stretched so faint targets show (what a session will catch); the default. Live: the camera's video, for the Moon, planets, focusing and rough pointing. At the finder they read **Guide view** / Live. One viewer at a time; leaving the page stops both. |
+| **Frame** / **Live** | Frame: short RAW exposures one after another on Iris, each stretched so faint targets show (what a session will catch); the default. Live: the camera's video, for the Moon, planets, focusing and rough pointing. At the finder they read **Guide view** / Live. One viewer at a time; leaving the page stops both. |
 | Top left | The field and pixel scale of the preset in use (`1.02° × 0.76° · 1.43″/px`), the zoom, and the target's distance from the centre on every Frame picture (`0.6′ from centre`): the last Centre on target (yours or the one after a GoTo) put the target on its solved frame, and each later frame's stars carry it along, so a nudge, guiding or drift shows at once. Hidden until such a solve, after another GoTo or Sync, with other optics, and on a frame whose stars do not match the solved one (another field, clouds). |
 | Star box (finder, Guide view) | The frame's brightest star in a box with its signal-to-noise ratio beside it (`SNR 23`): a quick check that the guide frames see the star well (guiding follows the whole star field; a low value: give the guide frames more exposure or gain in Settings > Camera). |
 | Bottom left | Camera, size and rate: `OV5640 · 1280×960 · 12 fps` in Live, `OV5640 · RAW · 2 s x8` in Frame. |
@@ -55,7 +55,7 @@ target line ("Target: Orion Nebula (M42)", **Change in Point**), then the pictur
 | Field | What it is |
 | --- | --- |
 | Histogram | How many pixels have each brightness, dark left, bright right. Most of a night picture is sky: one hump near the left. The lines are the black and white points. |
-| **Automatic stretch** | On: the Link places the black and white points for each frame. Off: the **Stretch** slider brightens the picture on the phone (saved images are not changed). |
+| **Automatic stretch** | On: Iris places the black and white points for each frame. Off: the **Stretch** slider brightens the picture on the phone (saved images are not changed). |
 | **Frame exposure**, **Frame gain** | Of the Frame loop's exposures (default 2 s at x8). |
 
 **Live video settings** (the cog in Live):
@@ -85,36 +85,36 @@ tracking, the catalog, Images, the settings) and **Retry**.
 | **Keep centred** | On by default, only while no session runs: corrects every frame with short guide pulses and solves the frame every 5 minutes for slow drift; a nudge moves the spot it holds. Needs the eyepiece's guide calibration (Settings > Camera); during a session automatic guiding takes over. |
 
 Centre on target moves by a GoTo to the corrected position, never by a Sync, so one bad solve cannot spoil later GoTos. Its solves also feed the [Pointing Model](Pointing-Model) (Adjust > Align): after a few of them every GoTo lands closer to the middle, so Centre needs fewer rounds.
-Before each move the Link checks that the mount still tracks and nobody moved or stopped it. It stops with a reason:
+Before each move Iris checks that the mount still tracks and nobody moved or stopped it. It stops with a reason:
 3 moves did not get within 1′, the offset grew after a move, more than 3° off (check the home and the sync), the
 solver's own reasons (too few stars, no match).
 
 **Centre after every GoTo** (Settings > Camera, on by default): after any GoTo with the camera behind an eyepiece,
-from the phone, the LCD or Stellarium, the Link centres the target by itself. Not for the Sun, the Moon, the planets or
+from the phone, the LCD or Stellarium, Iris centres the target by itself. Not for the Sun, the Moon, the planets or
 a typed position (not in the star catalog), and not without the star catalog or a camera, with the camera on the
-finder or during a session. Point's Arrived card shows it ([Link and Phone Guide](Link-and-Phone-Guide#point)). A GoTo
-from the phone or Stellarium so short that it ends between two of the Link's once-a-second looks at the mount still
-counts; one that short from the LCD does not (the Drive cannot tell it from the LCD's SYNC). A GoTo that ends while a
+finder or during a session. Point's Arrived card shows it ([Iris and Phone Guide](Iris-and-Phone-Guide#point)). A GoTo
+from the phone or Stellarium so short that it ends between two of Iris's once-a-second looks at the mount still
+counts; one that short from the LCD does not (Motus cannot tell it from the LCD's SYNC). A GoTo that ends while a
 Centre on target still runs ends that Centre (it was for the old position) and the automatic one follows.
 
 ## Telescope and optics
 
-The Link works out the pixel scale and field of view from the telescope, the eyepiece, the Barlow and the camera
+Iris works out the pixel scale and field of view from the telescope, the eyepiece, the Barlow and the camera
 lens. Plate solving starts its search at that scale, guiding converts pixels to arc-seconds with it, and every FITS file
 gets `FOCALLEN`, `XPIXSZ`/`YPIXSZ`, `PIXSCALE`, `TELESCOP`, the eyepiece and Barlow in a comment (Siril and ASTAP read
-them) and as separate values (`TELFOCAL`, `EYEPFL`, `EYEPAFOV`, `BARLOW`, `CAMLENS`, `CAMPOS`: [Images and sessions](Images-and-Sessions#what-the-files-say-about-themselves) lists them). Each light session also gets a [sky brightness](Images-and-Sessions#sky-brightness) measured on the Link.
+them) and as separate values (`TELFOCAL`, `EYEPFL`, `EYEPAFOV`, `BARLOW`, `CAMLENS`, `CAMPOS`: [Images and sessions](Images-and-Sessions#a-session) lists them). Each light session also gets a [sky brightness](Images-and-Sessions#sky-brightness) measured on Iris.
 
-A fresh Link has none of this set up: no telescope, eyepieces, Barlows or presets. Until a telescope and a preset in use
+A fresh Iris has none of this set up: no telescope, eyepieces, Barlows or presets. Until a telescope and a preset in use
 exist the pixel scale is unknown: plate solving and polar alignment refuse to start ("set up the telescope and a preset
 in Settings > Optics first"), FITS files get no optics cards, and guiding runs on its own calibration's scale.
 
 What a setup can show before you buy or set it up: the **imaging calculator** on the project's GitHub Pages site
-(<https://birkanozer.github.io/oafe/calc.html>, also linked at the top of Settings > Optics; it needs internet).
+(<https://birkanozer.github.io/openastrocam/calc.html>, also linked at the top of Settings > Optics; it needs internet).
 To compare your own images there is a second Pages tool, [Compare Images](Compare-Images).
 
 - **Your rig**: telescope; each eyepiece with its own apparent field (and an optional name, so two 10 mm eyepieces
   with different fields both count); Barlows and reducers ("none" is always in the table); a **camera** profile (the
-  OV5640 module of the Link by default, or Custom: lens, pixel size and count, read noise, throughput, bits, longest
+  OV5640 module of Iris by default, or Custom: lens, pixel size and count, read noise, throughput, bits, longest
   frame, binning); the **sky** as a Bortle class 1-9 (with its SQM value) or your own sky brightness value.
 - **Throughput** (the share of the light that becomes signal: optics, colour filter and sensor) is an editable field,
   25 % for the OV5640: an estimate until a calibrated sky session measures it.
@@ -131,18 +131,18 @@ To compare your own images there is a second Pages tool, [Compare Images](Compar
   night), the Moon's lit share, the dark hours without the Moon and the most objects the picked eyepiece x Barlow
   reaches on one of the month's scanned nights. Tap a month to plan that night.
 - **Session planner**: tap an object in the list, set the start time (this device's clock), the frame length (up to
-  the camera's longest, 26 s on the Link) and the frame count. It shows the target's altitude, the Moon's altitude and
+  the camera's longest, 26 s on Iris) and the frame count. It shows the target's altitude, the Moon's altitude and
   the sky brightness through the session, the SNR per frame and for the stack, the total time, and marks the frames
   that are not worth it (target under 30°, twilight, or a Moon that halves what a frame adds). The Moon follows the
   published model of Krisciunas & Schaefer (1991): its phase, its altitude, its distance from the target and the
   target's altitude.
 
 All numbers are estimates until a calibrated sky session measures the camera. The explainer page
-(<https://birkanozer.github.io/oafe/explain.html>) says why in plain words, worked out for the eyepiece, Barlow,
+(<https://birkanozer.github.io/openastrocam/explain.html>) says why in plain words, worked out for the eyepiece, Barlow,
 telescope and camera you pick at its top (the same rig as the calculator): surface brightness, pixel scale, field,
-exit pupil, read noise, throughput, gain, darks, how to pick your sky (the Bortle class by eye; later the Link
+exit pupil, read noise, throughput, gain, darks, how to pick your sky (the Bortle class by eye; later Iris
 measures it from its own frames), the Moon, and why removing sky glow (background extraction,
-also done by the Link's stack) takes away its level and gradient but not its noise, so a bright sky still needs more
+also done by Iris's stack) takes away its level and gradient but not its noise, so a bright sky still needs more
 frames. The pages and the GPS location hop work in English, Turkish, German, French and Spanish (the browser's
 language unless you pick one), nothing typed leaves the browser, and from the second visit on they work offline too.
 Object data: OpenNGC by Mattia Verga, CC BY-SA 4.0.
@@ -164,9 +164,9 @@ Settings > Optics sets it up in three steps:
    and a ⚠ warning when the exit pupil is wider than the camera lens (about 1.5 mm: light lost, "vignetting likely",
    e.g. the 25 mm) or the eyepiece's field circle is narrower than the frame. **Use** switches to it; the pencil
    renames it ("Moon", "Deep sky"). With the camera at prime focus the grid is one row: a preset per Barlow. The same
-   eyepiece may be a preset with and without a Barlow (two cells). Each tick or untick waits for the Link's answer: the
-   lists dim and "Saving..." shows meanwhile, a tap with no answer is tried once more, and if the Link still does not
-   answer, "Not saved: no answer from the Link" shows and the grid goes back to what the Link has stored.
+   eyepiece may be a preset with and without a Barlow (two cells). Each tick or untick waits for Iris's answer: the
+   lists dim and "Saving..." shows meanwhile, a tap with no answer is tried once more, and if Iris still does not
+   answer, "Not saved: no answer from Iris" shows and the grid goes back to what Iris has stored.
 
 ![Camera settings](images/web-06-settings-08-optics-camera.png)
 
@@ -175,7 +175,7 @@ Settings > Optics sets it up in three steps:
 | Field | What it is |
 | --- | --- |
 | **Camera** | **Afocal** (the camera looks through the eyepiece with its own lens) or **Prime focus** (the bare sensor at the focus). Each mode keeps its own presets. |
-| **Location in images** | How much of the site stored on the Drive the images carry: **Off** (the default: none), **Fuzzy** (whole degrees, about 100 km), **Latitude only** or **Exact**. It decides the FITS cards `SITELAT` and `SITELONG`, the stacked JPEG's GPS tags and the site lines of session.txt. A shared image would otherwise show where you observe, often at home. Saved at once; images already taken keep what they have. |
+| **Location in images** | How much of the site stored on Motus the images carry: **Off** (the default: none), **Fuzzy** (whole degrees, about 100 km), **Latitude only** or **Exact**. It decides the FITS cards `SITELAT` and `SITELONG`, the stacked JPEG's GPS tags and the site lines of session.txt. A shared image would otherwise show where you observe, often at home. Saved at once; images already taken keep what they have. |
 | **Camera lens focal length** | The module's own lens, about 3.6 mm on OV5640 modules (only typical: after a good plate solve, **Use measured** sets it from the measured scale). It goes into every image as `CAMLENS`, so the page shows a note under this form while an afocal preset uses the default 3.6 mm: saving the form confirms the value and hides the note. |
 | **Pixel size** | 1.4 µm on the OV5640. |
 | **Stack JPEG red gain**, **blue gain** | White balance of the stack's colour JPEG only (0 and 0 = automatic). |
@@ -189,7 +189,7 @@ and guiding use it.") and only **Switch** changes it.
 The same confirm comes with every other change of the preset in use (Use in the list,
 the camera mode, unticking it, removing its eyepiece or Barlow: the first other preset of the mode takes over, or none,
 and then plate solving is refused until a preset is in use). While an imaging session, a plate solve, Centre on target
-or a guide calibration runs, the Link refuses anything that would change the pixel scale or the camera position (stop
+or a guide calibration runs, Iris refuses anything that would change the pixel scale or the camera position (stop
 it first).
 
 **The finder.** With the camera on the finder (guide scope) instead of an eyepiece, edit a preset (pencil) and tick
@@ -209,7 +209,7 @@ card, with the finder's own calibration and RMS:
 ![Camera page at the finder, scrolled: the Guiding card with the finder calibration and the RMS plot](images/web-04-camera-10-finder-2.png)
 
 Defaults: nothing is set up (no telescope, eyepieces, Barlows or presets), only the camera's own values: the OV5640
-afocal behind the eyepiece through its ~3.6 mm lens, 1.4 µm pixels. Lists saved on the Link earlier stay as they are
+afocal behind the eyepiece through its ~3.6 mm lens, 1.4 µm pixels. Lists saved on Iris earlier stay as they are
 after an update. For example a 76/700 telescope with a 12.5 mm eyepiece gives about 1.43″/px and a 1.02 x 0.76° frame.
 
 ## Imaging sessions
@@ -230,7 +230,7 @@ The Imaging session card sits right under the picture (eyepiece), above Framing.
 
 | Field | What it is |
 | --- | --- |
-| **Frame preset** | An exposure and gain from the Frame presets (Settings > Camera), so a preset normally has its master dark ready; "· no dark yet" marks one without. After a GO from Point, when the object is in the object catalog and your optics can reach it, the first option is its **ready-made session** ("M81 ready-made (25 s x2 · 64)"): the Frame preset, frame count and dither the plan picked ([Link and Phone Guide](Link-and-Phone-Guide#point)). Then **Auto x2** and **Auto x4**: you pick the gain, the Link picks the exposure (below). Last, **Moon (x1)** ([The Moon](#the-moon)). |
+| **Frame preset** | An exposure and gain from the Frame presets (Settings > Camera), so a preset normally has its master dark ready; "· no dark yet" marks one without. After a GO from Point, when the object is in the object catalog and your optics can reach it, the first option is its **ready-made session** ("M81 ready-made (25 s x2 · 64)"): the Frame preset, frame count and dither the plan picked ([Iris and Phone Guide](Iris-and-Phone-Guide#point)). Then **Auto x2** and **Auto x4**: you pick the gain, Iris picks the exposure (below). Last, **Moon (x1)** ([The Moon](#the-moon)). |
 | **Shots** | 10 (the default) or 20 frames, stacked at the end (the Moon: 50 or 100). With today's master darks 10 is nearly as good as more; 20 is a little better. The camera button on the picture takes the same choice as a single shot (one frame). |
 | **Dither between frames** | Off by default. On: after every 3rd frame the guider moves the star a few pixels (within ±6 file pixels, never the same place twice), so the sensor's hot pixels land on different sky and the stack's rejection removes them. The frame exposed during each move is dropped, so a session takes about one frame longer per move. Needs guiding (the eyepiece's calibration); session.txt says how many moves were made. Never for dark frames. |
 | Summary line | "Dark ready · about 3 min, 0.1 GB", or that the dark is offered at Start or after the session. |
@@ -241,13 +241,13 @@ The Imaging session card sits right under the picture (eyepiece), above Framing.
 
 The target name comes from the last GoTo (its short id, `M42`, `MOON`); a typed position gives none.
 
-**Auto.** After the sensor settles (60 s) the Link takes one 5 s probe frame, measures the sky background (the frame's
+**Auto.** After the sensor settles (60 s) Iris takes one 5 s probe frame, measures the sky background (the frame's
 median) and picks the exposure that brings it to about 170 of 255, rounded down to 1, 2, 5, 10 or 20 s
 (common exposures, so the default master darks fit). That exposure is **locked for the whole session**, so a dark
 matches it; the card shows it as soon as it is chosen, and session.txt records the probe and the lock. The probe frame
 is not saved, stacked or guided on. An Auto session takes the settle, the probe and two dropped frames longer.
 
-The Link takes long RAW exposures with the OV5640: **2x2 binned ISP RAW**, 1280 x 948 pixels, 8-bit, Bayer GRBG (the sensor
+Iris takes long RAW exposures with the OV5640: **2x2 binned ISP RAW**, 1280 x 948 pixels, 8-bit, Bayer GRBG (the sensor
 adds four pixels in hardware and its defect-pixel correction runs first; see [Glossary](Glossary)). It saves each to the card
 as FITS and stacks them (aligned on the stars) when the last one is in. Live view, the camera button and autofocus wait while
 it runs and until its stack is done. Timing: the first frame comes about **2 minutes after Start** (RAW setup, then the 60 s the sensor settles);
@@ -269,18 +269,18 @@ entry in the Frame preset picker: **Moon (x1)**, after Auto x4. It is built, not
 
 1. **Centre the Moon yourself.** Use Adjust and the Frame loop (its shortest exposure shows the Moon as a white disc, which
    is enough to centre it). Plate solving cannot help: the Moon is not in the star catalog, so **Centre on target** skips
-   it. The Link never moves the mount in a Moon run (no GoTo, no Centre, no guide pulse, no dither), and there is no
-   lunar tracking rate: at the sidereal rate the Moon drifts about 1.2' over a 100-frame run, and the Link follows it
+   it. Iris never moves the mount in a Moon run (no GoTo, no Centre, no guide pulse, no dither), and there is no
+   lunar tracking rate: at the sidereal rate the Moon drifts about 1.2' over a 100-frame run, and Iris follows it
    in the frames (below).
 2. **Choose Moon (x1) and 50 or 100 shots** (50 is the default; the choice is kept apart from the 10 / 20 of the other
    sessions). The card says "Exposure metered on the Moon · no dark needed" with the time. The camera button takes one
    metered frame of the same kind.
-3. **Start.** After the 60 s the sensor settles, the Link meters the disc in milliseconds at gain x1: up to four probe
+3. **Start.** After the 60 s the sensor settles, Iris meters the disc in milliseconds at gain x1: up to four probe
    frames, from 0.28 ms to 72.8 ms in whole sensor lines, aiming at about 200 of 255 so the brightest part is not
    clipped. It then locks the exposure (the card shows it, for example "Moon 4.55 ms") and shoots the frames, 2x2 binned
    RAW as in any session, each saved in about 1.3 s.
 
-**The Moon must fit, and is checked first.** Before anything is written the Link looks for the disc in the last
+**The Moon must fit, and is checked first.** Before anything is written Iris looks for the disc in the last
 unclipped probe and refuses with a reason, leaving no folder and no file on the card:
 
 | Message | Meaning and fix |
@@ -292,9 +292,9 @@ unclipped probe and refuses with a reason, leaving no folder and no file on the 
 The phone checks the field too: when the active optics preset's field is under **40'** on its short side (the Moon is
 29' to 34', plus margins), **Moon (x1)** is greyed out with the field it found ("field 27' x 23' is under 40'"). With
 the default kit that means a 12.5 mm eyepiece alone passes (54' x 46') and a 25 mm one does (107' x 92'), a 12.5 mm
-with the 2x Barlow (27' x 23') does not. With no optics set the Link decides.
+with the 2x Barlow (27' x 23') does not. With no optics set Iris decides.
 
-**Frames the Link drops.** Every frame is checked before it is saved: the whole disc must be in it, about the same size
+**Frames Iris drops.** Every frame is checked before it is saved: the whole disc must be in it, about the same size
 as the first frame's (within 25 %) and not shifted by more than a tenth of the frame. A frame that fails is not saved or
 counted and the run takes another (the running line says "N skipped"). Ten in a row end the run ("the Moon left the
 frame"); the frames saved so far are stacked.
@@ -307,7 +307,7 @@ first Moon night). The white balance is the same grey world.
 
 **What is not done.** No dark frames are asked for or offered. No sky brightness (SQM) is measured: it needs stars, and
 the stack has no `sky:` line. No autoguiding. A Moon session still counts as a light session: it shows in the activity
-banner, the finder's busy rule and Keep centred as any other. The Link does not check that the bright disc is the Moon:
+banner, the finder's busy rule and Keep centred as any other. Iris does not check that the bright disc is the Moon:
 never point at the Sun without a proper solar filter, the Moon entry does not make it safe.
 
 **What the files say.** The run is named `MOON_<exposure>s_x1_n<count>_<time>` (for example
@@ -361,9 +361,9 @@ line counts them ("6 presets, 4 with a master dark; no dark yet: 25x2, 25x4").
 2. Tap **Create dark frames**. The page asks once, "Lens cap on?", and says how many master darks it will make,
    about how long that takes and how much RAW data it writes to the card. For the default 4 pairs of 30 frames that is
    about 45 to 50 minutes (an estimate).
-3. The Link runs one dark run per pair, back to back, and the phone may lock meanwhile. Settings > Camera shows
+3. Iris runs one dark run per pair, back to back, and the phone may lock meanwhile. Settings > Camera shows
    `Dark frames: 3 of 4 made…` and the Camera page's session card the pair and frame. Each pair ends in
-   `OAFE/DARKS/<exp>s_x<gain>_b2ispB_notemp.fits` (`_t<C>` with the temperature sensor on).
+   `OAC/DARKS/<exp>s_x<gain>_b2ispB_notemp.fits` (`_t<C>` with the temperature sensor on).
 4. **Cancel** stops the run: the master darks finished so far stay, the pair that was running is dropped (a few frames
    never stand in for a master dark). The same holds for any dark run that ends early on an error.
 
@@ -375,12 +375,12 @@ Create dark frames again.
 choices (Escape or the mount bar's STOP closes the box without starting anything; the last button, **Skip**, goes
 ahead without a dark): **Make the dark now** (cap on; it makes that one pair, then asks you to take the cap off and
 start the session), **Later** (the session starts; when it ends the page asks you to cap the scope and make the dark)
-or **Skip**. When the page cannot check the card for that master dark (the Link busy, a weak link), it says so and
-offers the same three choices; a dark made then is skipped by the Link if it already exists. After a complete **Auto** or **Advanced** session the page offers the dark for its exposure and gain
+or **Skip**. When the page cannot check the card for that master dark (Iris busy, a weak link), it says so and
+offers the same three choices; a dark made then is skipped by Iris if it already exists. After a complete **Auto** or **Advanced** session the page offers the dark for its exposure and gain
 (lens cap on), unless that master dark exists. A dark made after a session applies to later sessions; **Stack again**
 on that session in [Images](Images-and-Sessions#a-session) applies it to that one too.
 
-Every frame is a 2.4 MB file, so the default list puts about 0.3 GB of dark runs into `OAFE/DARKS/RUNS`, beside the
+Every frame is a 2.4 MB file, so the default list puts about 0.3 GB of dark runs into `OAC/DARKS/RUNS`, beside the
 masters; the run checks the card has room first. Once a pair's master is made, **Delete RAW** on its run in
 [Images](Images-and-Sessions#dark-runs) frees the space: the master dark stays. A whole run whose stack failed keeps its
 frames: **Stack again** there makes its master (a stopped pair's few frames never do).
@@ -394,30 +394,30 @@ gains instead (0 and 0 = automatic).
 ## Files on the card
 
 All of these can be viewed, downloaded and deleted on the Images page: [Images and Sessions](Images-and-Sessions).
-Every name is in UTC; a night starts at 10:00 local solar time at the Drive's site and is named by the local date of
-the evening (noon to noon UTC until a site is set on the Drive), so a session after midnight stays in its evening's folder. A session's folder is named `<target>_<exposure>s_x<gain>_n<count>_<start>`: `x` is always the
+Every name is in UTC; a night starts at 10:00 local solar time at Motus's site and is named by the local date of
+the evening (noon to noon UTC until a site is set on Motus), so a session after midnight stays in its evening's folder. A session's folder is named `<target>_<exposure>s_x<gain>_n<count>_<start>`: `x` is always the
 gain, `n` the frame count, the start the full UTC time `yyyymmddhhmmss`. With no target the target part is `NT` (so a
 target cannot be called NT); an **Auto** session writes `auto` before its exposure (`UMA_auto20s_x2_n10_...`: the one
-the metering chose). Without a clock (no phone time and no internet time on the Link) the folder is `NODATE` and the
+the metering chose). Without a clock (no phone time and no internet time on Iris) the folder is `NODATE` and the
 start is a number (`S0001`). Every file in the folder carries the folder's name; frames are numbered 001 to 999. A
 single shot (the camera button) is a session of one frame: `M42_20s_x2_n1_20261205213012`, its frame, stack and text in
 `RAWS` and its JPEG in `STACKED` as for any session; there is no separate shots folder.
 
 ```
-OAFE/NIGHTS/2026-12-05/STACKED/M42_20s_x2_n20_20261205213000.jpg   the stack in colour, full 1280x948 (bilinear
+OAC/NIGHTS/2026-12-05/STACKED/M42_20s_x2_n20_20261205213000.jpg   the stack in colour, full 1280x948 (bilinear
                                                             demosaic, stretched); STACKED holds only these
-OAFE/NIGHTS/2026-12-05/RAWS/M42_20s_x2_n20_20261205213000/          named as its JPEG
+OAC/NIGHTS/2026-12-05/RAWS/M42_20s_x2_n20_20261205213000/          named as its JPEG
     M42_20s_x2_n20_20261205213000_001.fits ...   RAW frames (16-bit FITS, BAYERPAT GRBG), Siril / DeepSkyStacker ready
     M42_20s_x2_n20_20261205213000.fits           the mean (32-bit float, 0..1), still Bayer: debayer GRBG in Siril
     M42_20s_x2_n20_20261205213000.txt            everything about the session: mode, exposure, gain, frames, times (UTC),
                      mount position, optics, the dark used, the per-frame light level and stats, alignment, noise check,
                      the result
-OAFE/DARKS/20s_x2_b2ispB_notemp.fits (+ .txt)               master darks, shared by every night (_t5 etc. with the sensor)
-OAFE/DARKS/RUNS/DARK_20s_x2_n20_20261206023000/            a dark run's frames, text and preview JPEG, named the same way
+OAC/DARKS/20s_x2_b2ispB_notemp.fits (+ .txt)               master darks, shared by every night (_t5 etc. with the sensor)
+OAC/DARKS/RUNS/DARK_20s_x2_n20_20261206023000/            a dark run's frames, text and preview JPEG, named the same way
 ```
 
-A card from an older Link (`OAFE/RAW`, `OAFE/STACK`, a night's `SESSIONS`, ...) is not moved into this layout: the
-Images page offers Format or Use anyway, and the Link writes nothing to the card until you choose
+A card from an older Iris (`OAC/RAW`, `OAC/STACK`, a night's `SESSIONS`, ...) is not moved into this layout: the
+Images page offers Format or Use anyway, and Iris writes nothing to the card until you choose
 ([A card from an older layout or another tool](Images-and-Sessions#a-card-from-an-older-layout-or-another-tool)).
 
 ## Plate solving
@@ -426,9 +426,9 @@ Images page offers Format or Use anyway, and the Link writes nothing to the card
 | --- | --- |
 | ![Plate solve](images/web-03-adjust-06-align-done.png) | ![Camera and focus settings](images/web-03-adjust-08-align-camera.png) |
 
-The Link finds where the telescope really points by matching a short RAW exposure against the star catalog on the card
-(`OAFE/CATALOG/stars.bin`, [Star Catalog](Star-Catalog)), near the mount's position. A plain solve needs no polar
-alignment: Adjust > Align > **Solve and sync here** takes the picture, solves it and syncs the Drive to the solved position
+Iris finds where the telescope really points by matching a short RAW exposure against the star catalog on the card
+(`OAC/CATALOG/stars.bin`, [Star Catalog](Star-Catalog)), near the mount's position. A plain solve needs no polar
+alignment: Adjust > Align > **Solve and sync here** takes the picture, solves it and syncs Motus to the solved position
 (nothing moves). The result shows **RA**, **Dec** (of date), **Rotation** (camera angle, "mirrored" when flipped),
 **Scale** (″/px), **Fit error** (″) and the exposure used.
 
@@ -436,7 +436,7 @@ alignment: Adjust > Align > **Solve and sync here** takes the picture, solves it
 
 | Field | What it is |
 | --- | --- |
-| **Exposure**, **Gain** | Of the solve pictures. Empty = **Auto**: the Link starts from the last auto picture (first 2 s at ×8) and takes up to 4 pictures: it doubles the exposure (up to 10 s, then the gain up to ×8) while fewer than 15 stars show, and halves it while more than 1 % of the pixels clip (never back above half of one that clipped). The picture with the most stars is solved. A typed value is used as it is. |
+| **Exposure**, **Gain** | Of the solve pictures. Empty = **Auto**: Iris starts from the last auto picture (first 2 s at ×8) and takes up to 4 pictures: it doubles the exposure (up to 10 s, then the gain up to ×8) while fewer than 15 stars show, and halves it while more than 1 % of the pixels clip (never back above half of one that clipped). The picture with the most stars is solved. A typed value is used as it is. |
 | **Search radius** | How far around the mount's position the solver looks, 0.5 to 10° (default 5°). Wider finds a mount that is far off, but takes longer. |
 | **Focus range (steps)**, **Focus step** | Of the autofocus sweep, in focuser steps. Empty = **Auto**: the step is two critical focus zones at the telescope's focal ratio (4.88 × 0.55 µm × N², with N = focal length × Barlow / aperture of the preset in use) in focuser steps (Focus card, steps per mm), 15 positions; with no telescope set up, 200 steps over 2000. |
 | **Use measured** | After a solve whose scale differs from the preset's by 1 to 30 %: sets the camera lens focal length from the measured scale. |
@@ -455,7 +455,7 @@ Adjust > **Align** does the polar alignment and the true home in one run. Set th
 press **Set home for all** first (under the tabs).
 
 - **Readiness row**: clock, site, home (all set since power-up), stars (`stars.bin` on the card), camera and tracking.
-  A crossed item says what to do, with one tap where one tap fixes it (the phone's clock, the site stored on the Drive,
+  A crossed item says what to do, with one tap where one tap fixes it (the phone's clock, the site stored on Motus,
   Start tracking). The button stays locked until all are ticked. The run never turns tracking on by itself, so a STOP
   in between is never undone.
 - **Optics advice**: from Settings > Optics the preset whose field suits the solver best (about 1° across, 0.7 to 3″
@@ -465,24 +465,24 @@ press **Set home for all** first (under the tabs).
 
 | Stage | What happens |
 | --- | --- |
-| **Autofocus** | The autofocus sweep (Auto range and step, see above). With no star in the centre crop, a flat curve or a clipped star the focus stays as it was and the run goes on ("kept as it was"); focus not on the Link: skipped. |
+| **Autofocus** | The autofocus sweep (Auto range and step, see above). With no star in the centre crop, a flat curve or a clipped star the focus stays as it was and the run goes on ("kept as it was"); focus not on Iris: skipped. |
 | **Solve at home** | A solve where the mount stands (home: the pole region). |
 | **Turn RA, solve again** | RA turns 60° (the other way if that would pass the RA limit), another solve: the RA axis from the two. |
 | **Polar error** | The first measured error, total and ALT / AZ. |
 | **Correct ALT/AZ** | The ALT and AZ motors move by the error and it solves again, round after round, until both are under 3′ (at most 5 rounds; the AZ/ALT limits apply). |
-| **Set the true home** | Go home, DEC 20° off the pole, a solve there, then the Drive's Set home from solve (`:XHS`): the home counters move by the solved offset ("RA +0.12° · DEC −0.03°"), so the RA limits and the meridian flip count from the true home. It runs at southern sites too (against the south celestial pole); that path is tested on a host simulation only, not on a real southern mount: please report what you see. If the Drive refuses the solve's home, the run ends there, DEC 20° off the pole (Go home from Adjust). |
+| **Set the true home** | Go home, DEC 20° off the pole, a solve there, then Motus's Set home from solve (`:XHS`): the home counters move by the solved offset ("RA +0.12° · DEC −0.03°"), so the RA limits and the meridian flip count from the true home. It runs at southern sites too (against the south celestial pole); that path is tested on a host simulation only, not on a real southern mount: please report what you see. If Motus refuses the solve's home, the run ends there, DEC 20° off the pole (Go home from Adjust). |
 | **Back to home** | Go home; the mount tracks there. |
 
-Every mount move is the Link's own. **Any STOP ends the run** (the mount bar, which shows STOP for the whole run, the
+Every mount move is Iris's own. **Any STOP ends the run** (the mount bar, which shows STOP for the whole run, the
 LCD's STOP, Stellarium), and so does a client moving the mount meanwhile, also between autofocus and the first solve;
-a move going is halted. Before each of its moves (the RA turn, both Go homes, the DEC turn) and before setting home the
-Link checks that the mount still tracks: a STOP on the LCD (which the Link sees as tracking off) ends the run there
+a move going is halted. Before each of its moves (the RA turn, both Go homes, the DEC turn) and before setting home
+Iris checks that the mount still tracks: a STOP on the LCD (which Iris sees as tracking off) ends the run there
 ("the mount stopped tracking"). Locking the phone,
-switching apps or closing the page ends it too (tapping another page does not; STOP is docked on every page): the page stops the jobs when it is hidden, and the Link stops a run whose own phone has
+switching apps or closing the page ends it too (tapping another page does not; STOP is docked on every page): the page stops the jobs when it is hidden, and Iris stops a run whose own phone has
 not read its status for 15 s (another phone watching does not keep it going); the move going halts at once. A failure names its stage and why ("Stopped at Set the true home: ..."); nothing moves after it.
 Errors it may name besides the solve's own: **5 rounds did not bring both under 3′** (finish by hand; gear backlash on
 ALT/AZ is the usual cause), **the error grew after a correction** (a motor may turn the wrong way: the AZ direction is
-not yet checked under the sky, tell us, it is one constant in the Link), **the ALT/AZ correction would pass the mount's
+not yet checked under the sky, tell us, it is one constant in Iris), **the ALT/AZ correction would pass the mount's
 limit** (Settings > Motors > AZ / ALT > Limit), the Set home from solve refusals, the ALT or AZ motor is not fitted or
 its driver failed.
 
@@ -505,7 +505,7 @@ tested on the host and in the page mock only so far, not under the sky.
 | ![Autoguiding](images/web-04-camera-09-guiding.png) | ![Guide settings](images/web-06-settings-10-camera-guiding.png) |
 
 Guiding keeps a star on the same pixel with small RA and DEC pulses. It has **no Start button**: with **Guide
-automatically** on (the default) the Link guides by itself, also with no phone connected:
+automatically** on (the default) Iris guides by itself, also with no phone connected:
 
 - **Eyepiece**: during every imaging session, from the session's frames (one correction per frame). Between sessions
   Keep centred does that job from the Frame view's frames.
@@ -515,7 +515,7 @@ automatically** on (the default) the Link guides by itself, also with no phone c
 
 Every move (a GoTo, Centre on target, a nudge, a jog, a move on the LCD) **pauses** it; it comes back by itself once
 the mount has settled (**Settle after a move**, 5 s by default). **STOP**, park, home and tracking off **stop** it
-until tracking is started again. A calibration made with an earlier Link is the eyepiece's after the update and guides
+until tracking is started again. A calibration made with an earlier Iris is the eyepiece's after the update and guides
 every session; turn Guide automatically off if you do not want that.
 
 The **Guiding** card on the Camera page:
@@ -529,7 +529,7 @@ The **Guiding** card on the Camera page:
 | Graph | The star's offset over the last 60 frames: solid RA, dashed DEC, with time marks (−3, −2, −1 min, now) from the measured frame spacing. |
 | **Correct the polar error from the guide drift** | Opt-in, off by default (below). |
 
-**One calibration per camera position.** The eyepiece and the finder each keep their own calibration on the Link, made
+**One calibration per camera position.** The eyepiece and the finder each keep their own calibration on Iris, made
 at the pixel scale of the preset in use then. Switching to another preset of the same position rescales it; a preset
 30 % or more off asks for a new one ("the optics changed too much since the calibration").
 
@@ -539,7 +539,7 @@ at the pixel scale of the preset in use then. Switching to another preset of the
 | --- | --- |
 | Eyepiece, Finder rows | Each position's calibration ("calibrated 2026-12-06 · 1.43″/px" or "not calibrated") with its own **Calibrate**, enabled only while the camera sits there (picked in Optics). |
 | **Calibrate** | Sends guide pulses (`:Mg`) in RA and DEC and measures how the star field moves (about 6 pulses, a minute or two): the camera angle, the px/s of each axis, a DEC backlash and the scale. On a star field with tracking on. |
-| **Use as DEC backlash** | Stores the DEC backlash the calibration measured in the Drive's DEC Backlash setting (GoTos and jogs). It measures up to about 10 s of pulse (about 75″ or 40 DEC steps on the stock gearing); a larger one shows as "over n steps": measure it by hand. |
+| **Use as DEC backlash** | Stores the DEC backlash the calibration measured in Motus's DEC Backlash setting (GoTos and jogs). It measures up to about 10 s of pulse (about 75″ or 40 DEC steps on the stock gearing); a larger one shows as "over n steps": measure it by hand. |
 | **Guide automatically**, **Centre after every GoTo** | As above and in [Framing](#framing). |
 | **Guide exposure (s, 0.1–10)**, **Guide gain** | Of the calibration and the finder's own exposures (default 2 s at ×8). |
 | RA / DEC aggressiveness | How much of the error is corrected each time, 0 to 1 (default 0.7). |
@@ -548,8 +548,8 @@ at the pixel scale of the preset in use then. Switching to another preset of the
 | **DEC corrections** | Both directions, north only or south only (one direction can help with DEC backlash). |
 | **Settle after a move (s, 2–120)** | How long guiding waits after a GoTo, centring, nudge or jog (default 5). |
 
-The RA rate changes with cos dec: the Link rescales the calibration from the mount's DEC when it was made to the DEC
-now (as if both were at most 60°; it reads the DEC from the Drive). Calibrate again after turning the camera: the first
+The RA rate changes with cos dec: Iris rescales the calibration from the mount's DEC when it was made to the DEC
+now (as if both were at most 60°; it reads the DEC from Motus). Calibrate again after turning the camera: the first
 plate solve after a calibration notes the camera's angle, and a later solve that finds it turned by more than 10°
 (or upside down) shows "the camera turned since: calibrate again" on the Guiding card and on that position's row here. The longer first South pulse of a
 calibration (10 s) measures a DEC backlash of up to about 10 s.
@@ -557,7 +557,7 @@ Each DEC correction that reverses direction starts with the measured backlash ex
 
 ### Polar correction from the guide drift
 
-With **Correct the polar error from the guide drift** ticked (stored on the Link, off by default), the Link watches the
+With **Correct the polar error from the guide drift** ticked (stored on Iris, off by default), Iris watches the
 slow DEC drift that the guider keeps cancelling while it guides (from the session's frames or its own), over windows of
 5 minutes and at least 20 frames. When the drift is clear (3 sigma, at least 1′ of implied error) it moves ALT and AZ a
 little **between frames**, never during one: the guider then re-centres the star with ordinary pulses and goes on. The
@@ -568,20 +568,20 @@ Limits:
 
 - **RA/DEC guiding fixes short-term errors**: periodic error, gear slop, wind. **ALT/AZ fixes the polar error**, which
   causes the slow DEC drift and field rotation.
-- At most 2′ a correction (less at fine image scales, so the guider still finds the star) and **20′ until the Link
+- At most 2′ a correction (less at fine image scales, so the guider still finds the star) and **20′ until Iris
   restarts**.
 - **Field rotation already in the frames is not undone**; the stack aligns it out.
-- It needs the ALT and AZ motors and the Drive's date and time (the hour angle comes from the Drive's clock and RA: sync
+- It needs the ALT and AZ motors and Motus's date and time (the hour angle comes from Motus's clock and RA: sync
   or home the mount first).
 - It turns itself off for the rest of the guiding run when the first window after a correction drifted more the same way
-  ("the error grew after a correction"), when a motor is missing, or without the Drive's clock or site. A correction
+  ("the error grew after a correction"), when a motor is missing, or without Motus's clock or site. A correction
   that does not end within 150 s halts the motors (tracking off) and ends guiding and the session.
 - Not yet tested under the sky; session.txt records each correction.
 
 ## Autofocus
 
 On the Camera page (eyepiece, under Framing) and on the Adjust page's Focus tab
-([Link and Phone Guide](Link-and-Phone-Guide#adjust)), the same card, shown when the focuser is on the Link. From the
+([Iris and Phone Guide](Iris-and-Phone-Guide#adjust)), the same card, shown when the focuser is on Iris. From the
 Camera page the view switches to Live for the run, so the star sharpening is seen; Frame waits until it ends.
 
 | On Adjust > Focus | On the Camera page |
@@ -593,10 +593,10 @@ Camera page the view switches to Live for the run, so the star sharpening is see
 2. The range and step come from Adjust > Align > Camera and focus settings (**Focus range (steps)**, **Focus step**;
    empty = Auto, from the telescope's focal ratio). Start with a range wide enough to pass through focus.
 3. **Start**. The focuser sweeps while the camera measures how sharp the star is, then goes to the sharpest position.
-   The curve shows the sharpness per position; the dashed line is the best. Link updates wait while it runs.
+   The curve shows the sharpness per position; the dashed line is the best. Iris updates wait while it runs.
 
 Errors it may name: no star found, star saturated (shorter exposure or less gain), no minimum in the range (widen it),
-interrupted, focus off on the Link.
+interrupted, focus off on Iris.
 
 The automatic alignment ([above](#polar-alignment-by-solving)) runs the autofocus as its first stage, with the range and
 step from Adjust > Align > Camera and focus settings (Auto: from the telescope's focal ratio). A run started with a
@@ -609,12 +609,12 @@ celestial pole, **NPS1** (RA 12h40m, Dec +89°, J2000, 101' from Polaris, so Pol
 field), and one fixed sequence, the same on every rig. It shows what to expect from your rig, compares cameras and
 optics, and shows how one rig changes over time. The field never sets and stays at about your latitude in altitude.
 
-| The card opened | While the Link shoots | Result and earlier tests |
+| The card opened | While Iris shoots | Result and earlier tests |
 | --- | --- | --- |
 | ![Sky test](images/web-04-camera-14-sky-test.png) | ![Sky test running](images/web-04-camera-16-sky-test-running.png) | ![Sky test results](images/web-04-camera-15-sky-test-results.png) |
 
 - **Short (standard):** 10 frames of 10 s at x2, stacked; about 6 min with the GoTo, the download and the measuring.
-  When its stack has too few catalog stars for the sky meter's zero point, the Link shoots it once more on its own
+  When its stack has too few catalog stars for the sky meter's zero point, Iris shoots it once more on its own
   (4.5 min more); if that one is short of stars too, the result is kept without magnitudes ("no magnitude this time":
   the limit in ADU/s).
 - **Long (optional):** the six Frame presets 10x2, 10x4, 20x2, 20x4, 25x2 and 25x4, 10 frames each, about 38 min.
@@ -633,10 +633,10 @@ latitude anyway; Off writes no altitude at all.
    again when they are made.
 2. Moves the mount to the field (the ordinary GoTo) and centres it (the automatic Centre after a GoTo, or a Centre of
    its own when that is off). Keep the page open until the shots start, about 1 min.
-3. Asks the Link to start. The Link checks the pointing itself: a solve under 2 min old, within 5' of the field, with no
+3. Asks Iris to start. Iris checks the pointing itself: a solve under 2 min old, within 5' of the field, with no
    move since. Otherwise it refuses ("not on the test field"): Start again centres once more.
 
-From the first exposure the Link runs the test on its own, with guiding and dither off: the phone may lock or close the
+From the first exposure Iris runs the test on its own, with guiding and dither off: the phone may lock or close the
 page. A STOP or the tracking limit during the shots ends the test; its result is marked "not a standard result".
 **Cancel** ends it as a session's Cancel does.
 
@@ -657,7 +657,7 @@ and camera position as the newest, the ones to compare it with.
 
 **Measure sky** (Camera page, a card below **Sky test**) gives the standard sky value: how dark the sky is overhead, in
 mag/arcsec² (SQM; a bigger number is a darker sky). Values at the zenith compare across sites and nights, and tell
-nothing about where you are (the frame is always about 86° up). One tap: the mount goes near the zenith, the Link takes
+nothing about where you are (the frame is always about 86° up). One tap: the mount goes near the zenith, Iris takes
 one frame (the exposure of your longest Frame preset at x4 or less, at most 26 s), measures the sky as at the end of a
 [session](Images-and-Sessions#sky-brightness) and the mount goes back to the target it tracked (centred again) or home.
 The card shows the step ("Going to the zenith...", "Taking the frame...", "Measuring the sky...", "Going back...") and
@@ -667,18 +667,18 @@ then the result in the same words as a session: "Zenith sky: SQM 20.4 mag/arcsec
 The button stays off, with the reason written under it, while another phone controls the mount, a session, a dark run,
 a solve, autofocus or a move runs, the mount is parked, or the clock, the site, home or the star catalog (`stars.bin`)
 is missing. A zenith past the mount's RA limit is refused before anything moves ("The zenith is past the mount's RA
-limit"): the Drive may place the RA axis on either side of home for it, up to about 6.3 h away, so a ring end (Settings
+limit"): Motus may place the RA axis on either side of home for it, up to about 6.3 h away, so a ring end (Settings
 › Motors › RA, `raphys`) below about 6.8 h refuses every run; the default 7 h fits. Keep the page open: the run stops
 when the phone stops watching (locked, switched away or closed) and the mount stays where it is. **STOP** ends it at
 once, also in the middle of a move or the return, and the mount stays where it stopped.
 
 The frame needs the master dark of that Frame preset ([Create dark frames](#dark-frames)): without one the run is
 refused before anything moves ("Failed: a master dark is missing"). If the mount arrives near the zenith without
-tracking (the Drive did not start it), no frame is taken ("No sky value: the mount was not tracking at the zenith") and
+tracking (Motus did not start it), no frame is taken ("No sky value: the mount was not tracking at the zenith") and
 the mount still goes back, with no Centre while it is not tracking. Stopped farther than 1° from the zenith (a STOP on
 the LCD), the run ends there. If the return fails after a measurement, the Measure sky card shows the value beside the failure.
 
-Each run adds one line to the night's `SKY.txt` on the card (`OAFE/NIGHTS/<night>/SKY.txt`, UTC time, value, altitude,
+Each run adds one line to the night's `SKY.txt` on the card (`OAC/NIGHTS/<night>/SKY.txt`, UTC time, value, altitude,
 flags; no pointing). The frame itself is not kept. The **Images** page lists the lines under **Zenith sky** inside the
 night.
 

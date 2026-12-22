@@ -1,15 +1,15 @@
 // The Camera page's Guiding card (GET/POST /api/guide). Guiding has no Start button: with Guide automatically on, the
-// Link guides during every imaging session (eyepiece) or whenever the mount tracks (finder), pauses during every move
+// Iris guides during every imaging session (eyepiece) or whenever the mount tracks (finder), pauses during every move
 // and resumes after the settle time. The card shows why it is or is not guiding (auto.state / auto.reason), the camera
 // position's calibration, the RMS, a graph of the last offsets (arcsec, RA and DEC) with time marks, and the opt-in polar
-// correction from the guide drift ("polarFix": ALT/AZ nudges between frames, at most 20' per Link boot) with its state.
+// correction from the guide drift ("polarFix": ALT/AZ nudges between frames, at most 20' per Iris boot) with its state.
 // Calibrating and the guide settings live in Settings › Camera.
 import { t, errText, getLang } from "./text.js";
 import { $, S, on, el, getJson, postJson } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
 
 let g = null, timer = 0;
-const N = 60; // graph slots, as the bridge keeps
+const N = 60; // graph slots, as Iris keeps
 const running = () => !!g && ["calibrating", "guiding", "lost"].includes(g.state);
 
 // Why a pause, a wait or Keep centred's state (core/Guide GuideAuto, core/Frame keepStatus): a reason token as text.
@@ -20,7 +20,7 @@ export function reasonText(r) {
 
 function stateText() {
   const a = g.auto;
-  if (!a) return "-"; // a Link before automatic guiding
+  if (!a) return "-"; // an Iris before automatic guiding
   const r = a.reason, l = g.last;
   switch (a.state) {
     case "off": return t("ga_off");
@@ -46,11 +46,11 @@ function calText() {
   return t("gdCalOn", name, when, c.scale.toFixed(2)) + (c.rotated ? " · " + t("gdRotated") : ""); // a plate solve saw the camera turned
 }
 
-// Time marks under the graph from the Link's measured sample spacing ("period", s; the samples sit in the 60 slots,
+// Time marks under the graph from Iris's measured sample spacing ("period", s; the samples sit in the 60 slots,
 // newest at the right): whole minutes as far as the samples reach back, at most three, spaced so no two labels (and
 // "now") touch: 1 min apart for a short period, 2, 5, 10... for a long one (10 s samples: one mark at −5 min); else one
 // mark at the oldest sample with the span it covers when it sits clear of "now"; none before two samples (or from a
-// Link without "period").
+// Iris without "period").
 const GAP = 0.22; // the least distance between two marks, a share of the graph's width
 function axis() {
   const p = g.period || 0, n = g.history.length, full = (N - 1) * p, covered = (n - 1) * p;
@@ -87,7 +87,7 @@ function graph() {
 function render() {
   $("gdAuto").disabled = $("gdPfix").disabled = !g;
   if (!g) {
-    $("gdState").textContent = t("noBridge");
+    $("gdState").textContent = t("noIris");
     $("gdCal").textContent = $("gdRms").textContent = "-";
     return;
   }
@@ -124,12 +124,12 @@ async function post(body) {
   $("gdMsg").textContent = r.status === 200 ? "" : t("fail", errText(r.j.error ?? r.status));
   setTimeout(load, 500);
 }
-$("gdAuto").onchange = (e) => post({ auto: e.target.checked }); // stored on the Link, on by default
-$("gdPfix").onchange = (e) => post({ polarFix: e.target.checked }); // stored on the Link, off by default
-// The docked STOP ends guiding on the Link's arbiter; this also covers a WebSocket that is down.
+$("gdAuto").onchange = (e) => post({ auto: e.target.checked }); // stored on Iris, on by default
+$("gdPfix").onchange = (e) => post({ polarFix: e.target.checked }); // stored on Iris, off by default
+// The docked STOP ends guiding on Iris's arbiter; this also covers a WebSocket that is down.
 on("stop", () => { if (running()) postJson("/api/guide", { stop: true }); });
 
-// The Link's push while the Camera page is open: the same body as GET (its 503 "off" body: no guider, as load()).
+// Iris's push while the Camera page is open: the same body as GET (its 503 "off" body: no guider, as load()).
 on("push:guide", (b) => {
   g = b && b.ok === false ? null : b;
   render();

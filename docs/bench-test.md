@@ -4,7 +4,7 @@ One test plan for the hardware, current to v0.19.0-beta.1, grouped by area. It c
 release from Slice 1 on; nothing has been bench-tested since about v0.4, so **nothing marked `[ ]` here has been
 confirmed on hardware** (host tests, builds and the phone page on the mock only). Tick a check `[x]` with the date when
 it passes on the bench (e.g. `[x] 2026-12-10`); a check that fails becomes a bug in `BACKLOG.md` (and stays `[ ]` here
-until the fix passes). Tags like "since v0.18" say where a check came from. Unless stated, flash the Drive and the Link
+until the fix passes). Tags like "since v0.18" say where a check came from. Unless stated, flash OAC Motus (the mount controller) and OAC Iris (the camera module)
 together from the same release. The first-night order under the sky is in [first-night.md](first-night.md).
 
 ## Before you start
@@ -14,25 +14,25 @@ together from the same release. The first-night order under the sky is in [first
   `.venv/Scripts/python.exe -m platformio` until the shim is reinstalled. Native tests need MinGW on PATH
   (`tools/gate.sh` puts it there).
 - USB transmit on the bench board is dead (BACKLOG Debate): run LX200 checks over USART2 (PA2/PA3, USB-UART adapter at
-  115200) or over the Link.
+  115200) or over Iris.
 - [ ] Re-probe over SWD with the supply on: target voltage ≈ 3.3 V.
-- [ ] First install with the loader: write `robin-robin_e3-full.bin` at `0x08000000` over the ST-Link (see
-      [Loader and Drive updates](#loader-and-drive-updates)). A custom app alone: `cd firmware/drive &&
+- [ ] First install with the loader: write `motus-robin_e3-full.bin` at `0x08000000` over the ST-Link (see
+      [Loader and Motus updates](#loader-and-motus-updates)). A custom app alone: `cd firmware/motus &&
       ../../.venv/Scripts/pio.exe run -e robin_e3 -t upload` (goes to `0x08004000`).
 - [ ] Re-attach the ST-Link over SWD after the first boot: JTAG is remapped off at the top of `setup()`, SWD must still
       work; if not, recover with connect-under-reset.
-- Debug build (store and UART evidence): copy the example config to `firmware/drive/Configuration_local_robin_e3.hpp`,
+- Debug build (store and UART evidence): copy the example config to `firmware/motus/Configuration_local_robin_e3.hpp`,
   add `#define DEBUG_LEVEL (DEBUG_INFO|DEBUG_EEPROM|DEBUG_STEPPERS)` (default `DEBUG_NONE`, `Configuration_adv.hpp`),
   build and upload `robin_e3`. The log goes to USB Serial at 19200; LX200 replies are muted on USB in this build, so run
   LX200 checks over Serial2 (USB-UART, 115200).
   - [ ] The boot log names the active store: `[EEPROM]: STM32: Using AT24C32 (I2C)` or `flash emulation`.
   - [ ] The boot log has `[STEPPERS]: UART connection to RA driver successful.` and the same for DEC (Mount.cpp:451).
         `:XGMS#` is no evidence (compile-time strings). The motor holds noticeably softer than at VREF current.
-- Link USB console (wiki Advanced Usage; disconnect the camera module's Mini-360 first): `status`, `update check`, `log`.
-  - [ ] Opening the port with `tools/oafe_console.py` does not reset the ESP32 (a terminal that toggles DTR/RTS may).
-- Link self-test build: prints `ST HEALTH`, `ST PASS ...` and `ST NOTE` lines (used below).
+- Iris USB console (wiki Advanced Usage; disconnect the camera module's Mini-360 first): `status`, `update check`, `log`.
+  - [ ] Opening the port with `tools/oac_console.py` does not reset the ESP32 (a terminal that toggles DTR/RTS may).
+- Iris self-test build: prints `ST HEALTH`, `ST PASS ...` and `ST NOTE` lines (used below).
 
-## Drive board and LCD
+## Motus board and LCD
 
 - [ ] Driver enables at boot: measure the RA/DEC/Z/E EN pins and motor current at boot, before and after driver config.
       Z and E EN read HIGH (disabled). With a TMC UART wire unplugged that axis stays disabled
@@ -42,7 +42,7 @@ together from the same release. The first-night order under the sky is in [first
       `:GVN#`; `:SY` sync (21 chars) gets a `1`/`0` reply. Blocked while USB transmit is dead.
 - [ ] The same `:GVP#` over USART2 (PA2/PA3) with a USB-UART adapter at 115200.
 - [ ] USART2 network commands with a USB-UART adapter (since v0.5): `:XNM1,2,-60#`, `:XNI…#`, `:XNNMy iPhone#`, `:XNG#`;
-      the LCD page shows Hotspot, then No Link after 5 s.
+      the LCD page shows Hotspot, then No Iris after 5 s.
 - [ ] USB-C serial cable: continuity in both plug orientations, 220 ohm.
 - LCD: stock 12864 on "Ender-3 EXP1" (`docs/wiring.md`), supply off while plugging in.
   - [ ] Boot: the status screen appears. Blank or garbled: check the cable key, try a slower U8g2 SPI bus delay (the
@@ -52,16 +52,16 @@ together from the same release. The first-night order under the sky is in [first
   - [ ] Buzzer beeps on click.
   - [ ] Fast path: click the alert, set date and time, GoTo unlocks.
   - [ ] GoTo a star, confirm: ARRIVED then TRACKING; centre it, Point > SYNC.
-  - [ ] Menu, bars and the options cell (v0.20, Drive board and LCD, no phone):
+  - [ ] Menu, bars and the options cell (v0.20, Motus board and LCD, no phone):
     - [ ] Power-up bars in order: `SET DATE & TIME`, then (after the fast path) `SET SITE`, then `SET HOME`; a click on
           `SET SITE` shows the stored latitude with N/S selected, one click, the stored longitude, one click: the bar
           moves on to `SET HOME` (the site counts); a click on `SET HOME` opens Adjust.
     - [ ] The menu has six rows and scrolls to Status: Track here and Point tagged `(home)` before home is set; the
           fourth row reads Set home (opens Adjust), after Set home all it reads Go home (moves home); Status returns to
           the status screen. Moving: STOP on row 0, four rows over the STOP bar, a click stops.
-    - [ ] Adjust: the strip reads `RA DEC AZ ALT FOCUS ≡` (FOCUS only with the Link connected), nothing cut off; on `≡`
+    - [ ] Adjust: the strip reads `RA DEC AZ ALT FOCUS ≡` (FOCUS only with Iris connected), nothing cut off; on `≡`
           the footer reads `click:open hold:menu`, Step / Set home / Go home are listed and the `≡` cell is inverted
-          (three dark lines on light); a click opens the options (Step, Set home, Go home only). Unplug the Link cable while
+          (three dark lines on light); a click opens the options (Step, Set home, Go home only). Unplug the link cable while
           FOCUS is selected: within ~5 s FOCUS leaves the strip and the selection moves to `≡`.
     - [ ] Screen saver: from Settings, wait 2 min, turn the knob: the status screen, not Settings or the menu.
   - [ ] Park: PARKING screen; click: STOP works mid-park.
@@ -69,15 +69,15 @@ together from the same release. The first-night order under the sky is in [first
   - [ ] Splash (since v0.18): shown after power-on, the reset button and an update; not after a watchdog reset, nor after
         a long press on REBOOTED. The boot splash of a custom build says Custom build.
   - [ ] Start track On (Settings > System): the mount tracks after a power-up.
-  - [ ] Boot with the Link (v0.20, Own WiFi Auto, a saved hotspot with internet): splash, then **Connecting to Link**,
-        then the status screen within ~15 s with the clock set by the Link by itself (SET DATE & TIME clears, SET SITE
-        shows). Press the reset button with the Link left on: the Link sets the clock again within a few seconds
-        (no phone). A clock set from the phone or the LCD is never overwritten. No Link (cable out): Connecting to
-        Link for 15 s, then the status screen with SET DATE & TIME as before; a click during it skips at once.
+  - [ ] Boot with Iris (v0.20, Own WiFi Auto, a saved hotspot with internet): splash, then **Connecting to Iris**,
+        then the status screen within ~15 s with the clock set by Iris by itself (SET DATE & TIME clears, SET SITE
+        shows). Press the reset button with Iris left on: Iris sets the clock again within a few seconds
+        (no phone). A clock set from the phone or the LCD is never overwritten. No Iris (cable out): Connecting to
+        Iris for 15 s, then the status screen with SET DATE & TIME as before; a click during it skips at once.
 - [ ] ALT on the E socket answers at boot (no DRIVER FAULT) and moves in Adjust; AZ and ALT quiet while moving
       (stealthChop at all speeds) (since v0.4).
 - [ ] Supply row offers 12/15/20/24 V (and Auto).
-- [ ] Focus fallback on the Drive (ULN group B), only if used: before wiring the ULN2003 meter PC10 (EXP2 7), it may be
+- [ ] Focus fallback on Motus (ULN group B), only if used: before wiring the ULN2003 meter PC10 (EXP2 7), it may be
       the board's SD-card detect line; then coil order and direction, coils cold when idle.
 - Supply sense (J8 divider: 100k from the supply after the fuse, 10k to GND, 1 %):
   - [ ] PA1 stays below 3.3 V at the highest supply.
@@ -87,24 +87,24 @@ together from the same release. The first-night order under the sky is in [first
         plug.
 - LCD languages:
   - [ ] Official image: Settings > Language offers five languages; switch EN <-> TR; Deutsch, Espanol, Francais render.
-  - [ ] Custom builds: once with `OAFE_LCD_LANG1 fr` / `OAFE_LCD_LANG2 de`, once with `OAFE_LCD_LANG2 none`: every
+  - [ ] Custom builds: once with `OAC_LCD_LANG1 fr` / `OAC_LCD_LANG2 de`, once with `OAC_LCD_LANG2 none`: every
         screen, accents drawn, nothing cut off, no Language row with one language.
 - LTO build (since robin-size; LTO also inlined the weak init hooks, clock and tick):
   - [ ] The board boots, both serial ports run at their baud, the LCD clock ticks in time.
   - [ ] Tracking for 10 min (RA steps steady, no stalls); slews on all four axes with STOP mid-slew.
   - [ ] The knob (all EXTI lines), the buzzer (TIM4), TMC UART reads on every driver (Settings > Drivers check:
-        SoftwareSerial on TIM7), USB and Link serial both answering under load, the AT24C32 on I2C.
+        SoftwareSerial on TIM7), USB and Iris serial both answering under load, the AT24C32 on I2C.
   - Optional, size: `-Os` + LTO would bring robin_e3 to ~139 KB; only with the tracking and slew checks above.
 - [ ] Motor heat: touch-check DEC after a long session (since v0.11).
 
-## Drive motion
+## Motus motion
 
 - [ ] Driver check results (v0.20): run Settings > Drivers on the LCD (mount idle), then Claude reads `:XCD0#`,
       `:XCD1#`, `:XCD2#`, `:XCD3#`, `:XCD4#` over TCP :4030 (reply `<health>,<A%>,<B%>,<n>,<gstat>#`, health numbers in
       docs/lx200-extensions.md) and reviews every axis. The health word and A % / B % match the LCD page, and the sample count
       too up to 999 (the LCD footer caps `n` at 999 and shows `A - B - n0` when there are no samples); GSTAT is a
       decimal number on the wire and the low hex nibble (`G<x>`) on the LCD. The phone's Settings > Mount > Drivers >
-      Read results shows the same as the wire. A v0.19 Drive answers `#` and the card
+      Read results shows the same as the wire. A v0.19 Motus answers `#` and the card
       says so. AZ/ALT are loud during the check (spreadCycle at 50 full steps/s): expected. Coil pairs and JST plugs
       already passed continuity.
 
@@ -113,7 +113,7 @@ together from the same release. The first-night order under the sky is in [first
       `10'` runs at slew microsteps. Repeat from tracking (it resumes after each move, `:XU#` state 1) and from idle (stays
       idle). `:XCM0,5,0#` over TCP :4030 answers `1#`; `:GR#` changes by about 0.3 s of RA once the
       move ends. A STOP during a 2' move at Guide (`:XCM0,120,0#`, ~4 s) stops it. AZ/ALT at `1"` and `2°`: `2°` past the limit
-      answers `0#` and does not move. Focus `0.5 mm` on the LCD moves the Link's focus by ~410 half steps (819.2 / mm).
+      answers `0#` and does not move. Focus `0.5 mm` on the LCD moves Iris's focus by ~410 half steps (819.2 / mm).
       Claude reads the axis positions and `:XCI0#`..`:XCI4#`; the user watches the rings and the RA tracking.
       Set home during a fine move: from tracking, `:XCM0,120,0#` (~4 s), then `:SHP#` mid-move: afterwards `:XU#`
       positions read RA 0 / DEC 0 and a GoTo and Go home land where expected (the fine move is booked before the reset).
@@ -122,7 +122,7 @@ together from the same release. The first-night order under the sky is in [first
 - [ ] AZ/ALT hold run (v0.20): over TCP :4030 `:XCR2+1#` (`1#`): AZ runs and stops by itself at +azlim (5° from home by
       default, `:XU#` position); `:XCR2+1#` there answers `0#`; `:XCR2-3#` runs back; `:XSQ2#` stops it at once (ramps down);
       `:Q#` and an LCD click stop it too. Same for ALT (`:XCR4...`). Close the :4030 connection (or drop a phone's WiFi)
-      mid-run: the Link writes `:XSQ2#` and the run stops within a second. A `:MAZ` from the polar loop after a run is not
+      mid-run: Iris writes `:XSQ2#` and the run stops within a second. A `:MAZ` from the polar loop after a run is not
       stopped by that client's later disconnect. Claude reads `:XU#` positions; the user watches the adjusters.
 - [ ] Direction of every axis (for the help texts, BACKLOG Adjust redesign): from the Step page, move each axis + and −
       and write down the turn, looking at each axis head on (as the OAE wiki's "Verifying direction"). Expected: RA +
@@ -132,8 +132,8 @@ together from the same release. The first-night order under the sky is in [first
       its help text (the OAE wording: RA + anticlockwise and RA − clockwise looking at the RA ring head on; DEC + toward
       the pole, anticlockwise at its home marker; ALT + the telescope looks higher; AZ + the telescope looks right,
       clockwise from above; Focus Out + lengthens). Each stops within ~0.3 s of letting go, of a finger sliding off and
-      lifting, of locking the phone and of the STOP bar; AZ/ALT also while another client's command is in flight (the
-      Link writes the `:XSQ` at once). With the phone's WiFi switched off mid-hold the page cannot send: the Link stops
+      lifting, of locking the phone and of the STOP bar; AZ/ALT also while another client's command is in flight (Iris
+      writes the `:XSQ` at once). With the phone's WiFi switched off mid-hold the page cannot send: Iris stops
       the run when it drops the client (a socket error, else its 12 s pong timeout), unless the page saw the loss first. AZ and ALT held at Max stop
       by themselves at ±azlim / ±altlim (5° from home by default) and the square there then answers "Refused by the
       mount." At once. The readout under the pad rises on the + square of each axis and falls on − (RA + is east, as `:Me#`,
@@ -141,18 +141,18 @@ together from the same release. The first-night order under the sky is in [first
       and `:XGAA#`). Step: RA 5″ at Guide moves visibly, 10° at Max slews; the speed bar's choice shows on both tabs and
       in the pad's centre. Set home for ALT sets only ALT (`:XU#` field 15); Go home stays grey with "Set home first"
       under it until every axis has its home. With home unset and the site not confirmed, the banner's "Use <lat>,
-      <lon>" button sends the Drive's stored site and the lock moves on to home. On a v0.19 Drive the Step sizes are
-      motor steps, AZ/ALT squares are grey and the top line asks for a Drive update.
+      <lon>" button sends Motus's stored site and the lock moves on to home. On a v0.19 Motus the Step sizes are
+      motor steps, AZ/ALT squares are grey and the top line asks for a Motus update.
 - [ ] Manual slew (`:Q#`, Slice 1): RA and DEC both ways; `:Q#` stops. Watch for missed or garbled driver writes when a
       slew starts with Serial2 traffic flowing.
 - [ ] LCD jog RA and DEC: let go and it stops within ~0.3 s; a click while moving, on any screen, is STOP.
 - [ ] RA moves 15° in 1 h while tracking; no skips in Adjust and GoTo. If AZ still skips: `AZ_STEPPER_SPEED` 400 ->
       ~250, then spreadCycle on AZ/ALT (since v0.11).
 - [ ] Slew torque with `TMC_TPWMTHRS` 1500 (spreadCycle above ~31 full steps/s).
-- [ ] `:MS` refusals over the Link answer as documented.
+- [ ] `:MS` refusals over Iris answer as documented.
 - [ ] RX ring burst: with `:GR#` polls running, send 60+ bytes of `:GVP#` at once over USART2 (or
       `printf ':GVP#:GVN#...'` on USB) while the LCD redraws: every reply arrives, none lost.
-- Manual slews (`:XSM`/`:XSX`/`:XSY`, `nc oafe.local 4030` or the WebSocket). `:XSM1#` arms manual mode; a non-zero
+- Manual slews (`:XSM`/`:XSX`/`:XSY`, `nc oac.local 4030` or the WebSocket). `:XSM1#` arms manual mode; a non-zero
   `:XSX`/`:XSY` starts the run (tracking off, RA slew microsteps).
   - [ ] `:XSM1#`, `:XSX1.0#`: RA turns. `:Q#`: RA ramps down within ~0.3 s and `:GVP#` answers at once; `:XU#` shows
         tracking again only if tracking was on before `:XSM1#` (from idle it stays idle). The LCD STOP instead leaves
@@ -164,7 +164,7 @@ together from the same release. The first-night order under the sky is in [first
   - [ ] Client drop: open a client, `:XSM1#`, `:XSX1.0#`, `:XSY1.0#`, close the tab or drop the WiFi: both axes ramp
         down within the 12 s WebSocket timeout; tracking resumes only if it was on.
   - [ ] `:XSM1#` drop: with tracking on send `:XSM1#` (tracking stops), close the client: tracking comes back within a
-        second (the Link writes `:XSM0#`); with tracking off before `:XSM1#` it stays off.
+        second (Iris writes `:XSM0#`); with tracking off before `:XSM1#` it stays off.
   - [ ] With a second client holding `:XSY1#`, closing the first leaves DEC moving until the second closes.
   - [ ] A GoTo started from the LCD after `:XSM1#`, then the client closed: the GoTo goes on.
 - A move from idle ends idle (F1, since v0.19). Idle mount, tracking off:
@@ -176,7 +176,7 @@ together from the same release. The first-night order under the sky is in [first
   - [ ] `:XSM1#` while tracking, then LCD STOP (separately: `:MT0#`, LCD Park), then `:MXd10#`: ends idle.
   - [ ] `:XSM1#`, `:XSX1.0#`, LCD STOP, `:XSX1.0#`, `:XSM0#`: tracking stays off.
   - A lone step move from idle that still ends tracking is unexplained (the code path already ends idle): log the
-    sequence (Link `:XU` polls, the LCD path); the cause is not in `moveStepperBy`. Known narrow cases, no change
+    sequence (Iris `:XU` polls, the LCD path); the cause is not in `moveStepperBy`. Known narrow cases, no change
     planned: `:MT0#` during a manual run armed from tracking restarts tracking at arrival; the `checkRALimit` stop does
     not clear the record.
 - Limits:
@@ -191,26 +191,26 @@ together from the same release. The first-night order under the sky is in [first
         free travel before relying on the default. Settings > Drivers with an axis within about 150 full steps of its +
         limit: the check's out leg reads "refused" (the driver is not at fault); move it toward home first.
 - Setup locks (v0.20: date and time, site and home since power-up):
-  - [ ] Power up with the Link connected and Start track On: nothing tracks or slews. LCD Track here and Point say
+  - [ ] Power up with Iris connected and Start track On: nothing tracks or slews. LCD Track here and Point say
         `Set date+time first`, then (clock set) `Set the site first` (still after Latitude alone), then (site set; on
         the LCD open Settings > Setup > Latitude and Longitude and click through each) `Set home first`; Go home stays locked until home is set, without clock or site.
-        `:XU#` fields 15-17 follow (`00000,0,c` ... `11111,1,0`; Focus `-` with the Link unplugged).
+        `:XU#` fields 15-17 follow (`00000,0,c` ... `11111,1,0`; Focus `-` with Iris unplugged).
   - [ ] Over LX200 before setup: `:MT1#` answers `0`, `:CM#` `FAIL#`, `:MS#` `1Set the site first#` / `1Set home first#`,
         `:hF#`/`:hP#` silent and nothing moves, `:MAA#` `1` and nothing moves. Stellarium shows the refused GoTo. Stop,
         jogs, `:MX` steps and Adjust still move.
   - [ ] Per-axis home: `:XHP0#` .. `:XHP4#` answer `1#` while idle (`0#` while tracking, `:XHP2#` with no AZ motor), each
-        sets its `:XU#` field-15 digit; `:XHPA#` all of them. Phone focus Set zero sets the Focus digit (the Link's `:XNZ#`).
+        sets its `:XU#` field-15 digit; `:XHPA#` all of them. Phone focus Set zero sets the Focus digit (Iris's `:XNZ#`).
         Once the last one is set with Start track On, tracking starts once (not again after unplugging and replugging
-        the Link, which drops and restores the Focus count).
+        Iris, which drops and restores the Focus count).
   - [ ] Phone: the banner and Point say `Set the site first.` / `Set home first.`; the mount bar offers STOP, not Start
         tracking; Adjust > Go home says `Set home first.`; Adjust > Set home for all sets every axis (Focus included);
-        Adjust > Align's readiness row and the automatic alignment show the lock reason, not a Drive error.
+        Adjust > Align's readiness row and the automatic alignment show the lock reason, not a Motus error.
         Adjust > Set home for all while tracking says `Stop tracking first: ...` and sends nothing.
-  - [ ] Version skew (Update all installs the Drive first): v0.20 Drive with the v0.19 Link and page. The v0.19 Link
+  - [ ] Version skew (Update all installs Motus first): v0.20 Motus with v0.19 Iris and page. v0.19 Iris
         reports its focus, so Focus counts, but neither the v0.19 page's Set home all nor its focus zero sets the Focus
         flag (no `:XNZ#`, no `:XHPA#`): the page shows `Set home first` as a raw refusal and Start tracking as plain
-        "refused". Clear it on the LCD (Adjust > `≡` > Set Focus home or Set home all) or finish Update all (the Link
-        installs right after the Drive). The v0.20 Link sends `:XNZ#` only to a Drive whose `:XU#` has the lock field.
+        "refused". Clear it on the LCD (Adjust > `≡` > Set Focus home or Set home all) or finish Update all (Iris
+        installs right after Motus). v0.20 Iris sends `:XNZ#` only to Motus when its `:XU#` has the lock field.
 - Motors rows (since v0.13). Defaults: RA current 707 mA, hold 30 % (50 % until v0.20), Stealth, Invert Off, speed 1200, accel 6000;
   AZ/ALT 162 mA, hold 30 %. Currents only go down from the configured (rated) value; more needs the config and a rebuild.
   - [ ] After the upgrade each motor (Settings > Motors) shows these defaults; RA and DEC Hold show 30 % after `:XFR#`
@@ -267,56 +267,56 @@ every LCD setting. Note the values before an upgrade test.
   - [ ] v0.17 with changed settings, then v0.18 or later over the air: settings kept (log "settings moved from the old
         flash page"), not moved again, a factory reset not undone. Note which store the board logs at boot.
   - [ ] Change a setting while tracking: LCD NOT SAVED YET and the phone banner, gone once the mount stops.
-- [ ] MPU-6050 removal (S2, since v0.19): a board with level rows set and calibrated on v0.18, updated to v0.19 from a
-      v0.18 Link and from a v0.19 Link: every setting kept, the diff says "All settings kept", restoring an old backup
+- [ ] MPU-6050 removal (S2, since v0.19): a board with level rows set and calibrated on v0.18, updated to v0.19 from
+      v0.18 Iris and from v0.19 Iris: every setting kept, the diff says "All settings kept", restoring an old backup
       works, no fault with the sensor still plugged in.
 
-## Loader and Drive updates
+## Loader and Motus updates
 
 Board on its supply, ST-Link attached for the first install.
 
-- [ ] Write `robin-robin_e3-full.bin` at `0x08000000`: the Drive boots as before (about 0.3 s later), settings intact,
+- [ ] Write `motus-robin_e3-full.bin` at `0x08000000`: Motus boots as before (about 0.3 s later), settings intact,
       `:XNV#` says `...,3001,O,1` for a release build.
-- [ ] Link on: Settings > Update > Drive firmware shows the version. Install a newer signed release from the card and
-      from GitHub: backup file written, the arbiter refuses clients, progress to 100 %, the Drive restarts, the diff list
-      is right. Time the COMMIT (the Ed25519 check on the 72 MHz M3; the Link waits 10 s).
-- [ ] Pull the Drive's power during WRITE: the LCD stays dark or frozen; the Link's next "Install from the card" (power
-      the Drive first) finishes it.
-- [ ] Power-cycle the Drive with the Link offering an update: HELLO within 300 ms.
+- [ ] Iris on: Settings > Update > Motus firmware shows the version. Install a newer signed release from the card and
+      from GitHub: backup file written, the arbiter refuses clients, progress to 100 %, Motus restarts, the diff list
+      is right. Time the COMMIT (the Ed25519 check on the 72 MHz M3; Iris waits 10 s).
+- [ ] Pull Motus's power during WRITE: the LCD stays dark or frozen; Iris's next "Install from the card" (power
+      Motus first) finishes it.
+- [ ] Power-cycle Motus with Iris offering an update: HELLO within 300 ms.
 - [ ] A custom build (`pio run -e robin_e3 -t upload`) boots behind the loader and the page says custom.
-- [ ] An unsigned image uploaded with a forged `.sig` is refused by the Link; a session driven by hand with a wrong
-      signature leaves the Drive in its loader (BadSig).
+- [ ] An unsigned image uploaded with a forged `.sig` is refused by Iris; a session driven by hand with a wrong
+      signature leaves Motus in its loader (BadSig).
 - [ ] HSE start on a cold board; the HSI fallback with the crystal shorted out.
 - [ ] `RCC->CSR`: no "rebooted" warning after an update, still one after a watchdog reset.
 
-## Link core and phones
+## Iris core and phones
 
 Phones: iPhone Safari, Android Chrome and Firefox, unless stated.
 
-- [ ] First run: join `OAFE-Link`, open `http://192.168.4.1` and `http://oafe.local`; a new AP password restarts the AP
+- [ ] First run: join `OAC-Iris`, open `http://192.168.4.1` and `http://oac.local`; a new AP password restarts the AP
       and the phone must rejoin.
 - [ ] Every route answers on a phone: `/`, `/update`, `/api/info`, `/api/mount`, `/api/wifi`, `/api/sd`, `/manifest.json`,
       `/icon-180.png`.
 - [ ] `:GVP#` over the WebSocket and over :4030 (`nc`) at the same time.
-- [ ] Drive over the Link: `:XU#`, `:XCN#`, `:XCL`, `:XCS`.
-- [ ] WebSocket guards by status: `403` for a foreign Origin, `101` for the Link's own, `503` when a third client
+- [ ] Motus over Iris: `:XU#`, `:XCN#`, `:XCL`, `:XCS`.
+- [ ] WebSocket guards by status: `403` for a foreign Origin, `101` for Iris's own, `503` when a third client
       connects. A locked phone frees its WebSocket slot in ~12 s.
-- [ ] STOP latency within 20 ms at the Link while an upload runs (the httpd task serves uploads and WebSocket frames;
-      its 1 s timeouts bound the wait) and while a long reply streams; the worst-case Drive reply time against the 3 s
+- [ ] STOP latency within 20 ms at Iris while an upload runs (the httpd task serves uploads and WebSocket frames;
+      its 1 s timeouts bound the wait) and while a long reply streams; the worst-case Motus reply time against the 3 s
       cap.
-- [ ] Android keeps the Link's WiFi without internet.
+- [ ] Android keeps Iris's WiFi without internet.
 - [ ] Phone connections: handshakes and TIME_WAIT pcbs at page entry; push rate; STOP latency while guiding with the
       Camera page open; Safari/Firefox binary frames and MJPEG close.
 - [ ] Sockets: free heap and the 5 httpd sockets with the live view, a download and a WebSocket open at once.
-- Network stalls (60 s bursts; USB console, `docs/wiki/Advanced-Usage.md`): the Link answers pings 0.5-1.9 s late in ~20 s
+- Network stalls (60 s bursts; USB console, `docs/wiki/Advanced-Usage.md`): Iris answers pings 0.5-1.9 s late in ~20 s
   bursts on an exact 60 s period while the loop task stays responsive (console replies ~55 ms).
-  - [ ] Link on the bench, PC on its WiFi, phone pages closed. Run `status` and `wifi`: note the station and access
+  - [ ] Iris on the bench, PC on its WiFi, phone pages closed. Run `status` and `wifi`: note the station and access
         point addresses, the channel, the station RSSI, the **power-save mode** and the `ws` line (clients, kicks by
         outbox and silence, refused).
   - [ ] With the camera on: 130 s of pings 0.5 s apart from the PC (`ping -c 260 -i 0.5 <ip>` on Linux or macOS;
         Windows `ping` cannot go faster than 1 s, so there `ping -n 130 <ip>`, which still shows 20 s bursts); note the
         slow replies and when they start.
-  - [ ] `cam off` (the console prints `cam: off by console`; `status` still shows the Link, the Camera page says the camera
+  - [ ] `cam off` (the console prints `cam: off by console`; `status` still shows Iris, the Camera page says the camera
         is off), then the same 130 s of pings. Then `cam on` (`cam: on by console`) and check the camera comes back.
   - [ ] `cam off` during an autofocus run or an imaging session is refused with its reason (`cam off: refused: ...`); the
         camera and the run go on. `cam off` then `cam on` leaves no session, guide loop or dark run stuck as queued.
@@ -338,13 +338,13 @@ Phones: iPhone Safari, Android Chrome and Firefox, unless stated.
       keep it beside the button).
 - Default-password banner (F3, since v0.19):
   - [ ] Change the AP password: the banner goes.
-  - [ ] Tap Ignore on one phone: the banner goes on a second phone (push) and stays after a Link reboot; set the AP
-        password to `oafe12345` again: the banner returns. Settings > Network keeps its note while dismissed.
+  - [ ] Tap Ignore on one phone: the banner goes on a second phone (push) and stays after an Iris reboot; set the AP
+        password to `oac12345` again: the banner returns. Settings > Network keeps its note while dismissed.
         `POST /api/wifi {"ignoreDefault":false}` answers 400.
 - Mount bar (S3, since v0.19), iPhone Safari and Android Chrome:
   - [ ] Every state (MOVING, TRACKING, IDLE, PARKED, FAULT, NO REPLY, NOT CONNECTED), the Stop tracking confirm, a quick
         double tap after STOP starts nothing, the offline STOP latch, landscape text, German and French width.
-  - [ ] Motion the page did not send (LCD, Stellarium, Link moves) reaches the bar with the `:XU` poll lag (~1 s, 2 s
+  - [ ] Motion the page did not send (LCD, Stellarium, Iris moves) reaches the bar with the `:XU` poll lag (~1 s, 2 s
         with the queue busy).
   - [ ] Grey band (user's iPhone screenshot, Settings > Mount, not connected): the page draws nothing there, cause
         unverified (an empty Mount tab, or the iOS picker with the `--kb` lift, which S7 removed). The page now has
@@ -354,7 +354,7 @@ Phones: iPhone Safari, Android Chrome and Firefox, unless stated.
         the sheet sits above the dock; the on-screen keyboard case (`--kb`).
   - [ ] VoiceOver/TalkBack read name + value + listbox; Escape and the back gesture; a poll that changes the value while
         the sheet is open.
-- Adjust > Align (v0.20, was the Align tab), with a real Link:
+- Adjust > Align (v0.20, was the Align tab), with a real Iris:
   - [ ] The Step · Hold · Align tabs: a held pad button stops when switching to Align or leaving the page; the speed bar
         hides on Align; Go home and Set home for all under every tab.
   - [ ] A running session at the eyepiece is guided by itself (automatic guiding, one correction per frame).
@@ -366,14 +366,14 @@ Phones: iPhone Safari, Android Chrome and Firefox, unless stated.
         languages).
   - [ ] iOS large text (the audit does not render it).
 - One controlling phone (m12, t08), from a PC with no phones:
-  `python firmware/link/tools/bench_prime.py --console <port>` (each "phone" is its own id over HTTP and WebSocket; the
+  `python firmware/iris/tools/bench_prime.py --console <port>` (each "phone" is its own id over HTTP and WebSocket; the
   address comes from the console's `status`, or give `--host`). Every line PASS (SKIP only for the live view with no
-  camera, and for the WebSocket STOP count with a Drive before the STOP counter). First run 2026-12-11 on 2a66282:
+  camera, and for the WebSocket STOP count with Motus before the STOP counter). First run 2026-12-11 on 2a66282:
   24 pass, 1 skip (STOP count).
   - [ ] Claim: the first socket with an id is the prime; `GET /api/prime` says prime / watch; console `prime`.
   - [ ] Watcher refusals: `409 notprime` on POSTs (with an id and without), `1Not in control#` for `:MS#` on its
         socket, reads still answered; a second watcher socket gets 503 (watchers hold one slot).
-  - [ ] Watcher STOP: `:Q#` on its socket and `POST /api/stop` are both taken (the Drive's STOP count moves, a Drive
+  - [ ] Watcher STOP: `:Q#` on its socket and `POST /api/stop` are both taken (Motus's STOP count moves, Motus
         after v0.22.0, `:XU#` field 19); its `:Qe#` is dropped.
   - [ ] Stellarium: a zero-size `:MXr0#` on :4030 shows as `stel` "move" for the prime.
   - [ ] Takeover with a live prime: pending, Keep control refuses, then 30 s without an answer hands over and the old
@@ -386,18 +386,18 @@ Phones: iPhone Safari, Android Chrome and Firefox, unless stated.
 
 ## WiFi
 
-- [ ] Hotspots: store a hotspot, the Link joins it within seconds without a reboot, and again after a reboot.
-- [ ] Saved hotspots: add three, the Link joins the first one it sees; move up, remove; a 6th is refused; the old single
+- [ ] Hotspots: store a hotspot, Iris joins it within seconds without a reboot, and again after a reboot.
+- [ ] Saved hotspots: add three, Iris joins the first one it sees; move up, remove; a 6th is refused; the old single
       hotspot shows as entry 1 after the upgrade; Own WiFi Off refuses removing the last.
 - Own WiFi On (set on the LCD; Auto is the default since v0.20, a fresh or reset board loads it):
-  - [ ] Save a phone hotspot, keep the phone off the access point: the Link joins within ~1 min (strongest, -80 dBm or
+  - [ ] Save a phone hotspot, keep the phone off the access point: Iris joins within ~1 min (strongest, -80 dBm or
         better). With a phone on the access point no scans run.
-  - [ ] Both interfaces serve `oafe.local`, the page and :4030.
+  - [ ] Both interfaces serve `oac.local`, the page and :4030.
   - [ ] With no phone on the AP, a scan does not run during a GoTo.
 - Own WiFi Auto (F4, since v0.19: hotspot first, the AP is torn down at run time):
   - [ ] Boot: saved networks first; the AP comes up only when none links within ~20 s.
   - [ ] Teardown: with a saved hotspot linked for ~20 s and the mount at rest, the AP goes; the station link survives
-        `softAPdisconnect` + the mode change; `oafe.local` resolves on the hotspot right after (`MDNS.end()` + restart,
+        `softAPdisconnect` + the mode change; `oac.local` resolves on the hotspot right after (`MDNS.end()` + restart,
         ~1 s of re-probing); the phone rejoins through the hotspot.
   - [ ] Hotspot off: the AP returns ~20 s later. Hotspot on again: the first scan 10 s after the AP is up, then once a
         minute, with a phone on the AP.
@@ -408,23 +408,23 @@ Phones: iPhone Safari, Android Chrome and Firefox, unless stated.
   - [ ] STOP from a phone on the Auto fallback AP: start a jog or GoTo from that phone while a scan or try runs
         (`wifi` shows `join scanning|joining`): the move itself may arrive late (a scan takes ~100 ms per channel, a try
         can hold the AP off-channel up to 10 s), but it ends the scan or try at once, and the STOP after it lands as
-        fast as with no scan. Also a focus run (`:F+#`). Known gap: a GoTo started on the Drive's LCD is seen at the next
+        fast as with no scan. Also a focus run (`:F+#`). Known gap: a GoTo started on Motus's LCD is seen at the next
         `:XU#` (up to 1 s).
 
 ## Network stalls
 
 The bench showed ping bursts of 0.5-2 s stalls and a few percent loss, ~20 s long on an exact 60 s period, joined to the
-home router (design of round v0.20, section 1). Ruled out already: the camera (`cam off`), loop starvation, the Link's
+home router (design of round v0.20, section 1). Ruled out already: the camera (`cam off`), loop starvation, Iris's
 own WiFi logic, power save, the router for other devices. These four tests say which side of the radio path it is.
-Run them in order; each takes 5 min. Link console: `.venv/Scripts/python.exe tools/oafe_console.py` over the Link's USB
-COM port (the camera module's Mini-360 disconnected, see the wiki's Advanced Usage). `<link-ip>` is the Link's address
+Run them in order; each takes 5 min. Iris console: `.venv/Scripts/python.exe tools/oac_console.py` over Iris's USB
+COM port (the camera module's Mini-360 disconnected, see the wiki's Advanced Usage). `<iris-ip>` is Iris's address
 as `status` prints it (`net     station ...`); keep the mount idle and no phone page open during a run.
 
-PowerShell on the PC, one run (`<link-ip>` and the file name change per test; Windows ping sends one echo a second):
+PowerShell on the PC, one run (`<iris-ip>` and the file name change per test; Windows ping sends one echo a second):
 
 ```powershell
 $f = "stall-1.txt"   # stall-2.txt, stall-3.txt, ...
-ping.exe -n 300 -w 1000 <link-ip> | ForEach-Object { if ($_ -match 'time|timed out|unreachable|failed') { "{0:HH:mm:ss} {1}" -f (Get-Date), $_ } } | Tee-Object -FilePath $f
+ping.exe -n 300 -w 1000 <iris-ip> | ForEach-Object { if ($_ -match 'time|timed out|unreachable|failed') { "{0:HH:mm:ss} {1}" -f (Get-Date), $_ } } | Tee-Object -FilePath $f
 $t   = Get-Content $f
 $ms  = $t | Select-String 'time[=<](\d+)ms' | ForEach-Object { [int]$_.Matches[0].Groups[1].Value }
 "lost {0} of 300, max {1} ms, over 200 ms: {2}" -f ($t | Select-String 'timed out|unreachable|failed').Count, ($ms | Measure-Object -Maximum).Maximum, ($ms | Where-Object { $_ -gt 200 }).Count
@@ -433,43 +433,43 @@ $ms  = $t | Select-String 'time[=<](\d+)ms' | ForEach-Object { [int]$_.Matches[0
 A clean run is 0-1 lost, nothing over ~100 ms. A stalled run shows bursts of timeouts and slow replies about 60 s
 apart in the time-stamped file. The reference (home router, PC on it): 3-7 lost of 130 s, max ~2.3 s.
 
-1. **Link's own access point.** On the Link set Own WiFi On (LCD) and make sure `wifi` says `not joined` (switch the
+1. **Iris's own access point.** On Iris set Own WiFi On (LCD) and make sure `wifi` says `not joined` (switch the
    router's WiFi off or move to a place where no saved network is in range), so only the access point path runs. Join
-   the PC to `OAFE-Link` (password `oafe12345`, unless changed) and run the ping against `192.168.4.1`.
-   - [ ] Stalls here: the Link or its ESP32 radio side (driver, lwIP, antenna), not the router. Go to test 4.
-   - [ ] None: the Link's radio and the PC's WiFi card are fine; the problem is in the station path (router) or its
+   the PC to `OAC-Iris` (password `oac12345`, unless changed) and run the ping against `192.168.4.1`.
+   - [ ] Stalls here: Iris or its ESP32 radio side (driver, lwIP, antenna), not the router. Go to test 4.
+   - [ ] None: Iris's radio and the PC's WiFi card are fine; the problem is in the station path (router) or its
          ARP/DHCP handling. Go to tests 2 and 3.
-2. **Phone hotspot instead of the router.** Save the phone's hotspot on the Link (phone page, WiFi; remove or move down
-   the home network), `wifi` shows `joined <hotspot>`. Join the PC to the same hotspot, read the Link's address from
+2. **Phone hotspot instead of the router.** Save the phone's hotspot on Iris (phone page, WiFi; remove or move down
+   the home network), `wifi` shows `joined <hotspot>`. Join the PC to the same hotspot, read Iris's address from
    `status` and ping it.
    - [ ] No reply at all: the hotspot isolates clients, the test is void (try another phone).
    - [ ] Stalls gone: the home router (group-key rekey, broadcast or multicast interval, its client table).
-   - [ ] Stalls still there on a different network: the Link's station side (driver or lwIP), same as test 1.
-3. **Static ARP entry.** Back on the home router with the stalls reproduced, put the Link's address in the PC's ARP
+   - [ ] Stalls still there on a different network: Iris's station side (driver or lwIP), same as test 1.
+3. **Static ARP entry.** Back on the home router with the stalls reproduced, put Iris's address in the PC's ARP
    table by hand. In an **administrator** PowerShell:
 
    ```powershell
-   Get-NetNeighbor -IPAddress <link-ip>                      # State and LinkLayerAddress (the Link's MAC, aa-bb-cc-dd-ee-ff)
+   Get-NetNeighbor -IPAddress <iris-ip>                      # State and LinkLayerAddress (Iris's MAC, aa-bb-cc-dd-ee-ff)
    Get-NetIPInterface -AddressFamily IPv4                    # the PC WiFi adapter's name, e.g. Wi-Fi
-   netsh interface ipv4 add neighbors "Wi-Fi" <link-ip> aa-bb-cc-dd-ee-ff
-   Get-NetNeighbor -IPAddress <link-ip>                      # State must read Permanent
+   netsh interface ipv4 add neighbors "Wi-Fi" <iris-ip> aa-bb-cc-dd-ee-ff
+   Get-NetNeighbor -IPAddress <iris-ip>                      # State must read Permanent
    # ... run the 5 min ping ...
-   netsh interface ipv4 delete neighbors "Wi-Fi" <link-ip>   # remove it afterwards (a reboot or reconnect also clears it)
+   netsh interface ipv4 delete neighbors "Wi-Fi" <iris-ip>   # remove it afterwards (a reboot or reconnect also clears it)
    ```
 
-   Keep the Link's address fixed for the run (a DHCP reservation, or check `status` first).
-   - [ ] Stalls gone: ARP resolution (the Link answers ARP requests late or not at all, or the PC's entry goes stale
-         and re-probes near the burst). Run `Get-NetNeighbor -IPAddress <link-ip>` in a loop during an unmodified run to
+   Keep Iris's address fixed for the run (a DHCP reservation, or check `status` first).
+   - [ ] Stalls gone: ARP resolution (Iris answers ARP requests late or not at all, or the PC's entry goes stale
+         and re-probes near the burst). Run `Get-NetNeighbor -IPAddress <iris-ip>` in a loop during an unmodified run to
          see the state change, and look at the router's ARP/DHCP lease handling.
    - [ ] Unchanged: not ARP; the frames themselves are lost or delayed (driver or air).
-4. **Link facts across a burst.** The Link console has no WiFi driver counters line: espressif32 8.0.0 only has
+4. **Iris facts across a burst.** The Iris console has no WiFi driver counters line: espressif32 8.0.0 only has
    `esp_wifi_statis_dump`, which prints many lines to the IDF log (not to the console), and lwIP's own statistics are
-   compiled out (`CONFIG_LWIP_STATS` is not set). So read the existing facts: in the Link console run `status` just
+   compiled out (`CONFIG_LWIP_STATS` is not set). So read the existing facts: in the Iris console run `status` just
    before a run, again within a few seconds of a burst starting (watch the ping window), and again after it ends. Note
    the `wifi` line (joined or not, access point up or down), the `net` line (station address, channel, `rssi`, power
-   save), the `ws` kicks and the free internal RAM. The Link logs no WiFi joins or drops, so a re-association shows only
+   save), the `ws` kicks and the free internal RAM. Iris logs no WiFi joins or drops, so a re-association shows only
    as `not joined` or a changed station address.
-   - [ ] `not joined`, or a new station address, at a burst: the Link re-associates or renews its lease on the 60 s
+   - [ ] `not joined`, or a new station address, at a burst: Iris re-associates or renews its lease on the 60 s
          period; look at the router's lease time and group-key interval.
    - [ ] `rssi` falls or the channel changes at the bursts: the air (a neighbour network, the router's auto channel).
    - [ ] Everything flat and the console answers throughout: the radio driver's queue is the candidate; the next bench
@@ -477,7 +477,7 @@ apart in the time-stamped file. The reference (home router, PC on it): 3-7 lost 
 
 Write the four results (lost, max ms, the verdict) in the ledger or `BACKLOG.md`; the point is which side to fix.
 
-## Link and Drive updates
+## Iris and Motus updates
 
 Both good update paths must pass before the rig goes out.
 
@@ -486,48 +486,48 @@ Both good update paths must pass before the rig goes out.
 - [ ] GitHub download: progress, signature check, restart; serial log `update: vX.Y.Z signed and selected`. Note the
       internal heap during the HTTPS download (`ST HEALTH` in a self-test build), the redirect handling, the verify time
       and how long a download takes.
-- [ ] Download by hand: `curl -X POST -H "Origin: http://oafe.local" -H "Content-Type: application/json"
-      -d '{"github":"vX.Y.Z","downgrade":true}' http://oafe.local/api/update`, then `curl http://oafe.local/api/update`
+- [ ] Download by hand: `curl -X POST -H "Origin: http://oac.local" -H "Content-Type: application/json"
+      -d '{"github":"vX.Y.Z","downgrade":true}' http://oac.local/api/update`, then `curl http://oac.local/api/update`
       until `done`. Without `downgrade` the same request ends `older`.
 - [ ] Offline form, from each phone (page form and `/update`): the matching `.bin` + `.sig` installs and restarts (a
       same-version reinstall asks to confirm). Refused, the old image running on each time: a `.sig` from another
       release (`signature`), the `.bin` alone (`nosig`, at once), a JPEG with a valid `.sig` (`type`).
 - [ ] Mount busy: start a GoTo (or Go home, a manual slew from Adjust) and install: `mount busy`; a long GoTo still
-      slewing after 5 s is still refused (the Drive's `:XU` state); with an install already done the restart waits until
+      slewing after 5 s is still refused (Motus's `:XU` state); with an install already done the restart waits until
       the mount stops.
 - [ ] A refused large upload (e.g. while the mount moves) shows the error on the phone, not a network error.
 - [ ] An allocation failure in an update session reports `tlsmem` (per-task count; since v0.18).
 - [ ] Channels: Update channel Beta, then Stable (the "newer beta" note and Install (older)); Beta -> Stable never
-      downgrades without the confirm. A custom Link shows the disabled boxes and refuses `/update`.
-- Update all (S1, since v0.19). Order: Drive download, Link download (staged in the spare slot, not selected), Drive
-  install, Link select + restart.
-  - [ ] End to end with Drive and Link both behind (v0.19 Link + v0.19 Drive after a test release), Drive only, Link
-        only. After a Link update from v0.18 the banner's Update all installs the Drive part.
-  - [ ] Force a failure at each step (pull the hotspot during each download, cut the Drive cable during the install):
-        the Link is unchanged and the message says so; the Drive retries from the card.
-  - [ ] A power cut between stage and select boots the old Link.
-  - [ ] `Update.end()` still works minutes after the last write (after a real Drive install).
-  - [ ] The page may miss "done" (the Link restarts ~1 s after select) and just reconnects.
-  - [ ] The Drive install waits for `:XNV#` to report the new version (`noanswer` otherwise).
-  - [ ] With the AP on and the hotspot joined, the Link keeps serving the page.
-- [ ] Drive download from GitHub on a network that failed before. Field 2026-12-03 (v0.18.0-beta.1, the home WiFi):
+      downgrades without the confirm. A custom Iris shows the disabled boxes and refuses `/update`.
+- Update all (S1, since v0.19). Order: Motus download, Iris download (staged in the spare slot, not selected), Motus
+  install, Iris select + restart.
+  - [ ] End to end with Motus and Iris both behind (v0.19 Iris + v0.19 Motus after a test release), Motus only, Iris
+        only. After an Iris update from v0.18 the banner's Update all installs the Motus part.
+  - [ ] Force a failure at each step (pull the hotspot during each download, cut the Motus cable during the install):
+        Iris is unchanged and the message says so; Motus retries from the card.
+  - [ ] A power cut between stage and select boots the old Iris.
+  - [ ] `Update.end()` still works minutes after the last write (after a real Motus install).
+  - [ ] The page may miss "done" (Iris restarts ~1 s after select) and just reconnects.
+  - [ ] The Motus install waits for `:XNV#` to report the new version (`noanswer` otherwise).
+  - [ ] With the AP on and the hotspot joined, Iris keeps serving the page.
+- [ ] Motus download from GitHub on a network that failed before. Field 2026-12-03 (v0.18.0-beta.1, the home WiFi):
       the release lookup worked (6-17 s handshakes) but the signature download (github.com release asset, redirected to
       release-assets.githubusercontent.com) failed after 18-23 s with `Failed to open a new connection` -> `net`;
       memory fine. v0.19 logs every hop (`update: <step> <host> status|failed: esp .. mbed .. errno .. after .. ms`, USB
       console `log`) and retries a failed connection once after 2 s. On that network (or any that failed): Settings >
-      Update > Drive firmware, then `log`; read the outcome against the (a)(b)(c) rules in BACKLOG Next. Also: a normal
+      Update > Motus firmware, then `log`; read the outcome against the (a)(b)(c) rules in BACKLOG Next. Also: a normal
       home network still updates both parts, and the 2 s retry pause shows in the log only after a real failure.
 - TLS memory (BACKLOG Bugs, report 2026-12-01 (5); fixed in v0.17.0-beta.1, not verified on the board). On the field
-  Link: camera ready, live view open, joined to the hotspot.
+  Iris: camera ready, live view open, joined to the hotspot.
   - [ ] USB console `update check` ends in `update: ... latest vX` (no `-0x7F00`); the log shows
         `heap tls open: internal free ...` and `heap tls up (session low N)` with N >= 12288; `status` shows the
         `memory` line.
-  - [ ] Repeat a few checks and one Link + one Drive download without a reboot, then a catalog build file.
+  - [ ] Repeat a few checks and one Iris + one Motus download without a reboot, then a catalog build file.
   - [ ] Self-test build once on a bench joined to a hotspot: `ST PASS tls.github`, margin in its `ST NOTE`.
   - [ ] Read the boot lines `heap boot` / `wifi up` / `httpd up` / `tasks up` / `cam ready`: what the camera's DMA
         buffers and the task stacks really take.
   - If the margin is thin: PSRAM stacks (`xTaskCreatePinnedToCoreWithCaps`) for tasks that never write flash/NVS
-    (solve 12 KB, stack 8 KB, autofocus 8 KB, camfile 4 KB), never for `oafe_gh`, `oafe_cat`, `oafe_rfw`, guide, focus
+    (solve 12 KB, stack 8 KB, autofocus 8 KB, camfile 4 KB), never for `oac_gh`, `oac_cat`, `oac_rfw`, guide, focus
     or the NVS savers.
   - Catalog build residual risk: its task (18 KB stack) and two 8 KB internal buffers are taken before the per-file gate
     (`cfg::kTlsMinInternal`, 24 KB free). If the boot lines show only ~40-50 KB free, the build may stop with `memory`
@@ -548,7 +548,7 @@ Both good update paths must pass before the rig goes out.
       down, the ESP32 / ULN / USB-C boards and the motor plug fit their seats. Measure the real eye relief per eyepiece
       and edit the table.
 - [ ] Live view on phones.
-- Focus (Link-driven 28BYJ-48):
+- Focus (Iris-driven 28BYJ-48):
   - [ ] Motor direction and `kFocusInvert`; LCD focus moves over `:XNF`; autofocus on a real star with manual exposure.
   - [ ] Focus backlash (Adjust > Focus) set to the gearbox slack (step in, then out in single taps until the image
         changes). Autofocus twice from different sides: the same best position within a few half steps. Reboot: the
@@ -575,11 +575,11 @@ Both good update paths must pass before the rig goes out.
   - [x] **B2 Bayer phase**: the colour bar test pattern on bin2 + set B: GRBG (2026-12-10), `kBayer` follows it.
   - [ ] **B3 cadence**: 20 x 10 s and 20 x 20 s frames at the exposure; settle and nudge drops by timestamp.
   - [ ] **B4 heap**: boot `heap tasks up` / `cam ready`; a session's `session RAW and buffers` and `stack buffers
-        taken` lines; the self-test's `tls.github` margin right after a session (`-DOAFE_SELFTEST`, its own flash); a
+        taken` lines; the self-test's `tls.github` margin right after a session (`-DOAC_SELFTEST`, its own flash); a
         GitHub update check during a dark run (refused or waits; the RAW init never breaks).
-  - [ ] **B6 Link vs PC**: the 2026-12-08 frames of one pair (20 s x4, 50 lights, 10 darks) arranged as a run folder
-        and master with the new names and cards (true EXPTIME, `OAFEMODE`, `OAFETEMP`, `OAFEVTS`, `OAFEBIAS`),
-        re-stacked on the Link: bg sigma, hot/cold counts and star-4 SNR within 10 % of the stacking report's (d)
+  - [ ] **B6 Iris vs PC**: the 2026-12-08 frames of one pair (20 s x4, 50 lights, 10 darks) arranged as a run folder
+        and master with the new names and cards (true EXPTIME, `OACMODE`, `OACTEMP`, `OACVTS`, `OACBIAS`),
+        re-stacked on Iris: bg sigma, hot/cold counts and star-4 SNR within 10 % of the stacking report's (d)
         column; k per frame within 2 % of `plans/archive/camera/reference/export_stacks.py` on the same frames; the 7 dark blobs
         outside the lit disc are not stars, the 10 rig stars are.
   - [ ] **B7 rig night** (release build): Create dark frames (4 pairs x 30), sessions of 10 and 20 frames per pair, the
@@ -606,12 +606,12 @@ Both good update paths must pass before the rig goes out.
 - [ ] Images page: delete speed of 999-frame sessions, list speed of a night with many sessions, STOP latency during downloads
       and deletes, iOS/Android download behaviour, FITS preview of a full frame on a phone.
 - Round v0.21 (Camera page, nights tree, Frame loop, catalogs; host tests and the page mock only so far):
-  - [ ] **Card layout** (v0.21.1): a v0.21.0 card (a night's `SESSIONS`, `OAFE/RAW`): the Images page shows the
+  - [ ] **Card layout** (v0.21.1): a v0.21.0 card (a night's `SESSIONS`, `OAC/RAW`): the Images page shows the
         offer with the first names, `boot-check.txt` is not rewritten, a session, a single shot, a dark run and a catalog
-        build are refused "layout". Use anyway: the marker `OAFE/LAYOUT`, the folders made, the old files untouched and
+        build are refused "layout". Use anyway: the marker `OAC/LAYOUT`, the folders made, the old files untouched and
         not listed, sessions work. Format: the empty card gets the marker, no offer. A new card: no offer. Note the
         mount time of the scan on a full card (`sd: check:` line, `sd stack left`).
-  - [ ] **FAT timestamps in UTC**: files the Link writes show UTC times on a PC (its clock is UTC).
+  - [ ] **FAT timestamps in UTC**: files Iris writes show UTC times on a PC (its clock is UTC).
   - [ ] **Names**: a session, a single shot and a dark run on the own access point (the phone's time) are dated, not
         `NODATE`; with no phone time and no SNTP they go to `NODATE` with `S` numbers; a session past midnight UTC stays in
         its evening's folder.
@@ -629,17 +629,17 @@ Both good update paths must pass before the rig goes out.
         stack background (130-170 of 255 in session.txt); whether dropping 2 frames after the probe -> locked change is
         enough (compare the first kept frames' level with the last ones; `ponytail:` in `hw/Session.cpp`).
   - [ ] **Objects and Tycho IDs builds over a hotspot**: Build from OpenNGC (about 4 MB) and Build from Tycho-2 (now
-        also `stars.ids`, 2 M records): time, no stack overflow in `oafe_cat` (its line buffer grew by 384 B), the 64 MB
+        also `stars.ids`, 2 M records): time, no stack overflow in `oac_cat` (its line buffer grew by 384 B), the 64 MB
         free-space rule; uploads of `objects.bin` and `stars.ids` from the PC tools.
   - [ ] **Star chart cone**: query time at the field's radius and at 5° (one SD job on the SD task's 10 KB stack); names
         and Tycho IDs right for a few bright stars (Alnilam, Polaris, Arcturus).
-  - [ ] **NVS migrations**: a Link with a v0.20 optics blob (`OPT3`) and calibration (`GDE1`) updated: the presets are
+  - [ ] **NVS migrations**: Iris with a v0.20 optics blob (`OPT3`) and calibration (`GDE1`) updated: the presets are
         on the eyepiece, the calibration is the eyepiece's and still `calibrated` with unchanged optics; a reboot keeps
-        `OPT4` and `GDE2`; Settings > Camera shows the eyepiece row calibrated (no date). A v0.21 / v0.22 beta Link
+        `OPT4` and `GDE2`; Settings > Camera shows the eyepiece row calibrated (no date). A v0.21 / v0.22 beta Iris
         (`OPT4`) keeps its optics after the update with Location Off, stored again as `OPT5`.
 - microSD (pins 38-40 unverified; since v0.10):
   - [ ] Size and free match a PC; a new exFAT card shows "unformatted"; Format gives FAT32.
-  - [ ] A card pulled mid-format reports "format failed" and the Link keeps running; STOP stays fast during a format.
+  - [ ] A card pulled mid-format reports "format failed" and Iris keeps running; STOP stays fast during a format.
 - [ ] Catalog build on the board: time, TLS heap beside the live view, tinfl speed with its window in PSRAM, the ROM
       CRC-32 against the gzip trailer (only logged until confirmed); the 64 KB piece upload rate.
 
@@ -658,14 +658,14 @@ Both good update paths must pass before the rig goes out.
   - [ ] "Too few stars" fields: how often Tycho-2 is too thin.
 - Test on a bright star (Adjust > Align):
   - [ ] Under the sky: the pick's weights (`app/align.js` `rank`) are a first guess.
-- Polar alignment (Link side S4a; page controls in [Link core and phones](#link-core-and-phones)):
+- Polar alignment (Iris side S4a; page controls in [Iris core and phones](#iris-core-and-phones)):
   - [ ] The **`:MAZ` sign** (`kMazRightSign`): in the automatic loop's first round the AZ part of the error must shrink (the
         per-round error in the stage list), else flip the constant.
-  - [ ] The **`:MAZ` unit**: AZ-axis arcmin divided by cos lat. If the Drive's AZ calibration already counts sky arcmin it
+  - [ ] The **`:MAZ` unit**: AZ-axis arcmin divided by cos lat. If Motus's AZ calibration already counts sky arcmin it
         overshoots by 1/cos lat, which the loop shows as oscillation or divergence at high latitude.
   - [ ] The `:MAL` sign: the ALT part of the error must shrink round after round, else flip it.
   - [ ] A 60 deg turn; the arcmin error against a drift check; the direction of the ALT and AZ turns against the knobs.
-  - [ ] `:XU#` returns to Tracking after `:MAL`/`:MAZ` and `:MXr` (the Link fails `stopped` and writes `:Q#` if tracking
+  - [ ] `:XU#` returns to Tracking after `:MAL`/`:MAZ` and `:MXr` (Iris fails `stopped` and writes `:Q#` if tracking
         reads off twice).
   - [ ] The automatic loop end to end: rounds, convergence, `diverging`, STOP from the phone and from the LCD mid-round.
 - Automatic alignment (v0.20, Adjust > Align, under the sky, a northern site (the southern one: below), home set at the marks):
@@ -689,7 +689,7 @@ Both good update paths must pass before the rig goes out.
         BACKLOG Later.
 - Southern site on the northern rig (m24; a typed site, -33.9, home set at the marks; hand on STOP: tracking turns
   backwards against the real sky, so nothing here proves a real southern mount):
-  - [ ] Type the site on the phone; the Drive holds it (`:Gt#`, LCD). Set home at the marks.
+  - [ ] Type the site on the phone; Motus holds it (`:Gt#`, LCD). Set home at the marks.
   - [ ] The alignment's true-home stage (or the whole run, the polar loop meaningless here) is not skipped: Go home, DEC
         counter +20 deg (`:XU#`, LCD DEC Pos), the real solve gives `4` (about 140 deg in DEC against a southern model);
         the run ends 20 deg off the pole with that verdict.
@@ -702,13 +702,13 @@ Both good update paths must pass before the rig goes out.
         at 1.4"/px, longer with session frames), the session.txt line, no smeared light frame, `diverging` after a wrong
         sign.
   - [ ] `:Mgn` moves toward celestial north on both pier sides (the drift sign assumes it).
-  - [ ] The Drive's `:XGL#` LST matches the phone's LST and the mount's RA is right (synced or homed), else the nudge
+  - [ ] Motus's `:XGL#` LST matches the phone's LST and the mount's RA is right (synced or homed), else the nudge
         splits wrongly.
 - Autoguiding:
   - [ ] Star field near the meridian and the equator, tracking on. Settings > Camera: guide exposure 2 s, Calibrate on
         the eyepiece row: 6 pulses in
         about a minute, then "Calibrated" with RA and DEC near 5 px/s each, an angle, a backlash and a `calScale` near
-        the optics scale (about 1.4"/px). `nora`/`nodec`: tracking off or pulses not reaching the Drive (its log:
+        the optics scale (about 1.4"/px). `nora`/`nodec`: tracking off or pulses not reaching Motus (its log:
         `[GUIDE]`).
   - [ ] Guiding from short exposures (Keep centred at the eyepiece, or a finder preset): the graph stays near 0, RMS a
         few arcsec at most.
@@ -727,7 +727,7 @@ Both good update paths must pass before the rig goes out.
         (`paused:busy`) and guiding comes back after them; camera settings during it answer `guiding`, then go through.
   - [ ] **Centre on target** under the sky: rounds to within 1′ from a few arc-minutes off; a GoTo from the phone, the
         LCD and Stellarium each get the automatic Centre; a planet and a typed position are skipped with the reason; STOP
-        mid-Centre halts it; the Drive answers `:Gr#` in high precision (else every Centre ends `moved`).
+        mid-Centre halts it; Motus answers `:Gr#` in high precision (else every Centre ends `moved`).
   - [ ] **Centre after a short GoTo** (m09): a phone or Stellarium GoTo of a few arc-minutes (ends inside one poll) gets
         the automatic Centre; a Sync (Solve & Sync, Stellarium's sync) never does; a GoTo from the phone while a Centre
         runs ends that Centre ("stopped") and the automatic one follows (the Arrived card gets it).
@@ -745,9 +745,9 @@ Both good update paths must pass before the rig goes out.
         means more; then the guide pulses get at most maxMs per reversal and North/South-only decMode is the better cure.
 - Guiding follow-ups (m11, v0.22), under the sky:
   - [ ] **RA rate with cos(DEC)**: calibrate the eyepiece near DEC 0, then GoTo a field near DEC +50 with the Camera page
-        open (it shows the mount, so the Link reads `:GD#`): `GET /api/guide` `cals.eyepiece.dec` near 0 and `rateRa`
+        open (it shows the mount, so Iris reads `:GD#`): `GET /api/guide` `cals.eyepiece.dec` near 0 and `rateRa`
         about 0.64 x the calibration's; a guided session there holds RA without oscillation (RMS as near the equator).
-        With the phone locked from the start: the same (the Link polls `:GR#`/`:GD#` while guiding runs or calibrates).
+        With the phone locked from the start: the same (Iris polls `:GR#`/`:GD#` while guiding runs or calibrates).
   - [ ] **Calibration end**: the longer first South leaves the star about one 5 s step south of where it began (the
         steps no longer cancel); guiding then starts from there (a new reference), with no pull back.
   - [ ] **Dithering**: a session of 10 x 10 s with **Dither between frames** on: session.txt has `dither=on` and
@@ -767,9 +767,9 @@ Both good update paths must pass before the rig goes out.
         deg of 0 or 180 (the RA sign; it becomes the baseline) and no hint. Turn the camera about 30 deg in its holder
         and solve (within 60 deg of the equator): "the camera turned since: calibrate again" on the Guiding card and in Settings > Camera; calibrate
         again: gone after the next solve.
-  - [ ] **Backlash past 5 s**: a calibration's first South is 10 s; with the Drive's DEC slack large (or `decbl` 0 on a
+  - [ ] **Backlash past 5 s**: a calibration's first South is 10 s; with Motus's DEC slack large (or `decbl` 0 on a
         worn gear) the backlash can read over 5000 ms, up to 9999; **Use as DEC backlash** says "over" only at 9999.
-  - [ ] **Self-test** (`-DOAFE_SELFTEST`): `ST PASS http.guide`, `post.guide.start`, `post.bad.guide`,
+  - [ ] **Self-test** (`-DOAC_SELFTEST`): `ST PASS http.guide`, `post.guide.start`, `post.bad.guide`,
         `post.origin.guide`, `post.guide.stop`.
 - Set home from solve (`:XHS`, with `:XHC` as its dry run, since v0.19; since v0.20 only the automatic alignment's true-home stage sends it,
   there is no button), under the sky:
@@ -781,7 +781,7 @@ Both good update paths must pass before the rig goes out.
         keeps the button locked then).
   - [ ] `Mount::homeFromSolve` re-bases the RA counter while the TRK stepper runs (`setHomeAxis(0)` stops and restarts
         tracking first): watch for a tracking glitch.
-  - [ ] A v0.18 Drive does not answer `:XHS`: one ~10 s queue wait, then the true-home stage fails.
+  - [ ] A v0.18 Motus does not answer `:XHS`: one ~10 s queue wait, then the true-home stage fails.
 - Optics presets:
   - [ ] After flashing over v0.13.0: Settings > Optics shows the old telescope and lists (the 1x Barlow entry gone) and
         one preset, the eyepiece / Barlow selected before, in use, with the same "/px as before (solve log still
@@ -801,7 +801,7 @@ The order under the sky and the per-night notes are in [first-night.md](first-ni
 same night:
 
 - [ ] STOP from the phone, `:Q#` and the LCD each stop guiding (until tracking is on again) and end a solve running at once (the LCD's STOP is seen at the next `:XU#`, within ~1 s).
-- [ ] Both signed-update paths ([Link and Drive updates](#link-and-drive-updates)) pass before the rig goes out.
+- [ ] Both signed-update paths ([Iris and Motus updates](#iris-and-motus-updates)) pass before the rig goes out.
 - [ ] The clock (SNTP over a joined hotspot, or the phone) is set before the first GoTo.
 - [ ] Free heap and the 5 httpd sockets with the live view, a download and a WebSocket open at once.
 - [ ] Save `session.txt`, the solve results and the guiding RMS.
@@ -810,7 +810,7 @@ same night:
 
 No change made; decide on the bench.
 
-- [ ] (a) A phone/Link `:Q#` during a move begun while tracking returns to tracking after the ramp-down and a blocking
+- [ ] (a) A phone/Iris `:Q#` during a move begun while tracking returns to tracking after the ramp-down and a blocking
       catch-up (upstream behaviour, `onStopAll`; the LCD STOP leaves tracking off): a 60 s GoTo gives ~15' and ~1.4 s
       deaf; the wiki says so. Consider changing `onStopAll` (clear `_compensateForTrackerOff`, set
       `_suppressTrackingOnArrival` while an axis runs, as `Mount::stopAll()`); no host test covers `:Q#` mid-slew.
@@ -820,12 +820,12 @@ No change made; decide on the bench.
 - [ ] (b) `:Q#` does not clear the manual-slew record when no axis runs (`_manual.resumed()` is only in the LCD
       `stopAll()`): a client arms `:XSM1#` from tracking, sends `:Q#`, disconnects: `:XSM0#` restarts tracking after the
       user's STOP. The fix is `_manual.resumed()` in `onStopAll`.
-- [ ] (c) The bar's STOP during a Link focuser move while tracking sends `:Q#` and ends tracking (no confirm);
+- [ ] (c) The bar's STOP during an Iris focuser move while tracking sends `:Q#` and ends tracking (no confirm);
       documented. A focus-only stop (`:FQ#`) would not.
-- [ ] (d) Update all holds the Update library's 4 KB internal buffer from the Link stage through the whole Drive install,
-      beside `oafe_rfw`'s 12 KB stack: read `heap tasks up` and the heap lines of a real Update all.
+- [ ] (d) Update all holds the Update library's 4 KB internal buffer from the Iris stage through the whole Motus install,
+      beside `oac_rfw`'s 12 KB stack: read `heap tasks up` and the heap lines of a real Update all.
 - [ ] (e) Add a reply-shape test for `:XGL#` (no `XG` row: it is framed as text by the rule for unknown `:X` commands;
       `:XGT#` the same).
-- [ ] (f) F4 `idle` also covers the Link's own update, an upload and a catalog build: an AP-side Link upload under Auto
+- [ ] (f) F4 `idle` also covers Iris's own update, an upload and a catalog build: an AP-side Iris upload under Auto
       with the hotspot linked: the AP must stay.
 - [ ] (g) The banner's Update all asks in the page's box: with the mount moving, a STOP on the bar closes it in one tap.

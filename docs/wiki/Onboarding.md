@@ -30,10 +30,10 @@ Do the first run **indoors, with the mount unloaded**, and keep a hand on STOP.
 
 ## 2. Power up
 
-Switch the supply on. After the splash the LCD shows **Connecting to Link** for up to 15 s (any input skips it), then the
-Status screen. The Drive has no clock battery, so the date and time are set at every power-up: with the Link on a hotspot
+Switch the supply on. After the splash the LCD shows **Connecting to Iris** for up to 15 s (any input skips it), then the
+Status screen. OAC Motus (the mount controller) has no clock battery, so the date and time are set at every power-up: with OAC Iris (the camera module) on a hotspot
 with internet it sets the clock by itself a few seconds in, and the bar reads **SET SITE** or **SET HOME** instead; with no
-Link (or no internet) the bar reads **SET DATE & TIME**, and the phone or the LCD sets it. The picture below is that case.
+Iris (or no internet) the bar reads **SET DATE & TIME**, and the phone or the LCD sets it. The picture below is that case.
 
 ![Status with no clock](images/lcd-02-status-03-no-clock.png)
 
@@ -42,13 +42,13 @@ and 5).
 
 ## 3. Connect the phone
 
-1. Join the WiFi **`OAFE-Link`**, password **`oafe12345`**. With a phone hotspot saved on the Link it can take about
-   20 s to appear (Own WiFi Auto, the default), and not at all while the Link is on your hotspot.
-2. Open **`http://oafe.local`** (or `http://192.168.4.1`) in Safari, Chrome or Firefox.
+1. Join the WiFi **`OAC-Iris`**, password **`oac12345`**. With a phone hotspot saved on Iris it can take about
+   20 s to appear (Own WiFi Auto, the default), and not at all while Iris is on your hotspot.
+2. Open **`http://oac.local`** (or `http://192.168.4.1`) in Safari, Chrome or Firefox.
 3. **Change the WiFi password** on Settings > Network (8 or more characters). The access point restarts; rejoin with
    the new password.
 4. Optional: add your phone's hotspot (with mobile data) on the same page, for updates and the star catalog build.
-5. Optional: add the page to the phone as an icon ([Link and Phone Guide](Link-and-Phone-Guide#phone-icon)).
+5. Optional: add the page to the phone as an icon ([Iris and Phone Guide](Iris-and-Phone-Guide#phone-icon)).
 
 ## 4. Clock and site
 
@@ -132,7 +132,7 @@ meridian flip then count from the corrected home. Any STOP ends it; keep the pag
    fourth row then reads **Go home**.
 4. Menu > **Point**: type the RA and Dec of a bright star (of date), GO, centre it with Adjust, then Point again with
    the same coordinates > **SYNC**.
-5. Menu > Point for each target. [Drive LCD Guide](Drive-LCD-Guide).
+5. Menu > Point for each target. [Motus LCD Guide](Motus-LCD-Guide).
 
 ## First night checklist
 
@@ -140,13 +140,13 @@ Under the sky for the first time? Work through this in order; stop and note what
 
 **Before leaving**
 
-- [ ] `stars.bin` on the card as `OAFE/CATALOG/stars.bin` ([Star Catalog](Star-Catalog)).
+- [ ] `stars.bin` on the card as `OAC/CATALOG/stars.bin` ([Star Catalog](Star-Catalog)).
 - [ ] Power bank (15 V PD) and phone charged.
-- [ ] A phone hotspot with mobile data saved in the Link (for the catalog build and updates; everything else works on
-      `OAFE-Link` alone).
-- [ ] Link on the latest release (Settings > Update).
+- [ ] A phone hotspot with mobile data saved in Iris (for the catalog build and updates; everything else works on
+      `OAC-Iris` alone).
+- [ ] Iris on the latest release (Settings > Update).
 
-**Set-up**: power the Drive and the Link (power off before plugging the cable), phone on `OAFE-Link`, clock and
+**Set-up**: power Motus and Iris (power off before plugging the cable), phone on `OAC-Iris`, clock and
 site, the OAE marks and Set home.
 
 **Align**: Point page, a bright star, GO, centre it with Adjust > Hold, SYNC; a second star far away (note the offset).
@@ -175,5 +175,5 @@ light session with one of those exposures and gains should say it subtracted the
 **Save and report**: each session's `session.txt`, the solve results, the polar error before and after, the guiding
 RMS and calibration numbers, and what failed with the time.
 
-**Safety**: the docked mount bar on every phone page is STOP whenever the mount moves, and a click on the LCD always stops: use it first, then think (a phone STOP during a move that began while tracking is followed by tracking again; the LCD's click leaves it off). The LCD's STOP reaches the Link
+**Safety**: the docked mount bar on every phone page is STOP whenever the mount moves, and a click on the LCD always stops: use it first, then think (a phone STOP during a move that began while tracking is followed by tracking again; the LCD's click leaves it off). The LCD's STOP reaches Iris
 within about 1 s (guiding stops and a solve or Centre on target ends then). Never plug the link cable into a computer, phone or charger.

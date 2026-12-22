@@ -1,4 +1,4 @@
-"""Tests for tools/wiring_diagrams/diagrams.py: its pin tables match docs/wiring.md (and the Link board file), the
+"""Tests for tools/wiring_diagrams/diagrams.py: its pin tables match docs/wiring.md (and Iris's board file), the
 committed SVGs are its current output and each PNG has the size of a 2x render of its SVG (the PNG's pixels are not
 compared: Chrome builds differ), and the resistor colour bands match their values.
 
@@ -15,7 +15,7 @@ sys.path.insert(0, str(ROOT / "tools" / "wiring_diagrams"))
 import diagrams as D  # noqa: E402
 
 WIRING = (ROOT / "docs" / "wiring.md").read_text(encoding="utf-8")
-BOARD = (ROOT / "firmware" / "link" / "include" / "boards" / "esp32s3_cam.hpp").read_text(encoding="utf-8")
+BOARD = (ROOT / "firmware" / "iris" / "include" / "boards" / "esp32s3_cam.hpp").read_text(encoding="utf-8")
 
 
 def table(heading):
@@ -43,22 +43,22 @@ class MatchesWiring(unittest.TestCase):
 
 
     def test_link_cable(self):
-        rows = {r[0]: r for r in table("OAFE Link")}
+        rows = {r[0]: r for r in table("OAC Iris")}
         self.assertEqual(set(rows), set(D.LINK_CABLE))
-        for line, (contacts, drive, link) in D.LINK_CABLE.items():
+        for line, (contacts, motus_end, iris_end) in D.LINK_CABLE.items():
             self.assertEqual(rows[line][1], contacts, line)
-            self.assertIn(drive, rows[line][2], line)
-            self.assertIn(link, rows[line][3], line)
+            self.assertIn(motus_end, rows[line][2], line)
+            self.assertIn(iris_end, rows[line][3], line)
         self.assertIn(D.CABLE_GND_PIN, rows["GND"][2])
         for line in ("D+", "D-"):
             self.assertIn("through " + D.SERIES_R, rows[line][2])
-        self.assertEqual("GPIO%d" % define("OAFE_ROBIN_RX_PIN"), D.LINK_CABLE["D+"][2])
-        self.assertEqual("GPIO%d" % define("OAFE_ROBIN_TX_PIN"), D.LINK_CABLE["D-"][2])
+        self.assertEqual("GPIO%d" % define("OAC_MOTUS_RX_PIN"), D.LINK_CABLE["D+"][2])
+        self.assertEqual("GPIO%d" % define("OAC_MOTUS_TX_PIN"), D.LINK_CABLE["D-"][2])
 
     def test_focus(self):
         pins = re.search(r"Focus ULN2003 IN1-IN4 \(camera module\): (.+)\.", WIRING).group(1).split(", ")
         self.assertEqual(tuple(pins), D.FOCUS)
-        self.assertEqual(tuple("GPIO%d" % define("OAFE_FOCUS_IN%d_PIN" % i) for i in range(1, 5)), D.FOCUS)
+        self.assertEqual(tuple("GPIO%d" % define("OAC_FOCUS_IN%d_PIN" % i) for i in range(1, 5)), D.FOCUS)
 
     def test_camera_power(self):
         self.assertIn("cable VBUS -> Mini-360 IN+; Mini-360 OUT+ (5.1 V) -> ESP32 5V pin and ULN2003 +", WIRING)
@@ -79,8 +79,8 @@ class MatchesWiring(unittest.TestCase):
         self.assertEqual([tuple(r) for r in table("Camera temperature sensor")], D.TEMP_SENSOR)
         pin = int(D.TEMP_SENSOR[0][2][len("GPIO"):])
         self.assertTrue(1 <= pin <= 10, "an ADC1 pin")  # ADC2 does not work with WiFi on
-        self.assertEqual(define("OAFE_CAM_TEMP_PIN"), pin)  # the board file takes the pin the picture and wiring.md use
-        used = {define(n) for n in re.findall(r"#define (OAFE_\w+_PIN) -?\d+", BOARD) if n != "OAFE_CAM_TEMP_PIN"}
+        self.assertEqual(define("OAC_CAM_TEMP_PIN"), pin)  # the board file takes the pin the picture and wiring.md use
+        used = {define(n) for n in re.findall(r"#define (OAC_\w+_PIN) -?\d+", BOARD) if n != "OAC_CAM_TEMP_PIN"}
         self.assertNotIn(pin, used | {0, 3, 17, 18, 43, 44, 45, 46})
 
 

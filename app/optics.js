@@ -1,19 +1,19 @@
-// Telescope & optics (GET/POST /api/optics, stored on the bridge). Settings › Optics builds it step by step: the
+// Telescope & optics (GET/POST /api/optics, stored on Iris). Settings › Optics builds it step by step: the
 // telescope, its eyepieces and Barlows, then the presets (a matrix of eyepiece x Barlow cells) and the camera. The
-// active preset drives the pixel scale the bridge uses for plate solving, guiding and the FITS headers, and its camera
+// active preset drives the pixel scale Iris uses for plate solving, guiding and the FITS headers, and its camera
 // position (eyepiece or finder: the Camera page's layout and guide calibration); the Status and Camera pages switch it
 // from a dropdown, always after a confirm, never while a session, solve or calibration runs.
 import { t, errText } from "./text.js";
 import { $, on, emit, el, ask, getJson, postJson, sleep } from "./ui.js";
-const lensSeen = () => { try { return localStorage.getItem("oae-lens-ok") !== null; } catch (e) { return false; } };
-const lensOk = () => { try { localStorage.setItem("oae-lens-ok", "1"); } catch (e) { /* not kept */ } };
+const lensSeen = () => { try { return localStorage.getItem("oac-lens-ok") !== null; } catch (e) { return false; } };
+const lensOk = () => { try { localStorage.setItem("oac-lens-ok", "1"); } catch (e) { /* not kept */ } };
 
 let o = null;
-let pending = 0; // changes in flight (post): steps 2 and 3 are disabled until the Link answers
+let pending = 0; // changes in flight (post): steps 2 and 3 are disabled until Iris answers
 export const getOptics = () => o;
 const finder = (p) => !!p && p.pos === "finder";
 
-const num = (v, n) => Math.round(v * 10 ** n) / 10 ** n; // the bridge reads at most 6 decimals
+const num = (v, n) => Math.round(v * 10 ** n) / 10 ** n; // Iris reads at most 6 decimals
 const mm = (v) => num(v, 2) + " mm";
 const barlowName = (b) => (b < 1 ? t("optReducer", b) : b + "× Barlow");
 const barlowShort = (b) => (b < 1 ? t("optReducer", b) : b + "×");
@@ -22,7 +22,7 @@ const fovText = () => t("optFov", o.fovW.toFixed(2), o.fovH.toFixed(2), o.scale.
 const prime = () => o.camMode === "prime";
 const ofMode = (p) => (p.e < 0) === prime();
 const modePresets = () => o.presets.map((p, i) => [p, i]).filter(([p]) => ofMode(p));
-// Names hold at most 23 UTF-8 bytes on the bridge (Turkish letters take two).
+// Names hold at most 23 UTF-8 bytes on Iris (Turkish letters take two).
 function bytes23(s) {
   const enc = new TextEncoder();
   s = s.trim();
@@ -36,14 +36,14 @@ export function presetName(p) {
   return p.b < 0 ? base : base + " + " + barlowShort(o.barlows[p.b]);
 }
 const warnText = (p) => [p.warn.includes("pupil") && t("optVignette"), p.warn.includes("field") && t("optDarkEdges")].filter(Boolean).join(", ");
-// The preset the bridge falls back to when the active one goes with `gone` (indices): the mode's first other one.
+// The preset Iris falls back to when the active one goes with `gone` (indices): the mode's first other one.
 const fallback = (gone) => modePresets().find(([, i]) => !gone.includes(i))?.[0] || null;
 const afterText = (next) => (next ? t("optInstead", presetName(next), next.scale.toFixed(2)) : t("optNoneAfter"));
 
 // ---- the chips (Status, Camera) ----
 function fillChip(sel, msg) {
   if (!o) {
-    sel.replaceChildren(el("option", { value: "" }, t("noBridge")));
+    sel.replaceChildren(el("option", { value: "" }, t("noIris")));
     sel.disabled = true;
     return;
   }
@@ -91,7 +91,7 @@ function render() {
   val("optLens", o.lens); val("optPitch", o.pitch); val("optMode", o.camMode); val("optWbR", o.wbR); val("optWbB", o.wbB); val("optLoc", o.location || "off");
   // The camera cannot report its lens: afocal presets with the lens still at the default (core/Optics opticsDefaults
   // 3.6 mm, never unset) ask for it, since it goes into every image as CAMLENS (m18), until this page has saved the
-  // camera form or applied a measured value (a flag in this browser's storage: the Link has no "unset" state).
+  // camera form or applied a measured value (a flag in this browser's storage: Iris has no "unset" state).
   $("optLensAsk").hidden = prime() || o.lens !== 3.6 || !modePresets().length || lensSeen();
   // Step 2.
   const list = (ul, items, name, kind) => ul.replaceChildren(...items.map((v, i) => el("li", null,
@@ -180,7 +180,7 @@ const count = (s) => s.eyes.length + s.barlows.length + s.presets.length;
 const grows = (b) => "addEye" in b || "addBarlow" in b || "addPreset" in b;
 const shrinks = (b) => "delEye" in b || "delBarlow" in b || "delPreset" in b;
 // No answer at all (a starved socket, a dropped packet): the change may or may not have landed. One more try after a
-// short wait. A repeated set is harmless; an add or a delete (by index) would double, so the Link's state says first
+// short wait. A repeated set is harmless; an add or a delete (by index) would double, so Iris's state says first
 // whether it landed. A repeated addPreset that answers "dup" landed the first time.
 async function retry(body, snap) {
   await sleep(800);
@@ -196,7 +196,7 @@ async function retry(body, snap) {
   }
   return r;
 }
-// One change; the Link answers with the new state. True when applied.
+// One change; Iris answers with the new state. True when applied.
 export async function post(body, msg = $("optMsg")) {
   const before = o && o.active >= 0 ? ident(o, o.presets[o.active]) : null;
   const snap = o;

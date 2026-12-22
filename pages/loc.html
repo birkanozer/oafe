@@ -1,17 +1,17 @@
 <!doctype html>
-<!-- OAFE location hop (design section 8), published on GitHub Pages. The Link page is plain HTTP, so the browser gives
+<!-- OpenAstroCam location hop (design section 8), published on GitHub Pages. The Iris page is plain HTTP, so the browser gives
      it no GPS; this HTTPS page asks for the fix and hands it back: to window.opener with postMessage (aimed at the return
      origin, never "*"), else by navigating to <return address>#loc=<lat>,<lon>,<alt>,<acc>,<time> (the fragment never
      reaches a server). It returns only to http:// addresses in 10/8, 172.16/12, 192.168/16 or *.local: no open redirect.
      Nothing is sent without a tap on Send under the return address shown (any LAN page could open this hop with
-     itself as the return), and the reply carries back the nonce the Link page passed, which the page checks. -->
+     itself as the return), and the reply carries back the nonce the Iris page passed, which the page checks. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark">
 <meta name="referrer" content="no-referrer">
-<title>OAFE location</title>
+<title>OpenAstroCam location</title>
 <style>
   body { margin:0; padding:24px 16px; background:#000; color:#dd4444; font:17px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; }
   main { max-width:30rem; margin:0 auto; }
@@ -49,11 +49,11 @@ function returnUrl(r) {
 
 var q = new URLSearchParams(location.search);
 var ret = returnUrl(q.get("r") || "");
-var nonce = /^[0-9a-f]{32}$/.test(q.get("n") || "") ? q.get("n") : null;  // made by the Link page, echoed back
+var nonce = /^[0-9a-f]{32}$/.test(q.get("n") || "") ? q.get("n") : null;  // made by the Iris page, echoed back
 
 function send(pos) {
   var c = pos.coords, fix = {
-    type: "oae-loc", nonce: nonce, lat: +c.latitude.toFixed(6), lon: +c.longitude.toFixed(6),
+    type: "oac-loc", nonce: nonce, lat: +c.latitude.toFixed(6), lon: +c.longitude.toFixed(6),
     alt: c.altitude == null ? null : Math.round(c.altitude), acc: c.accuracy == null ? null : Math.round(c.accuracy),
     time: pos.timestamp
   };
@@ -98,7 +98,7 @@ init().catch(function () {  // text failed: English (t() falls back to en.js)
   }
 });
 
-// Offline after the first visit (best effort: a phone on the Link's WiFi may still have cellular data).
+// Offline after the first visit (best effort: a phone on Iris's WiFi may still have cellular data).
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
 </script>
 </body>

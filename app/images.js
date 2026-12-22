@@ -1,19 +1,19 @@
-// Images: what the camera saved on the Link's SD card, by night (GET /api/images, paged: three nights a page, newest
+// Images: what the camera saved on Iris's SD card, by night (GET /api/images, paged: three nights a page, newest
 // first, five items a group, six master darks a page): sessions (a night's STACKED JPEG and its RAWS folder as one item:
 // Stack JPEG, Stack FITS, session.txt, Frames, Stack again, Delete; a single shot is a session of one frame) and an older
-// Link's dark runs; master darks one line each, then the dark runs beside them (OAFE/DARKS/RUNS: Delete RAW once the
+// Iris's dark runs; master darks one line each, then the dark runs beside them (OAC/DARKS/RUNS: Delete RAW once the
 // master is made, which keeps the master; Stack again makes it). Nothing loads by itself: no thumbnails, a picture only when tapped
 // (JPEG as is, FITS drawn on a canvas, full size), downloads at full size (GET /api/cam/file, always a download),
-// deletes after a confirm (POST /api/files). The Link does one card job at a time (one more may wait). Settings › SD card
+// deletes after a confirm (POST /api/files). Iris does one card job at a time (one more may wait). Settings › SD card
 // keeps a plain browser of the BACKUP and FIRMWARE folders with the same rows.
 import { t, errText, getLang, framesText } from "./text.js";
 import { $, S, on, el, ask, sleep, runFile, fetchApi, getJson } from "./ui.js";
 import { commonName } from "./catalog.js";
 
-const ROOTS = ["OAFE/BACKUP", "OAFE/FIRMWARE", "OAFE/LOGS"]; // the SD card browser; images are the Images page's
+const ROOTS = ["OAC/BACKUP", "OAC/FIRMWARE", "OAC/LOGS"]; // the SD card browser; images are the Images page's
 const fileUrl = (path) => "/api/cam/file?path=" + encodeURIComponent(path);
 
-// A request that may wait behind a download on the Link: 60 s, not the usual 8 s; in the page limiter's long lane,
+// A request that may wait behind a download on Iris: 60 s, not the usual 8 s; in the page limiter's long lane,
 // body included (STOP or leaving the page aborts it). -> {status, j} (status 0: no reply)
 async function call(url, opts) {
   try {
@@ -26,37 +26,37 @@ const fail = (r) => t("fail", errText(r.j.error ?? r.status));
 
 const size = (b) => b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : b >= 1e3 ? Math.round(b / 1e3) + " kB" : b + " B";
 const fmtDate = (d) => d.toLocaleString(getLang(), { dateStyle: "short", timeStyle: "short" });
-// A name's "20261205-213000" (UTC) as the local time of day (a dark run in OAFE/DARKS/RUNS, which no night holds: date
+// A name's "20261205-213000" (UTC) as the local time of day (a dark run in OAC/DARKS/RUNS, which no night holds: date
 // and time); "" when it has none (NODATE, not ours).
 const utcOf = (d) => new Date(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8), +d.slice(9, 11), +d.slice(11, 13), +d.slice(13, 15)));
 const hhmm = (d) => !d ? "" : utcOf(d).toLocaleTimeString(getLang(), { hour: "2-digit", minute: "2-digit" });
 const viewable = (name) => /\.(jpg|fits)$/i.test(name);
 
 // ---- Sky brightness: the `sky:` line of a session's text (core/Sky skyLine), shown in its list row ----
-const CALC = "https://birkanozer.github.io/oafe/calc.html";
-// "sky: [sqm=20.41 ][zp= ][n= ][rms= ][alt= ][altb= ]flags=moon,floor [err=nodark ]meth=oafe-sky 1" -> {sqm (NaN: none),
+const CALC = "https://birkanozer.github.io/openastrocam/calc.html";
+// "sky: [sqm=20.41 ][zp= ][n= ][rms= ][alt= ][altb= ]flags=moon,floor [err=nodark ]meth=oac-sky 1" -> {sqm (NaN: none),
 // flags, err}; null when the text has no such line (a session from before the sky meter). The last line wins.
 export function skyOfText(txt) {
-  const ls = [...String(txt).matchAll(/^sky: (.*) meth=oafe-sky 1\r?$/gm)];
+  const ls = [...String(txt).matchAll(/^sky: (.*) meth=oac-sky 1\r?$/gm)];
   if (!ls.length) return null;
   const k = {};
   for (const w of ls[ls.length - 1][1].split(" ")) k[w.slice(0, w.indexOf("="))] = w.slice(w.indexOf("=") + 1);
   return skyOfFields(k);
 }
 // The sky line's fields {sqm, flags ("moon,floor" or a list), err} as a value {sqm (NaN: none), flags, err}; also the
-// Link's zenith status (GET /api/sky/zenith "sky", zenith.js).
+// Iris's zenith status (GET /api/sky/zenith "sky", zenith.js).
 export function skyOfFields(k) {
   const f = k.flags;
   return { sqm: k.sqm != null && /^\d+(\.\d+)?$/.test(String(k.sqm)) ? +k.sqm : NaN, flags: Array.isArray(f) ? f : f ? String(f).split(",") : [], err: k.err || "" };
 }
-// A night's SKY.txt (one `sky: ... utc=<UTC time> kind=zenith meth=oafe-sky 1` line per zenith run, m27; the keys in any
+// A night's SKY.txt (one `sky: ... utc=<UTC time> kind=zenith meth=oac-sky 1` line per zenith run, m27; the keys in any
 // order before or after meth) -> [{sqm, flags, err, utc}] in file order; lines of another method or none are left out.
 export function zenithOfText(txt) {
   const out = [];
   for (const line of String(txt).split(/\r?\n/)) {
-    if (!line.startsWith("sky: ") || !/(^| )meth=oafe-sky 1( |$)/.test(line)) continue;
+    if (!line.startsWith("sky: ") || !/(^| )meth=oac-sky 1( |$)/.test(line)) continue;
     const k = {};
-    for (const w of line.slice(5).replace(/meth=oafe-sky 1/, "").split(" ")) if (w.indexOf("=") > 0) k[w.slice(0, w.indexOf("="))] = w.slice(w.indexOf("=") + 1);
+    for (const w of line.slice(5).replace(/meth=oac-sky 1/, "").split(" ")) if (w.indexOf("=") > 0) k[w.slice(0, w.indexOf("="))] = w.slice(w.indexOf("=") + 1);
     out.push({ ...skyOfFields(k), utc: k.utc || "" });
   }
   return out;
@@ -68,7 +68,7 @@ export function skyText(v) {
   return v.err ? t("imSkyNone", why[v.err] || v.err) : "";
 }
 const skyCache = new Map(); // text path -> the line's value (a row after a reload asks again)
-let skyChain = Promise.resolve(); // one text at a time: the Link's card reads are one job at a time
+let skyChain = Promise.resolve(); // one text at a time: Iris's card reads are one job at a time
 // The sky line of the session text at path (skyOfText), read once, one text at a time; null: none or not read.
 export function skyOf(path) {
   const r = skyChain.then(async () => {
@@ -81,7 +81,7 @@ export function skyOf(path) {
   return r;
 }
 // A night's zenith runs (its SKY.txt, same chain); [] when none or not read.
-const zenithOf = (night) => (skyChain = skyChain.then(() => fetchApi(fileUrl("OAFE/NIGHTS/" + night + "/SKY.txt"), { cache: "no-store", ms: 30000 },
+const zenithOf = (night) => (skyChain = skyChain.then(() => fetchApi(fileUrl("OAC/NIGHTS/" + night + "/SKY.txt"), { cache: "no-store", ms: 30000 },
   async (q) => (q.ok ? zenithOfText(await q.text()) : [])).catch(() => [])));
 // "20261220T210304Z" (UTC) as the local time of day; the text as is when it is not that.
 const zenithAt = (utc) => { const m = /^(\d{8})T(\d{6})Z?$/.exec(utc); return m ? hhmm(m[1] + "-" + m[2]) : utc; };
@@ -101,7 +101,7 @@ const skySeen = new IntersectionObserver((es) => es.forEach((e) => {
 
 // ---- Preview (overlay): a JPEG in an <img>, a FITS frame or stack drawn on a canvas, both at full size ----
 // Both are fetched through the page's limiter (the body holds a socket), with a 10 min timer only (a big stack on weak
-// WiFi takes minutes). Close (or STOP) aborts the transfer, so the Link's worker is free again.
+// WiFi takes minutes). Close (or STOP) aborts the transfer, so Iris's worker is free again.
 let view = 0, abort = null, viewUrl = "";
 function closeView() {
   $("fsView").hidden = true;
@@ -218,7 +218,7 @@ function pager(ul, more, msg, opts) {
   return (d) => { dir = d; return page(true); };
 }
 
-// After a delete (202, done in the background): GET /api/files with no folder says when the Link is through and how
+// After a delete (202, done in the background): GET /api/files with no folder says when Iris is through and how
 // it went. -> the text to show; "" once the page that asked is left (alive() false: it stops asking).
 async function idle(alive) {
   for (let i = 0; i < 300; i++) {
@@ -232,7 +232,7 @@ async function idle(alive) {
 
 // One delete path (Images, the SD card's folders): a file or a run folder after its confirm, then only its list is
 // read again (reload) and the answer goes to that list's own msg; nothing more once its page is left. `raw`: a dark
-// run's Delete RAW, which the Link refuses (409 nomaster) when the run's master dark is not on the card: the list is
+// run's Delete RAW, which Iris refuses (409 nomaster) when the run's master dark is not on the card: the list is
 // read again then, so its line says so.
 async function del(path, question, msg, reload, alive, raw = false) {
   if (!(await ask(question, t("fsDelete")))) return;
@@ -264,8 +264,8 @@ $("fsUp").onclick = () => openDir(cwd.slice(0, cwd.lastIndexOf("/")));
 // ---- Images: nights ----
 const GROUPS = [["sessions", "RAWS", "imSessions"], ["darkruns", "DARKRUNS", "imDarkRuns"]];
 let nightsOff = 0, nightsSeq = 0, darksOff = 0, darksSeq = 0;
-// The Link's night rule (core/Nights nightOf): from 10:00 local solar time at the Drive's site once it is set since the
-// Drive's boot (:XU), else noon UTC.
+// Iris's night rule (core/Nights nightOf): from 10:00 local solar time at Motus's site once it is set since the
+// Motus's boot (:XU), else noon UTC.
 export const tonight = () => new Date(Date.now() + (S.site && S.xu && S.xu.siteSet === true ? S.site.lonEast / 15 - 10 : -12) * 3600e3)
   .toISOString().slice(0, 10);
 const nightLabel = (n) => n === "NODATE" ? t("imNoDate") : n === tonight() ? t("imTonight", n) : n;
@@ -276,7 +276,7 @@ const link = (path, label) => el("a", { class: "hbtn", href: fileUrl(path), down
 const btn = (label, onclick, cls) => el("button", { type: "button", class: cls || null, onclick }, label);
 const shown = () => S.page === "images";
 
-// Stack again (POST /api/cam/stack): the run's frames stacked once more on the Link (a light session made before its
+// Stack again (POST /api/cam/stack): the run's frames stacked once more on Iris (a light session made before its
 // master dark gets it; a dark run makes its master). Its progress shows on the Camera page; here only its end, then the
 // list again.
 async function restack(path, msg, reload, dark) {
@@ -300,7 +300,7 @@ async function restack(path, msg, reload, dark) {
 // ("raws":false: the JPEG alone, its frames deleted by hand). A dark run keeps its JPEG in its folder; its Delete is
 // "Delete RAW" once its master dark is on the card ("master":true: the master stays), else it says there is none yet.
 function runRow(g, dir, it, msg, reload) {
-  // The Link says "target":"" for NT (no target) and "auto":true for an Auto session; a dark run's name carries DARK.
+  // Iris says "target":"" for NT (no target) and "auto":true for an Auto session; a dark run's name carries DARK.
   const path = dir + "/" + it.name, tgt = g === "darkruns" ? "" : it.target || "", name = g === "darkruns" ? t("imDarkRun") : nameOf(tgt) || tgt || t("fsNoTarget");
   const jpg = g === "sessions" ? dir.replace(/\/RAWS$/, "/STACKED/") + it.name + ".jpg" : path + "/" + runFile(it.name, "jpg"), raws = it.raws !== false;
   const meta = [name !== tgt ? tgt : "", it.exp ? t(it.auto ? "sesAutoExp" : "sesPresetOpt", it.exp, it.gain) : "", it.count ? framesText(it.count) : "",
@@ -318,8 +318,8 @@ function runRow(g, dir, it, msg, reload) {
     if (frames.hidden) more.hidden = true;
   }));
   if (raws && !it.running) acts.append(btn(t("imRestack"), () => restack(path, msg, reload, g === "darkruns")));
-  // The folder goes with its STACKED JPEG (the Link deletes both); a JPEG alone as a file. A dark run's folder only: its
-  // master in OAFE/DARKS is never part of it.
+  // The folder goes with its STACKED JPEG (Iris deletes both); a JPEG alone as a file. A dark run's folder only: its
+  // master in OAC/DARKS is never part of it.
   const dark = g === "darkruns", ask1 = !raws ? t("fsDelFile", it.name + ".jpg") : !dark ? t("fsDelSession", it.name, it.count)
     : t(it.master ? "imDelRawAsk" : "imDelNoMaster", it.name, it.count, it.exp, it.gain);
   if (!it.running) acts.append(btn(t(dark && it.master ? "imDelRaw" : "fsDelete"), () => del(raws ? path : jpg, ask1, msg, reload, shown, dark && it.master), "danger"));
@@ -350,7 +350,7 @@ function nightBox(n, open) {
   for (const [g, folder, k] of GROUPS) {
     const grp = n[g];
     if (!grp || !grp.total) continue;
-    const dir = "OAFE/NIGHTS/" + n.night + "/" + folder, ul = el("ul", { class: "list" }), msg = el("p", { class: "msg", role: "status" });
+    const dir = "OAC/NIGHTS/" + n.night + "/" + folder, ul = el("ul", { class: "list" }), msg = el("p", { class: "msg", role: "status" });
     const more = el("button", { type: "button", hidden: true });
     let off = 0;
     const add = (items, total) => {
@@ -359,7 +359,7 @@ function nightBox(n, open) {
       more.hidden = off >= total;
       more.textContent = t(k + "More", total - off);
     };
-    // After a delete: this group again, as many rows as it showed (the Link pages 20 at most).
+    // After a delete: this group again, as many rows as it showed (Iris pages 20 at most).
     const reload = async () => {
       const r = await call("/api/images?night=" + n.night + "&group=" + g + "&offset=0&limit=" + Math.min(20, Math.max(5, off)));
       if (r.status !== 200) return;
@@ -400,7 +400,7 @@ $("imOlder").onclick = () => loadNights(false);
 
 // ---- Images: master darks, one line each ----
 function darkRow(it) {
-  const path = "OAFE/DARKS/" + it.name, m = /^([\d.]+)s_x(\d+)(_[a-zA-Z0-9]+_[a-z0-9-]+)?\.fits$/i.exec(it.name);
+  const path = "OAC/DARKS/" + it.name, m = /^([\d.]+)s_x(\d+)(_[a-zA-Z0-9]+_[a-z0-9-]+)?\.fits$/i.exec(it.name);
   const meta = [size(it.size), it.time ? fmtDate(new Date(it.time * 1000)) : ""].filter(Boolean).join(" · "), step = m && /_t(-?\d+)$/.exec(m[3] || "");
   return el("li", { class: "frow" }, el("div", { class: "name" }, m ? t("sesPresetOpt", +m[1], +m[2]) + (m[3] ? step ? " · " + step[1] + " °C" : "" : " · " + t("imDarkOld")) : it.name, el("span", { class: "meta" }, meta)),
     el("div", { class: "acts" }, link(path, "FITS"), btn(t("fsDelete"), () => del(path, t("fsDelFile", it.name), $("imDarkMsg"), afterMaster, shown), "danger")));
@@ -409,7 +409,7 @@ function darkRow(it) {
 const afterMaster = async () => {
   await loadDarks(true);
   if (shown()) await loadRuns(true);
-  if (shown()) await loadNights(true); // an older Link's dark runs, by night
+  if (shown()) await loadNights(true); // an older Iris's dark runs, by night
 };
 async function loadDarks(first) {
   const my = ++darksSeq;
@@ -429,8 +429,8 @@ async function loadDarks(first) {
 }
 $("imDarkMore").onclick = () => loadDarks(false);
 
-// ---- Images: the dark runs beside the master darks (OAFE/DARKS/RUNS), newest first ----
-const RUNS = "OAFE/DARKS/RUNS";
+// ---- Images: the dark runs beside the master darks (OAC/DARKS/RUNS), newest first ----
+const RUNS = "OAC/DARKS/RUNS";
 let runsOff = 0, runsSeq = 0;
 async function loadRuns(first, limit = 5) {
   const my = ++runsSeq;
@@ -442,7 +442,7 @@ async function loadRuns(first, limit = 5) {
   if (r.status !== 200) return void ($("imRunMsg").textContent = fail(r));
   const items = r.j.items || [], total = r.j.total || 0;
   if (first) $("imRuns").textContent = "";
-  // After a delete or a re-stack: as many rows as it showed (the Link pages 20 at most).
+  // After a delete or a re-stack: as many rows as it showed (Iris pages 20 at most).
   const reload = () => loadRuns(true, Math.min(20, Math.max(5, runsOff)));
   $("imRuns").append(...items.map((it) => runRow("darkruns", RUNS, it, $("imRunMsg"), reload)));
   runsOff += items.length;
@@ -452,7 +452,7 @@ async function loadRuns(first, limit = 5) {
 }
 $("imRunMore").onclick = () => loadRuns(false);
 
-// ---- A card with files from an older layout or another tool (GET /api/sd "check":{"state":"unknown"}): the Link
+// ---- A card with files from an older layout or another tool (GET /api/sd "check":{"state":"unknown"}): Iris
 // writes nothing to it until the choice here, Format (POST /api/sd/format) or Use anyway (POST /api/sd/layout: a marker
 // on the card; the old files stay untouched and are never listed). ----
 async function layoutUnknown() {
@@ -460,7 +460,7 @@ async function layoutUnknown() {
   const c = r.status === 200 && r.j.check;
   const unknown = !!c && c.state === "unknown";
   $("imLayout").hidden = !unknown;
-  // The marker /OAFE/LAYOUT could not be written (Use anyway, or a new card): the card is write-protected or failing.
+  // The marker /OAC/LAYOUT could not be written (Use anyway, or a new card): the card is write-protected or failing.
   $("imLayoutMsg").textContent = c && c.error === "marker" ? t("imMarkerFail") : "";
   if (unknown) {
     const names = c.foreign || [];
@@ -468,7 +468,7 @@ async function layoutUnknown() {
   }
   return unknown;
 }
-// After a choice: the card again once the Link is through (a format takes a while), then the lists.
+// After a choice: the card again once Iris is through (a format takes a while), then the lists.
 async function afterChoice(gone) {
   for (let i = 0; i < 120 && shown(); i++) {
     await sleep(1500);
@@ -490,7 +490,7 @@ $("imLayoutUse").onclick = async () => {
   if (r.status === 202) afterChoice((sd) => !(sd.check && sd.check.state === "unknown") || (sd.check && sd.check.error === "marker"));
 };
 
-// One after the other: the Link's card worker takes one listing at a time. The Link's own images are listed (and can be
+// One after the other: Iris's card worker takes one listing at a time. Iris's own images are listed (and can be
 // viewed and downloaded) before the choice too; deletes wait for it. Each step only while the page still shows (leaving
 // it aborts the request in flight, not the next one).
 const loadImages = async () => {

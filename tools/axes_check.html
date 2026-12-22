@@ -52,7 +52,7 @@ ok("hold ALT − Guide", eq(holdPlan(4, -1, 0), { start: [":XCR4-0#"], stops: ["
 ok("hold Focus Out + = :F-#", eq(holdPlan(3, 1, 3), { start: [":F4#", ":F-#"], stops: [":FQ#"], after: [":F4#"] }));
 ok("hold Focus In − = :F+# at Guide", eq(holdPlan(3, -1, 0).start, [":F1#", ":F+#"]));
 ok("RA sign: east lowers the counter in the north, as :Me#", raCounterSign(41) === -1 && raCounterSign(-33) === 1 &&
-  raCounterSign(null) === -1 && raCounterSign(0) === 1 /* the Drive: north only above 0 */);
+  raCounterSign(null) === -1 && raCounterSign(0) === 1 /* Motus: north only above 0 */);
 ok("RA position rises while RA + runs (north)", raCounterSign(41) * stepsToDeg(-881, 881) > 0);
 ok("pad layout", eq(PAD, [[4, 1], [1, 1], [2, 1], [0, -1], null, [0, 1], [4, -1], [1, -1], [2, -1]]));
 

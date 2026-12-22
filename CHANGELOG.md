@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.24.0-beta.1] - 2026-12-22
+
+**The project is now OpenAstroCam (OAC).** The camera module's firmware is **Iris** (was OAFE Link), the mount
+controller's is **Motus** (was OAFE Drive). It stays an independent project, not affiliated with OpenAstroTech.
+Everything takes the new names and no old name is read any more, so **moving from OAFE to OAC is a new installation over
+a cable (USB for Iris, ST-Link for Motus), not a WiFi update**. From then on updates work as before.
+Built and host-tested; Motus has not run on the board under its new name yet. No motion, camera or solving behaviour
+changes.
+
+### Changed
+- **Names a user meets:** the page is at `http://oac.local`, the own WiFi is `OAC-Iris` / `oac12345`, the card folder
+  is `/OAC`, the LCD and the phone page say Iris and Motus in all five languages. The repository is
+  `birkanozer/openastrocam`; the calculator, compare and location pages moved to
+  `birkanozer.github.io/openastrocam/`, the old Pages addresses are gone.
+- **Release files:** `iris-firmware.bin`, `motus-<env>-firmware.bin`, `motus-<env>-full.bin`; signatures use the new
+  domains `"oac-iris "`, `"oac-motus "` and `"oac-asset "`, so an OAFE image is refused.
+- **Interfaces:** `/api/motus/...`, `X-OAC-Id` and `X-OAC-Tool`, the hello frame `OACM`, the loader id `OACMLDR1` and
+  header magic `OACH`, NVS namespace `oac`, catalog magics `OACSTAR1`, `OACTYCID`, `OACNOBJ1` (an older catalog asks to be
+  rebuilt), the FITS and EXIF method names.
+- **Source tree:** `firmware/iris/`, `firmware/motus/`, `firmware/common/oac_*`, `OAC_*` macros and the `oac` namespace.
+  A git-ignored local configuration with the old macro names has no effect: write it again from the example.
+- `CLAUDE.md` files hold rules only; the dated decisions moved to `docs/DECISIONS.md`, the Iris module notes to
+  `docs/iris-code-map.md`.
+
+### Added
+- `tools/check_names.py`, run by the gate: fails when a retired project name returns to a tracked file or file name.
+
 ## [v0.23.0] - 2026-12-22
 
 Stable release of v0.23.0-beta.1: the same firmware and phone page, see that section. **Update the Drive and the Link

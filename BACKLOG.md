@@ -6,9 +6,6 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Incoming
 <!-- The maintainer adds anything here, in any form. Claude empties it at every triage. -->
-- (user 2026-12-22) Shorten the CLAUDE.md files. Proposed: in the root file keep rules, traps and the decisions still in
-  force as one line each; move the dated history to `docs/DECISIONS.md`; check `firmware/link/CLAUDE.md` the same way. Best
-  just before m28 t06, which rewrites the names in these files anyway.
 
 ## Milestones
 ### m12-prime-phone — one controlling phone, the others watch and STOP · status: benched 2026-12-21 (v0.22.0-beta.19) · est. 2 d
@@ -20,12 +17,12 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [x] t07 self-test cases, docs, wiki
 - [x] t08 bench 2026-12-21: 3.1-3.6, 3.8, 3.10 pass; 3.7 Stellarium Mobile (`Ka`) fixed in v0.23.0-beta.1, retest with
   m03 t10; 3.9 was the script reading `pmEpoch` (field 18), retest with m03 t10
-### m03-drive-stop-rules — the Link sees every LCD STOP; Drive motion and LCD leftovers closed · status: shipped v0.23.0-beta.1, to bench (t10) · est. 14 h + 1 d
-- [x] t01 Drive `core/meade`, Mount: STOP counter, `:XU#` field 19 `stops` (after pmEpoch, t07) (LCD STOP, `:Q#`, RA tracking limit)
-- [x] t02 Link `XnPoller`, `core/Solve`, `core/Frame`: run gates compare the STOP count with their start
-- [x] t03 Drive motion: `:Q#` ends idle after a move begun from idle or a step/fine move; hold release by its owner
-- [x] t04 parity: `:XNZ0#` after a Link restart, `ClockSync` `:SC`/`:SL` again after a Drive reset, same-tick click
-- [x] t05 Drive LCD: lock tags fit fr/es/tr, SET SITE on a never-stored board, screen saver ended by motion
+### m03-drive-stop-rules — Iris sees every LCD STOP; Motus motion and LCD leftovers closed · status: shipped v0.23.0-beta.1, to bench (t10) · est. 14 h + 1 d
+- [x] t01 Motus `core/meade`, Mount: STOP counter, `:XU#` field 19 `stops` (after pmEpoch, t07) (LCD STOP, `:Q#`, RA tracking limit)
+- [x] t02 Iris `XnPoller`, `core/Solve`, `core/Frame`: run gates compare the STOP count with their start
+- [x] t03 Motus motion: `:Q#` ends idle after a move begun from idle or a step/fine move; hold release by its owner
+- [x] t04 parity: `:XNZ0#` after an Iris restart, `ClockSync` `:SC`/`:SL` again after a Motus reset, same-tick click
+- [x] t05 Motus LCD: lock tags fit fr/es/tr, SET SITE on a never-stored board, screen saver ended by motion
 - [x] t06 bench 2026-12-21 (m08 build): 1B.2-1B.5 and 1B.7 pass; 1B.1 fails (below); 1B.6 needs the sky
 - [x] t07 merge dev (v0.22.0) and move `stops` to `:XU#` field 19: dev's field 18 is m25's `pmEpoch` (clash found
   2026-12-21); an 18-field reply reads as "no STOP info"; `bench_prime.py` reads the new index
@@ -47,27 +44,27 @@ file. Slices and their order: `docs/architecture.md` §8.
     Go home + STOP from idle and from tracking; two phones holding one axis; alignment ends on an LCD STOP; the Turkish
     "Burayi takip et" row.
 ### m08-lcd-network — networks and the update channel from the LCD and the USB console · status: shipped v0.23.0-beta.1, quick recheck on the next bench · est. 16 h
-- [x] t01 `:XNS` saved-network list, join, Own WiFi (Drive parser, Link `XnPoller`/`net/Wifi`, `ReplyShape`)
-- [x] t02 Drive LCD Network page: Saved networks bar, join, five LCD languages
-- [x] t03 Drive LCD Settings > System > Updates: channel row over `:XNC`
-- [x] t04 USB console `wifi scan|own|list|remove` (`core/Console`, `tools/oafe_console.py`)
+- [x] t01 `:XNS` saved-network list, join, Own WiFi (Motus parser, Iris `XnPoller`/`net/Wifi`, `ReplyShape`)
+- [x] t02 Motus LCD Network page: Saved networks bar, join, five LCD languages
+- [x] t03 Motus LCD Settings > System > Updates: channel row over `:XNC`
+- [x] t04 USB console `wifi scan|own|list|remove` (`core/Console`, `tools/oac_console.py`)
 - [x] t05 `lcd_render`, wiki, `docs/lx200-extensions.md`, review fixes
 - [x] t06 bench 2026-12-21 (with m03's build): 1C.1-1C.4 pass; notes: no LCD confirmation when joining the network
   already joined, 3 join log lines per try
 - [x] t07 merge m03 (after its t07-t09: 0b7c287), `nets` moves to `:XU#` field 20
 - Notes: shipped in v0.23.0-beta.1. `:XU#` field 20 `nets` (19 until the 2026-12-21 renumbering).
   - t06 checks: the saved list matches `wifi list` (`*` on the joined one, long names cut); Own WiFi Auto -> On -> Off
-    -> Auto followed by the access point within ~20 s; join the network the Link is already on; the Updates row matches
-    `channel` (end on Beta); `wifi scan` with the access point up; an old Drive with the new Link.
-### m15-lcd-priority — the Drive LCD has priority over LX200 moves · status: shipped v0.23.0-beta.1, to bench (t05) · est. 1.5 d
-- [x] t01 Drive: LCD-move flag, pre-dispatch gate, `:XU#` field 20 (21 since t06)
-- [x] t02 Link: field 20 (21 since t06), runs end "lcd", guiding pauses
+    -> Auto followed by the access point within ~20 s; join the network Iris is already on; the Updates row matches
+    `channel` (end on Beta); `wifi scan` with the access point up; an old Motus with the new Iris.
+### m15-lcd-priority — the Motus LCD has priority over LX200 moves · status: shipped v0.23.0-beta.1, to bench (t05) · est. 1.5 d
+- [x] t01 Motus: LCD-move flag, pre-dispatch gate, `:XU#` field 20 (21 since t06)
+- [x] t02 Iris: field 20 (21 since t06), runs end "lcd", guiding pauses
 - [x] t03 page: banner, `MS_REPLY`, five languages, shot
 - [x] t04 docs
-- [ ] t05 bench on v0.23.0-beta.1: the Fixes item "Bench: Drive LCD priority (m15)", against a Drive sending 22 fields
+- [ ] t05 bench on v0.23.0-beta.1: the Fixes item "Bench: Motus LCD priority (m15)", against a Motus sending 22 fields
 - [x] t06 merge m08 (after its t07: 2eed2b5), `lcd` and `lcdn` move to `:XU#` fields 21 and 22; in the next release (user 2026-12-21)
 - Notes: shipped in v0.23.0-beta.1; plan in `plans/archive/m15-lcd-priority/`. `:XU#` fields
-  21 `lcd`, 22 `lcdn` (after 18 pmEpoch, 19 stops, 20 nets; t06). User 2026-12-11: "the Drive LCD always has priority".
+  21 `lcd`, 22 `lcdn` (after 18 pmEpoch, 19 stops, 20 nets; t06). User 2026-12-11: "the Motus LCD always has priority".
 ### m18-sky-meter — sky brightness (SQM) at each session's end, optics as separate values · status: shipped v0.22.0-beta.9, waits for the sky night
 - [ ] t06 sky night (bench, user's go to flash): values vs a typical SQM, zero point across the frame, star counts per
   eyepiece, the matched-pair rms in the session text, the 30 s budget, PSRAM use (sky buffers ~1.8 MB, catalog stars
@@ -77,19 +74,19 @@ file. Slices and their order: `docs/architecture.md` §8.
   retry when another solve is busy; each stack strip re-reads the two-block header; the phone downloads the whole
   session text for one line; photometry inherits the solver's catalog density cap.
 ### m20-mount-check — RA and DEC load (TMC2209 StallGuard) against a baseline: belt tension, binding, balance · status: waits for the t01 bench spike · est. 4.5 d (~2.5 elapsed)
-- [ ] t01 bench spike (user's next bench day, go to flash a debug Drive build): `SG_RESULT` at 25, 60 and 120 full
+- [ ] t01 bench spike (user's next bench day, go to flash a debug Motus build): `SG_RESULT` at 25, 60 and 120 full
   steps/s, free, braked by hand, belt one notch tighter, at home and in the balance pose with a weight; no lost step
   after 20 runs. No movement with load: m20 stops. The numbers fix speed, thresholds and the plan.
-- Notes: design draft `plans/m20-mount-check/design.md` (approach A chosen by the user 2026-12-20: the Drive measures,
-  the Link evaluates). User 2026-12-20: first-setup profile and adjust; automatic short check right after Align plus a
+- Notes: design draft `plans/m20-mount-check/design.md` (approach A chosen by the user 2026-12-20: Motus measures,
+  Iris evaluates). User 2026-12-20: first-setup profile and adjust; automatic short check right after Align plus a
   manual check (phone and LCD); GoTo-time reading dropped (spreadCycle above TPWMTHRS); tension from load with the DEC
   backlash; a guiding watch suggests a check. My rulings: balance only in a pose the user sets (home shows no gravity on
   RA/DEC); short check only; RA has no backlash figure (low load = "check the belt"); nightly verdicts are suggestions
   until measured (cold grease). After the spike: base branch (dev vs the m03/m08/m15 chain) and the low-sensitivity
   fallback (reduced current) are decided, then plan.md.
 ### m21-sky-benchmark — the standard sky test (short), an optional long test, measured on the phone · status: shipped v0.22.0-beta.12, to bench (plans/archive/m21-sky-benchmark)
-- [x] t01-t07 built: measureFile, Link test runs and batch, group=bench listing, measuring Worker, Sky test card, oafe-bench 1
-- [ ] t08 Bench with the user: the six test pairs' darks (~1.5 h), one short and one long test on the bench Link, the
+- [x] t01-t07 built: measureFile, Iris test runs and batch, group=bench listing, measuring Worker, Sky test card, oac-bench 1
+- [ ] t08 Bench with the user: the six test pairs' darks (~1.5 h), one short and one long test on the bench Iris, the
   batch task's stack high-water mark (logged at its end), the Sky test card on a real iPhone (Worker, STOP)
 - [ ] t09 Sky nights (at least 2): short tests on several nights, the extinction constant k (0.25 assumed) and the
   zero point fed to m22's constants
@@ -102,7 +99,7 @@ file. Slices and their order: `docs/architecture.md` §8.
 ### m22-reach-filter — the catalog shows what the selected optics can reach from the site, with session presets · status: shipped v0.22.0-beta.11, to bench (plans/archive/m22-reach-filter)
 - [x] t01 Turkish "mag" for magnitude
 - [x] t02 `objects.bin` v2 (minor axis, SurfBr), core and PC builder
-- [x] t03 Link serving: `?raw=1`, `"ver"`, wide stars, six Frame presets
+- [x] t03 Iris serving: `?raw=1`, `"ver"`, wide stars, six Frame presets
 - [x] t04 Phone model: `app/reach.js` (copy of the Pages model) and `app/reachplan.js`
 - [x] t05 Point UI (switch, Tonight / Next 5 nights, Sky, Wide chart) and the ready-made session
 - [x] t06 Docs, screenshots
@@ -114,14 +111,14 @@ file. Slices and their order: `docs/architecture.md` §8.
     when wider than that field; rebuilt on an optics change or a new catalog, keyed by an optics hash; nothing heavy
     while browsing. A site change needs no rebuild.
   - Site: an object counts when its clear preset's time fits its minutes above 30° with the Sun below -18° (Moon
-    included). No full-year view on the Link (user 2026-12-12: CPU; the year view stays on the Pages calculator).
+    included). No full-year view on Iris (user 2026-12-12: CPU; the year view stays on the Pages calculator).
   - Presets e.g. "50 s x2 x60 (50 min)", "50 s x2 x250 (3 h 28 min)"; the session starts with its dark pair named, "no
     dark yet" as in the Frame presets. Switching the optics preset switches the column, no rebuild.
   - Inputs per object: OpenNGC `SurfBr` (from Mag and the axes where empty), axes against the field, type (clusters by
     their stars' brightness), RA/Dec. Per preset: aperture, effective focal length, arcsec/px, field (the eyepiece's
     field circle and the sensor rectangle, the smaller), light lost when the exit pupil is wider than the camera lens'
     entrance pupil (afocal).
-  - Estimate 2026-12-07 (`firmware/link/tools/reach_estimate.py`, model in its docstring; ±1-1.5 mag until calibrated:
+  - Estimate 2026-12-07 (`firmware/iris/tools/reach_estimate.py`, model in its docstring; ±1-1.5 mag until calibrated:
     42 cm² clear aperture, 25 % throughput incl. Bayer, 13 e- noise per pixel per frame, suburban sky 20.5 mag/arcsec²,
     50 deg eyepiece field, 1.4 mm lens entrance pupil). Frames are read-noise limited (sky ~0.015 e-/s per pixel at
     0.48″/px), so frames needed fall with the square of the frame length: use the longest frame (26 s,
@@ -155,51 +152,51 @@ file. Slices and their order: `docs/architecture.md` §8.
     and SD space (2.4 MB per binned RAW frame: 500 frames ~1.2 GB).
 ### m24-southern-sky — automatic alignment and Set home from a solve work at southern sites · status: shipped v0.22.0-beta.18, to bench (plans/archive/m24-southern-sky)
 - [x] t01 host simulation of the mount in both hemispheres (`test_south_sim.cpp`)
-- [x] t02 Drive: southern home reference, RA limit window, `checkRALimit`, `ends()`, `homeFix` (core helpers)
-- [x] t03 Link `hw/Solve` true-home stage and Set home from a solve at southern sites; `agSouth` and `homesouth` go
-- [x] t04 Link polar loop at a southern site (test)
+- [x] t02 Motus: southern home reference, RA limit window, `checkRALimit`, `ends()`, `homeFix` (core helpers)
+- [x] t03 Iris `hw/Solve` true-home stage and Set home from a solve at southern sites; `agSouth` and `homesouth` go
+- [x] t04 Iris polar loop at a southern site (test)
 - [x] t05 docs, wiki, CHANGELOG, this BACKLOG
 - [ ] t06 bench with a typed southern site on the northern rig (needs the user's go to flash)
-- [x] t07 Link mirrors: `raAxisHours`, `polarTurnFits`, the equator rule
+- [x] t07 Iris mirrors: `raAxisHours`, `polarTurnFits`, the equator rule
 - Notes: roadmap, user 2026-12-07. Ships marked "southern sites untested on a real mount". Follow-ups and the southern
   tester's checklist: Fixes below.
 ### m25-pointing-model — GoTos corrected by a model fitted from solved points · status: shipped v0.22.0-beta.19, to bench (plans/archive/m25-pointing-model)
-- [x] t01 shared formula `firmware/common/oafe_pointing`
-- [x] t02 Link `core/Pointing`: points and fit
-- [x] t03 Drive: `:XP`, state, hooks, readings, `:XU#` field
-- [x] t04 Link wiring: capture, push, clears, `pm`
+- [x] t01 shared formula `firmware/common/oac_pointing`
+- [x] t02 Iris `core/Pointing`: points and fit
+- [x] t03 Motus: `:XP`, state, hooks, readings, `:XU#` field
+- [x] t04 Iris wiring: capture, push, clears, `pm`
 - [x] t05 Phone card (Adjust > Align)
 - [x] t06 Drawings and the wiki page
 - [x] t07 Docs
-- [ ] t08 Bench (both parts flashed): the plan's t08 list, plus the Link wiring (never host-tested): boot `:XPC#`, the
+- [ ] t08 Bench (both parts flashed): the plan's t08 list, plus the Iris wiring (never host-tested): boot `:XPC#`, the
   first push at 3 points, a Sync after a push is not "moved", an LCD Sync drops the points, a position change, Off/On/Clear,
-  STOP mid-push, an older Drive (no card); a GoTo started in the gap before the next `:XU#` lands uncorrected (Centre fixes it)
+  STOP mid-push, an older Motus (no card); a GoTo started in the gap before the next `:XU#` lands uncorrected (Centre fixes it)
 - [ ] t09 Sky night
 - Notes: today OAT keeps one sync offset; the second star only checks and re-syncs. Plate solving makes many points
   cheap. Terms: index offsets, cone, polar error.
-  - Ask at start: the Link corrects targets before `:Sr`/`:Sd`/`:MS` (LCD GoTos stay uncorrected) or the Drive does (every
-    GoTo, a Drive + Link change)?
+  - Ask at start: Iris corrects targets before `:Sr`/`:Sd`/`:MS` (LCD GoTos stay uncorrected) or Motus does (every
+    GoTo, a Motus + Iris change)?
 
 ### m30-camera-temp — camera off WiFi's core, Frame-mode starts fixed, temperature log · status: shipped v0.22.0-beta.20, to bench (plans/archive/m30-camera-temp)
 - [x] t00 camera driver task on core 1; ribbon length in wiring
 - [x] t01 Frame loop vs session / dark / autofocus / Measure sky start ("camera not ready"), Later path, tool GET header
-- [x] t03 Link temperature log: ring, card writer, `/api/temps`, `/OAFE/LOGS`
+- [x] t03 Iris temperature log: ring, card writer, `/api/temps`, `/OAC/LOGS`
 - [x] t04 Temperatures card (Settings > Camera)
 - [x] t05 stack `CCD-TEMP` median, JPEG EXIF Temperature
 - [x] t06 Camera page: Start label, session card under the view, short autofocus hint
 - [x] t08 live view captures nothing with no viewer
 - [ ] t09 bench: flash beta.20 (user OK), boot run camera on vs off, live view fps and first frame, 20-frame session,
-  Drive link with live view on, autofocus, Frame mode -> Start session / Prepare dark / Later, Measure sky, the
-  Temperatures card and `/OAFE/LOGS` CSV (a card pull mid-append), then bench 2026-12-14 5.4/5.5
+  Motus link with live view on, autofocus, Frame mode -> Start session / Prepare dark / Later, Measure sky, the
+  Temperatures card and `/OAC/LOGS` CSV (a card pull mid-append), then bench 2026-12-14 5.4/5.5
   Bench 2026-12-21 (beta.20 + test images): darkness and the not-ready fix passed; the card failed after the first
   camera job (internal DMA RAM), fixed in m31. Left for a phone bench: live view fps and first frame on the phone (PC
-  pulls varied 3.7-21 fps with the Link's access point up), autofocus, Measure sky, Drive link, Frame mode Later.
+  pulls varied 3.7-21 fps with Iris's access point up), autofocus, Measure sky, Motus link, Frame mode Later.
 ### m31-temp-history — temperature chart across reboots, DMA RAM for card and WiFi with the camera on · status: shipped v0.22.0-beta.21
 - [x] t01 `/api/temps` as 360 UTC one-minute slots, backfill from the card CSVs after a boot, date labels, gaps
 - [x] t02 live view uses the RAW DMA reserve in place; HTTPS lends it (live view paused); fixed 2 KB SD bounce buffer;
   download cuts logged; review fixes (re-stack wait, catalog gates, crypto warm-up, settings during a pause, autofocus
   stops a catalog build). Bench: cards, shots, 5 forced update checks, 10/10 downloads idle and in a session.
-### m26-image-db — a shared image database in its own public repo, browsed on the Pages site · status: planned · est. 2 d
+### m26-image-db — a shared image database in its own public repo, browsed on the Pages site · status: planned, not before the week of 2026-12-28 (user) · est. 2 d
 - Notes: starts after m28 (names and card keys). Repo `birkanozer/openastrocam-images`, private at first, public later
   (user); the Gallery needs it public. The design in `plans/m26-image-db/` replaces the older notes below.
 - [ ] t01 the image repo: layout, licence, contribution guidelines with the required values (user decides the list)
@@ -213,19 +210,21 @@ file. Slices and their order: `docs/architecture.md` §8.
   - Export rule (m18 design): `SKYALT`/`SKYALTB` re-binned or stripped, compare sky values only with the same `SKYMETH`.
   Contributions by e-mail or GitHub PR for now. Images in a separate public repo from the start (never in this repo's
   history). Depends on m16 and m18 (sky brightness computed on the device, written to FITS and EXIF). Latitude rounded,
-  no longitude (the Link's location setting already has off / fuzzy / lat / exact: `core/Optics opticsSite`).
+  no longitude (Iris's location setting already has off / fuzzy / lat / exact: `core/Optics opticsSite`).
   - Ask at start: the required values, the repo name and licence (CC BY 4.0 proposed), permission to create the repo,
     FITS or JPEG plus metadata only (GitHub size limits).
 
-### m28-project-name — rename the project to OpenAstroCam (OAC), Link to Iris, Drive to Motus · status: planned · est. 2-4 h + bench
-- [ ] t01 folders, shared libraries, `OAC_*` macros
-- [ ] t02 Motus and the loader: identifiers, magics, signature domain, LCD text
-- [ ] t03 Iris: identifiers, API, NVS, card folder, FITS keys, catalog magics, defaults
-- [ ] t04 phone page and Pages, five languages
-- [ ] t05 tools, installer, signing, CI, `check_names.py` in the gate
-- [ ] t06 README, docs, wiki, screens, CLAUDE.md files
-- [ ] t07 review, full gate, squash
-- [ ] t08 switch-over: repo rename, beta, both boards by cable, card format
+### m28-project-name — rename the project to OpenAstroCam (OAC), Link to Iris, Drive to Motus · status: active, v0.24.0-beta.1 · est. 2-4 h + bench
+- [x] t01 folders, shared libraries, `OAC_*` macros
+- [x] t02 Motus and the loader: identifiers, magics, signature domain, LCD text
+- [x] t03 Iris: identifiers, API, NVS, card folder, FITS keys, catalog magics, defaults
+- [x] t04 phone page and Pages, five languages
+- [x] t05 tools, installer, signing, CI, `check_names.py` in the gate
+- [x] t06 README, docs, wiki, screens, CLAUDE.md files
+- [x] t07 review, full gate, squash
+- [ ] t08 switch-over: repo renamed and signing key moved 2026-12-22; open: Iris by USB, card backup and format, Motus over
+  ST-Link (user, in the last bench batch)
+- [x] t09 CLAUDE.md files shortened, decision log in `docs/DECISIONS.md`, module descriptions in `docs/iris-code-map.md`
 - Notes: user 2026-12-22, `plans/m28-project-name/`. No old name is kept, wire and disk formats included; no migration,
   except the Iris settings (NVS `oae` copied to `oac` by a custom build before the switch, user 2026-12-22).
   Trademark registers not checked. m26's image repo waits for this.
@@ -253,18 +252,18 @@ file. Slices and their order: `docs/architecture.md` §8.
     stay at or above 20 KB free in the worst case, or HTTPS does not ship.
   - Settled 2026-12-22: one fixed certificate per device, handshakes in their own task, the live view on the page's port.
 
-### m29-phone-catalogs — the phone page builds stars.bin, stars.ids and objects.bin and sends them to the Link · status: planned ([design](plans/m29-phone-catalogs/design.md), [plan](plans/m29-phone-catalogs/plan.md)), approved 2026-12-22, after m32 · est. 2-3 h + bench
+### m29-phone-catalogs — the phone page builds stars.bin, stars.ids and objects.bin and sends them to Iris · status: planned ([design](plans/m29-phone-catalogs/design.md), [plan](plans/m29-phone-catalogs/plan.md)), approved 2026-12-22, after m32 · est. 2-3 h + bench
 - [x] phone spike (2026-12-22): 149 MB, 2.0 million stars, about 1 to 2.5 min on an iPhone, files equal to the PC script's.
-- Notes: user 2026-12-21 (during the bench): building the catalogs on the ESP32 is too laborious. The phone page (the
-  Link's web UI, not the Pages site: either way it needs internet) fetches both sources live, converts them to our
-  `.bin` files in the browser and uploads only the finished files to the Link. The Link's own builders
+- Notes: user 2026-12-21 (during the bench): building the catalogs on the ESP32 is too laborious. The phone page (Iris's
+  web UI, not the Pages site: either way it needs internet) fetches both sources live, converts them to our
+  `.bin` files in the browser and uploads only the finished files to Iris. Iris's own builders
   (`core/Tycho.cpp`, `core/Objects.cpp` and their endpoints) are removed, so the build lives in one place. The page
-  keeps its current place (Settings > SD card); the buttons start the phone build instead of the Link's.
-  - Before a build: a modal says it needs internet (phone on a hotspot the Link has joined, or mobile data), the
+  keeps its current place (Settings > SD card); the buttons start the phone build instead of Iris's.
+  - Before a build: a modal says it needs internet (phone on a hotspot Iris has joined, or mobile data), the
     download size and time, and to keep the page open and the screen on until it ends; during the build a visible
     warning stays up and leaving the page asks first (`beforeunload`). The keep-awake trick is the BACKLOG item
     "Keep the phone screen on during long jobs": do it here.
-  - Nothing is hosted: the data goes from the source to the phone and then the Link's card (Tycho-2 CC BY-NC and
+  - Nothing is hosted: the data goes from the source to the phone and then Iris's card (Tycho-2 CC BY-NC and
     OpenNGC CC BY-SA stay out of the repo and releases; credits shown in the modal).
   - Checked 2026-12-21: OpenNGC on raw.githubusercontent.com sends `Access-Control-Allow-Origin: *`; the CfA VizieR
     mirror's FTP files (`/ftp/cats/I/259/*.gz`) send no CORS header, but its query interface
@@ -290,7 +289,7 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [ ] (review 2026-12-22) One `:XU#` read in `hw/Solve.cpp` (~574) uses a 64-byte buffer and cuts the 78-byte reply;
   it reads only field 1 today: size it as the others (96) before a new field is read there (trivial)
 - [ ] (user 2026-12-21) Site elevation in the image metadata by the location mode, like SKYALT/SKYALTB: whole metres
-  only in `exact`, else a 100 m band (e.g. 800-900 m); none without an elevation. Today the phone keeps it (`oae-alt`)
+  only in `exact`, else a 100 m band (e.g. 800-900 m); none without an elevation. Today the phone keeps it (`oac-alt`)
   and no file carries it. Bench at the next manual day: the GPS hop's card shows "Elevation N m" or "not given" (patch)
 - [ ] (bench 2026-12-21) Pages calculator UX: the object list sits far down under long help text; the year view has
   no visible entry point (it runs by itself, low on the page) (patch)
@@ -307,7 +306,7 @@ file. Slices and their order: `docs/architecture.md` §8.
   Centre on target right after Frame -> Live can get a retryable "camera not ready". Moving them to `readySoon()`
   needs a refusal path for queued solve exposures (else a long timeout). (patch)
 - Southern sites (m24) left: E1, `:Me`, the RA + pad and `core::raCounterSign` move west at southern sites (the counter
-  rises while the Drive's own RA falls; confirmed by reading, no hardware), and `startSlewing` EAST/WEST jog ends shift
+  rises while Motus's own RA falls; confirmed by reading, no hardware), and `startSlewing` EAST/WEST jog ends shift
   by 2x the tracked hours (`:Me`'s past the ring end), against the 2026-12-05 "RA + = east = `:Me`" decision; the sign
   tests only pin the table. Also the other `Declination::FromSeconds` users, the stock 16x2 POI menu
   (`c722_menuPOI.hpp:86`) and the target-info query (`Mount::calculateStepperPositions`, `MeadeCommandProcessor.cpp:599`),
@@ -323,17 +322,17 @@ file. Slices and their order: `docs/architecture.md` §8.
   text (needs its own "Moon too bright" token); the LCD has no Moon preset.
 - Measure sky (m27) left: bench run on hardware (zenith GoTo, return, Centre, SKY.txt line); solve-task stack margin
   with runSky and the nested Centre unmeasured; the return can go to a stale target after a jog; `nosite` also covers
-  a Drive that did not reply (`nomount`); SKY.txt is deletable from the files API; the sky buffer may be stale; an LCD
+  a Motus that did not reply (`nomount`); SKY.txt is deletable from the files API; the sky buffer may be stale; an LCD
   STOP during an idle-arrival return ends the run as done (should read stopped); wiki shot of the Measure sky card;
   after the m03 -> m08 -> m15 chain lands: m03's STOP count and m15's LCD-move gate.
 - Compare page (m17) left: view 2's SNR per sqrt(total exposure) plot; tolerance sliders not remembered; a missing
-  `GAIN` counts as x1; Keep and the benchmark untested in Safari and Firefox; measures unverified on real Link stacks (sky night).
-- Linux gcc -O2 `-Wformat-truncation`: `firmware/link/src/core/Session.cpp:520` copies a key into `MasterPick::key[12]`
+  `GAIN` counts as x1; Keep and the benchmark untested in Safari and Firefox; measures unverified on real Iris stacks (sky night).
+- Linux gcc -O2 `-Wformat-truncation`: `firmware/iris/src/core/Session.cpp:520` copies a key into `MasterPick::key[12]`
   (pre-existing; CI builds at -O0 and passes). Size the buffer to the longest key or use the key's own length.
 <!-- Bugs and small changes that are not worth a milestone; each ships as a fix. -->
 - [ ] **A hold run outlives a handover (found 2026-12-19, m12 + m03's Z).** A phone demoted while it holds an AZ/ALT
   pad keeps its run: its release (`:XSQ`) is refused as a watcher's, and with m03's Z the new prime's release of that
-  axis is dropped too (the run is another client's), so only a STOP ends it. Fix: at a handover the Link ends the
+  axis is dropped too (the run is another client's), so only a STOP ends it. Fix: at a handover Iris ends the
   demoted phone's hold runs (`dropMotionOf` plus its `:XSQ`), as at its disconnect; after m03 merges. (patch)
 - [ ] **Bench test: supply-sense calibration with the cheap resistors (user 2026-12-16).** Checks that the divider
   (R_top 100 k, R_bot 10 k, the board's R20 4.7 k pull-up) plus `SUPPLY_SENSE_CAL` lands in the right window with
@@ -352,9 +351,9 @@ file. Slices and their order: `docs/architecture.md` §8.
   - Docs follow-up: check the docs' "1 % on R_bot is about 0.25-0.3 V" against the bench numbers, then say in
     `docs/wiring.md` and the wiki Supply-Sense page that the 20 V calibration is required with 5 % parts. (bench,
     trivial)
-- [ ] **Live view vs WiFi (camera bench step 6, skipped 2026-12-09).** Without the stream the Link answered fine (ping 6 ms
+- [ ] **Live view vs WiFi (camera bench step 6, skipped 2026-12-09).** Without the stream Iris answered fine (ping 6 ms
   average, no loss, file downloads ~390 KB/s, lab image `spike/camera-lab` bf25385's parent d5593bc). After `cam on`
-  with a phone page open (live view on :81), the Link stopped answering on WiFi while it still reported the network
+  with a phone page open (live view on :81), Iris stopped answering on WiFi while it still reported the network
   joined (rssi -37): no ping, no HTTP, `ws: kick slot 0 silent` repeating. Closing the phone page brought ping back
   after ~80 s but at 300-870 ms, and HTTP still timed out minutes later (die ~60-70 C). Measure properly: ping, API
   time and download speed with the stream on and off, the stream's frame rate and size, then find what blocks lwIP or
@@ -367,8 +366,8 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [ ] **Self-test of `/api/files` (written in fix/link-net-batch) not run yet:** run it on the bench on a card marked
   `SCRATCH.TXT` (its card tests format the card). (trivial)
 - [ ] **The 40 s x4 dark master on the bench card is bad** (median 132 against 94/104 for 30 s/50 s x4): redo it. (trivial)
-- [ ] link-perf WiFi path (bench 2026-12-07): mostly the home WiFi (13 ms ping on the Link's own access point against
-  100-350 ms at home); Link-side suspects (`cam_task` at the WiFi task's priority, flash/PSRAM bus contention) not ruled
+- [ ] link-perf WiFi path (bench 2026-12-07): mostly the home WiFi (13 ms ping on Iris's own access point against
+  100-350 ms at home); Iris-side suspects (`cam_task` at the WiFi task's priority, flash/PSRAM bus contention) not ruled
   out. Router test: see the Phone STOP bar item. (patch)
 - [ ] A 20-frame session lost one exposure slot (bench t10, cause unproven: the driver's early handover missing once is the lead); the loop now logs "frame N: M exposure slot(s) lost before it", read the next night's log (patch)
 - [ ] The silent chip reset right after a stack started (bench t10; the stack task now has 12 KB, the cause is unproven: a brownout or glitch fits better than overflow); the boot log now names the reset reason: after any unexplained reboot read it, a reason other than 11 (ESP_RST_USB, the flasher's own reset) is the lead (patch)
@@ -392,8 +391,8 @@ file. Slices and their order: `docs/architecture.md` §8.
     while the Images page lists dark runs with the sensor On. (trivial)
   - a dark run with the sensor On at two temperatures (for example a fan on and off): two `_t<C>` masters on the card,
     and a light at each temperature subtracts the right one (session.txt `temp_key=`, `dark_gap_c=`). (patch)
-- [ ] **Bench: Drive LCD priority (m15).** (1) An LCD GoTo, then a phone GoTo while it slews: refused, the banner shows.
-  (2) A phone STOP during an LCD move: it stops. (3) The Link's Centre on target after an LCD GoTo (camera behind an
+- [ ] **Bench: Motus LCD priority (m15).** (1) An LCD GoTo, then a phone GoTo while it slews: refused, the banner shows.
+  (2) A phone STOP during an LCD move: it stops. (3) Iris's Centre on target after an LCD GoTo (camera behind an
   eyepiece): not refused. (4) Guiding pauses during an LCD Adjust step and resumes after the settle time. (5) A phone jog
   during an LCD GoTo: jog refused (or not started), the LCD GoTo continues, the banner stays. (patch)
 - [ ] **Bench: image metadata (m04 t07).** The stacked JPEG opens in Safari, Chrome, Firefox and the phone galleries and
@@ -402,18 +401,18 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [ ] **Bench: Focus mm.** 4096 half steps per motor turn, gear 4 and 20 mm per knob turn are assumptions (Focus card
   settings): measure them and set the defaults. (bench, trivial)
 - [ ] **Images downloads under 50 MB streamed to a Blob with progress and cancel** (m05 t05, skipped: it changes every
-  download on iOS/Android; needs a phone and the bench Link). (patch)
+  download on iOS/Android; needs a phone and the bench Iris). (patch)
 - [ ] **Camera page Option C offset:** drag the target off-centre after Centre on target and keep that offset for the
-  session (Link + page, five languages). (patch)
+  session (Iris + page, five languages). (patch)
 - [ ] **Automatic Centre misses an LCD GoTo shorter than one `:XU#` poll** (a client's is seen since m09). m15's field 22
   `lcdn` counts every LCD-move start (steps too) and an LCD SYNC is not a move: use it with a move-kind or a GoTo-only
-  count. Drive + Link, on top of m15. (patch)
+  count. Motus + Iris, on top of m15. (patch)
 - [ ] **bridge-webui review minors:** about 25 "minor (deferred)" notes live only in
   `plans/archive/bridge-webui/progress.md`; sort them (most may be gone) and keep the live ones here. (trivial)
 - [ ] **Pre-0xA7 settings block migration (round 9 (4)):** a block 0xA1-0xA5 is migrated at the first boot with the
   marker cleared first, so a power cut in that window loses the LCD settings (only users who skip versions); migrate
   after a few seconds of uptime. (patch)
-- [ ] **Retired settings rows:** drop them from the `:XCL` list (ids stay reserved; kept so a v0.18 Link's diff stayed
+- [ ] **Retired settings rows:** drop them from the `:XCL` list (ids stay reserved; kept so a v0.18 Iris's diff stayed
   quiet). (trivial)
 - [ ] **Per-frame calibration slower than designed (m01, bench 2026-12-10).** After m01: 3.0 s per frame with a master
   (was 6.6), a frame every 4.7 s at short exposures, master prep 11.8 s (target <= 1.5 s and <= 8 s; design.md §5.8
@@ -423,7 +422,7 @@ file. Slices and their order: `docs/architecture.md` §8.
 ## Later
 
 - (bench 2026-12-21) Keep the phone screen on during long jobs (user): a locked screen drops the page's socket (it
-  ended the live view and the prime's control on the bench). The Screen Wake Lock API needs HTTPS and the Link is plain
+  ended the live view and the prime's control on the bench). The Screen Wake Lock API needs HTTPS and Iris is plain
   HTTP (D1), so use the muted looping inline video trick (as NoSleep.js), started from a tap, only while a session,
   dark run, alignment or live view runs. Check the battery cost on iPhone Safari.
 - (bench 2026-12-21) Image download should land in Photos, not Files (user; iOS and Android alike). On plain HTTP the
@@ -434,23 +433,23 @@ file. Slices and their order: `docs/architecture.md` §8.
   alert (a modal the user dismisses), so it is clear what warned and where; today notes appear in thin lines under
   the control that caused them. Needs its own design (which messages, stacking, night palette). (milestone)
 - (bench 2026-12-21) Why does Auto exposure drift during a scan (user question, Camera page)? Not yet understood:
-  reproduce at the bench with the Link log. (to look at)
+  reproduce at the bench with the Iris log. (to look at)
 - (m30, 2026-12-21) Sensor heat with the live view armed: the sensor stays powered and clocked with no viewer (m30
   stops only the capture). Once the camera NTC is fitted, compare the dark-frame temperature with the live view armed
   vs the camera off; power the sensor down with no viewer only if it matters. (to measure)
 - **Bench test: [`docs/bench-test.md`](docs/bench-test.md)** (nothing since ~v0.4 has run on hardware). First: the
   `:MAZ` sign and unit and the LCD STOP gap during polar moves from idle (Solving, polar and guiding); Own WiFi Auto
-  teardown (WiFi). (Update all, the Drive's GitHub download and the TLS memory ran on hardware 2026-12-07.) Then by area:
+  teardown (WiFi). (Update all, Motus's GitHub download and the TLS memory ran on hardware 2026-12-07.) Then by area:
   - [Before you start](docs/bench-test.md#before-you-start): supply, SWD, first flash, debug build, USB console.
-  - [Drive board and LCD](docs/bench-test.md#drive-board-and-lcd): driver enables, serial, LCD, supply sense, LTO.
-  - [Drive motion](docs/bench-test.md#drive-motion): manual slews, idle (F1), limits, Motors rows, buzz, backlash.
+  - [Motus board and LCD](docs/bench-test.md#motus-board-and-lcd): driver enables, serial, LCD, supply sense, LTO.
+  - [Motus motion](docs/bench-test.md#motus-motion): manual slews, idle (F1), limits, Motors rows, buzz, backlash.
   - [Settings store and upgrades](docs/bench-test.md#settings-store-and-upgrades): old blocks, 0xA7, flash emulation.
-  - [Loader and Drive updates](docs/bench-test.md#loader-and-drive-updates): first install, power cuts, BadSig.
-  - [Link core and phones](docs/bench-test.md#link-core-and-phones): routes, guards, STOP latency, F3, S3, S7, S5.
+  - [Loader and Motus updates](docs/bench-test.md#loader-and-motus-updates): first install, power cuts, BadSig.
+  - [Iris core and phones](docs/bench-test.md#iris-core-and-phones): routes, guards, STOP latency, F3, S3, S7, S5.
   - [WiFi](docs/bench-test.md#wifi): saved hotspots, Own WiFi On, Own WiFi Auto (F4).
-  - [Link and Drive updates](docs/bench-test.md#link-and-drive-updates): signed, channels, Update all (S1), TLS memory.
+  - [Iris and Motus updates](docs/bench-test.md#iris-and-motus-updates): signed, channels, Update all (S1), TLS memory.
   - [Camera and imaging](docs/bench-test.md#camera-and-imaging): calibration, fit, focus, darks (S6), Images, the v0.21
-    checks, SD, and B6 (the Link's stack of the 2026-12-08 frames against the PC prototype: noise, hot-pixel repair,
+    checks, SD, and B6 (Iris's stack of the 2026-12-08 frames against the PC prototype: noise, hot-pixel repair,
     rejected fraction; needs the frames written to the card).
   - [Solving, polar and guiding](docs/bench-test.md#solving-polar-and-guiding): solve, polar (S4a), guiding (automatic
     since v0.21), Centre on target, S2, S8; the guiding follow-ups (m11, v0.22: cos(DEC), dithering, the guide window,
@@ -459,24 +458,24 @@ file. Slices and their order: `docs/architecture.md` §8.
   - Pages calculator (`pages/calc.html`, `pages/explain.html`, m10, m13; checked in desktop Chromium only): iPhone
     Safari, Android Chrome and Firefox; the eyepiece rows and the Barlow list on the phone keypads (space, `;`, `/`);
     offline from the second visit; the five languages, `?lang=` and the browser's language (also `loc.html`, the GPS
-    hop: both return paths from the Link page on a real phone); the numbers against
-    `firmware/link/tools/reach_estimate.py` for the user's own rig and site; the session planner's Moon against a real
+    hop: both return paths from the Iris page on a real phone); the numbers against
+    `firmware/iris/tools/reach_estimate.py` for the user's own rig and site; the session planner's Moon against a real
     night (an SQM reading with and without the Moon); the Settings > Optics link opens it.
   - Boards: SKR Mini E3 V2 over ST-Link connecting under reset (NRST wired) is untested (round 9 (3)).
   - [First night](docs/bench-test.md#first-night) and the [v0.19 open points](docs/bench-test.md#open-points-of-the-v019-final-review).
 - **Stack JPEG leftovers (the full-image stretch, hot-pixel repair and background model shipped in v0.22.0-beta.3).**
-  From the prototype (`firmware/link/tools/stack_jpeg_proto.py`): a few hot-pixel clusters still get through (green
+  From the prototype (`firmware/iris/tools/stack_jpeg_proto.py`): a few hot-pixel clusters still get through (green
   dots) and the background sits darker than it needs to; judge on the next sky stacks. GIMP shows a `TOP-DOWN` FITS
   upside down (Siril and ASTAP read `ROWORDER`).
 - **Camera sensor.** Hardware 2x2 binning with ISP RAW set B shipped in the camera round (`plans/archive/camera/`,
   `04-binned-raw.md`, `research/noise-repair.md` §5). Bench 2026-12-08: per-pixel SNR at 9 s x4 full 7.6, software 2x2
   15.1, hardware 2x2 14.7 (the sensor averages, no read-noise gain); 2x2 skipping: black 121, ~2.5x digital gain, no use;
-  gain stops at x8 (x16 = x8). A better sensor: ROADMAP.md "Camera Link 2". Not worth it
+  gain stops at x8 (x16 = x8). A better sensor: ROADMAP.md "Camera Iris 2". Not worth it
   (2026-12-07, not tested): the ISP's YUV422 / RGB565 outputs for sessions (gamma-encoded, denoised and sharpened, not
   linear: breaks darks, stacking and photometry; a full YUV frame needs 9.8 MB, no single PSRAM block; RGB565 keeps 5-6
   bits per colour; AWB/AE must be pinned). Software 2x2 of the stack JPEG: Debate.
 - **Exposures beyond 26.8 s need a slower sensor clock, untested (2026-12-09).** The lab's `div`
-  (`spike/camera-lab` `firmware/link/src/hw/Lab.cpp:434,504`) stretches every period (`exp <= 53.6 x div` accepted) but
+  (`spike/camera-lab` `firmware/iris/src/hw/Lab.cpp:434,504`) stretches every period (`exp <= 53.6 x div` accepted) but
   such frames are untested; a slower SCLK shifted black 67 -> 140-190 (2026-12-08). Bench: level, noise and dark at
   div 2 before any preset over 26 s.
 - **Binned ISP RAW for the guide loop, Frame loop and solve (ruling 2026-12-09: they stay full-resolution SNR RAW until
@@ -505,29 +504,29 @@ file. Slices and their order: `docs/architecture.md` §8.
     the finder is moved in its bracket. Until then solves and syncs through the finder carry that offset.
 - **Downloads and card dump.** The posted SD read (`sd::post`) runs only when no `sd::job` waits, so back-to-back jobs
   (stack task, catalog build) can stall a download: a `lastWasJob` flag in `hw/Sd` `run()` if the bench ever shows it.
-  Card dump (`OAFE_CARDDUMP`): over 4.5 GB it hung 6 times, dropped bytes and got WiFi log lines inside the file data
+  Card dump (`OAC_CARDDUMP`): over 4.5 GB it hung 6 times, dropped bytes and got WiFi log lines inside the file data
   (the CRC caught every one); since fix/link-net-batch the log is off the port during a get, one-block jobs and a 20 s
   silent port ends the get with `ERR`; the stall itself is not found: re-check on the next big dump.
 - **Star names:** the machine-readable WGSN list (IAU-CSN.txt) is from 2022; rerun
-  `firmware/link/tools/make_star_names.py --src` when a newer copy appears (its `FAST` table stops it if Barnard's Star's
+  `firmware/iris/tools/make_star_names.py --src` when a newer copy appears (its `FAST` table stops it if Barnard's Star's
   epoch-1991.25 row was corrected).
-- **LCD networks follow-ups (m08, bench t06 pending).** The LCD's join shows "Join asked" only: whether the Link joined
+- **LCD networks follow-ups (m08, bench t06 pending).** The LCD's join shows "Join asked" only: whether Iris joined
   shows on the Mode line later, a refusal (a tag that changed, a phone on Own WiFi On) shows nothing. The Saved
   networks bar is found by turning the knob on the Network page (no arrow hint). `wifi scan` turns the station on for the
   scan when it is off (Own WiFi On with no network): check on the bench that the access point stays up through it.
 - **Release pipeline (round 10).** The leak scan's path and e-mail patterns could hit by chance in compressed data (the
   gzipped app): an exact `ALLOW` entry, never a broad one.
 - **v0.19 follow-ups (accepted limits; act only if the bench or sky shows them).**
-  - Update downloads: if the log shows read-phase `net` failures, restart a Drive download whose read broke mid-way from
-    the start (reset its `BufSink`); Link image and catalog downloads would need their own restart (`Writer` / `Update`
+  - Update downloads: if the log shows read-phase `net` failures, restart a Motus download whose read broke mid-way from
+    the start (reset its `BufSink`); Iris image and catalog downloads would need their own restart (`Writer` / `Update`
     slot). Worst case per failed step is now about a minute (two passes + 2 s).
-  - Own WiFi Auto: hysteresis for a marginal hotspot if the bench shows bouncing; a GoTo started on the Drive's LCD is
-    seen at the next `:XU#` (up to 1 s), so a phone's STOP in that window can still meet a scan (a Drive push of its
+  - Own WiFi Auto: hysteresis for a marginal hotspot if the bench shows bouncing; a GoTo started on Motus's LCD is
+    seen at the next `:XU#` (up to 1 s), so a phone's STOP in that window can still meet a scan (a Motus push of its
     motion state would close it).
   - Update all: `allJob`'s failure rules (order of calls on TLS, `Update`, the SD task, the loader session) have no host
-    test (no seam). After a failed install that leaves the Drive in its loader, Update all refuses `norobin` (retry: the
-    Drive box's "Install from the card"). A custom or loader-less Drive older than the Link keeps the banner although
-    Update all refuses it (reason shown). A corrupt-but-signed Link image would surface only as `end` after the Drive was
+    test (no seam). After a failed install that leaves Motus in its loader, Update all refuses `nomotus` (retry: the
+    Motus box's "Install from the card"). A custom or loader-less Motus older than Iris keeps the banner although
+    Update all refuses it (reason shown). A corrupt-but-signed Iris image would surface only as `end` after Motus was
     updated.
   - Set home from solve: the RA home estimate carries cone error and polar misalignment / sin(pole distance), about 3x
     the polar error at 20 deg: a two-point fit if the sky test shows scatter. Widening it to anywhere in the sky (today
@@ -535,7 +534,7 @@ file. Slices and their order: `docs/architecture.md` §8.
     Southern sites: m24.
   - Mount bar: `:XU#` has no guiding-pulse state; parking, parked and fault (4/6/7) do not occur on the Robin E3 (Unpark
     sends `:hU#`, a no-op there).
-  - Polar loop and drift: "per night" is per Link boot (a reboot resets the 20' budget); the divergence check looks only
+  - Polar loop and drift: "per night" is per Iris boot (a reboot resets the 20' budget); the divergence check looks only
     at the first window after a significant nudge; the drift fit is one window along one direction (minimum norm), not
     a two-axis fit across hour angles; session frames offset by the re-centring pulses may smear.
   - Optics (S8, only if it comes up again): unticking the preset in use falls to another eyepiece-alone preset (three
@@ -552,15 +551,15 @@ file. Slices and their order: `docs/architecture.md` §8.
   2592x1944 and 10-bit are not possible with the prebuilt camera driver (packed 10-bit untested). A catalog build file
   cut mid-way starts over (the build resumes per source file; HTTP Range could resume inside one).
 - Sockets: lwIP has 16, all spoken for (httpd 5 + 3, :4030 4, live view 3, one outbound HTTPS): no headroom for another
-  listener or client class (`firmware/link/CLAUDE.md` "Sockets").
-- LCD STOP and `:MS` race: a GoTo from another client between an LCD STOP and the next `:XU#` is not seen (the Link's
+  listener or client class (`firmware/iris/CLAUDE.md` "Sockets").
+- LCD STOP and `:MS` race: a GoTo from another client between an LCD STOP and the next `:XU#` is not seen (Iris's
   own `:MS#` after an LCD STOP is closed by m03's STOP count).
 - **Flat frames (user, 2026-12-12).** Frames of an evenly lit field through the same optics, focus and camera position,
-  to divide out vignetting and dust shadows (darks cannot). Capture on the Link as a run kind of its own (auto exposure
+  to divide out vignetting and dust shadows (darks cannot). Capture on Iris as a run kind of its own (auto exposure
   to about half the 8-bit range, binned like the lights, ~20-30 frames), a master flat (bias/dark-flat subtracted,
   median, normalised to 1) kept per optics preset and camera position, and the stack divides each calibrated light by
   it. Light source: dusk sky, a tablet or LED panel, or a translucent white 3D-printed flat cap with a diffuser (thin,
-  100 % infill, lit from outside or with LEDs inside; a cap with LEDs the Link switches would allow automatic flats).
+  100 % infill, lit from outside or with LEDs inside; a cap with LEDs Iris switches would allow automatic flats).
   A flat is valid only until focus or the camera position changes: the page warns when the flat is older than those.
 
 ## Debate
@@ -568,20 +567,20 @@ file. Slices and their order: `docs/architecture.md` §8.
   fixed in v0.20 (A1 kick log and IP in status, A2 mount-state push, `:XNF` slow poll, bar grace). What is left: change
   one setting at a time on the home WiFi (list under "To try") with a 150 s ping after each, then write a wiki
   note for users with WPA3 / 802.11ax routers. Record of the measurements:
-  - Measured from the PC 2026-12-04 (Link 0.19.0-beta.1 on the home WiFi, RSSI -52 dBm, mount idle, no live
+  - Measured from the PC 2026-12-04 (Iris 0.19.0-beta.1 on the home WiFi, RSSI -52 dBm, mount idle, no live
     view viewer):
-    - Ping to the Link averages ~245 ms, with spikes to 1.1-2.3 s and no loss. Another ESP device on the same network
+    - Ping to Iris averages ~245 ms, with spikes to 1.1-2.3 s and no loss. Another ESP device on the same network
       (another LAN device) answered in 2-17 ms (average 4 ms) at the same time. Correction 2026-12-05: that was a weak
       control, not proof that the router is fine. another LAN device is an Espressif device (probably a smart plug or
-      sensor) that uses WiFi power saving, so the router delivers to it when it wakes up. The Link never sleeps
+      sensor) that uses WiFi power saving, so the router delivers to it when it wakes up. Iris never sleeps
       (`WiFi.setSleep(false)`), and the router treats it differently.
     - `:XU#` over TCP :4030, 45 polls 1 s apart: median 133 ms, p90 856 ms, max 1.34 s, no timeouts.
     - With 1-2 s network stalls, a page doing three polls in a row easily misses the 4 s `:XU#` freshness, and the
       12 s silence kick becomes reachable. The flicker most likely comes from these stalls; the bar design then
       amplifies them.
     - The camera is ruled out: the stalls stay the same with it fully off (`cam off`, design.md §1).
-  - **Cause found 2026-12-05: the home network, not the Link** (bench test 2, docs/bench-test.md "Network stalls").
-    Each run lasted 150 s, one ping a second, on Link 0.19.0-beta.1 (custom build), mount idle, camera on:
+  - **Cause found 2026-12-05: the home network, not Iris** (bench test 2, docs/bench-test.md "Network stalls").
+    Each run lasted 150 s, one ping a second, on Iris 0.19.0-beta.1 (custom build), mount idle, camera on:
 
     | Network | Lost | Median | Over 200 ms | Max |
     |---|---|---|---|---|
@@ -590,15 +589,15 @@ file. Slices and their order: `docs/architecture.md` §8.
     | the hotspot itself (control) | 0 | 4 ms | 0 | 48 ms |
 
     - On the home network the router (median 2 ms) and another LAN device (median 4 ms) stayed clean at the same moments.
-      On 12-05 the Link stalled all the time; on 12-04 it was clean between 60 s bursts.
+      On 12-05 Iris stalled all the time; on 12-04 it was clean between 60 s bursts.
     - Replies arrive 0.5-2 s late with almost no loss: the packets are held, not resent. On the home network the
       router holds them for this client.
     - The hotspot clears most of it. Its 49 ms median is normal: an iPhone hotspot passes client-to-client traffic
       through the phone. The 9 slow replies all came in the last 80 s, about 13 s apart, after 72 clean seconds.
       This is probably the hotspot's own power saving; not followed up.
-    - Ruled out on the Link (code reading and bench): `JoinCycle` does nothing while joined. No 60 s timer touches
+    - Ruled out on Iris (code reading and bench): `JoinCycle` does nothing while joined. No 60 s timer touches
       the radio. Every core-0 task runs at priority 1-2, far below the WiFi driver (~23). The PC's ARP entry stayed
-      Reachable through the slow pings, so bench test 3 (static ARP) is not needed. No Link code change is needed.
+      Reachable through the slow pings, so bench test 3 (static ARP) is not needed. No Iris code change is needed.
     - Slice A2 (the bar's grace period, the mount state pushed instead of polled) keeps the page steady through
       such stalls. The user finds the bar fine now (2026-12-05).
     - To try (the user's call, not done yet): change one router setting at a time on the home WiFi, with a
@@ -608,7 +607,7 @@ file. Slices and their order: `docs/architecture.md` §8.
         multicast-to-unicast;
       - DTIM 1.
       Then write a wiki note for users with WPA3/802.11ax routers.
-- Slew torque with `TMC_TPWMTHRS` 1500 (spreadCycle above ~31 full steps/s) not checked (bench-test.md, Drive motion).
+- Slew torque with `TMC_TPWMTHRS` 1500 (spreadCycle above ~31 full steps/s) not checked (bench-test.md, Motus motion).
 - USB transmit dead on our board (2026-11-10): USART1 configured and receiving (PC -> board works), but nothing reaches
   COM6, even bytes written straight to USART1 DR over SWD; PA9 idles high as AF push-pull. Suspect the PA9 -> CH340C
   RXD (pin 3) trace/resistor. Bench LX200 runs over USART2 meanwhile. Continuity check later (PSU and USB off).
@@ -627,7 +626,7 @@ file. Slices and their order: `docs/architecture.md` §8.
 - **Star chart "− wider / + closer" buttons** (mock3 `#chart`, audit 2026-12-07; today the radius is fixed at min(5°,
   camera field)): build them, or record that they were dropped?
 - **Software 2x2 binning of the stack JPEG for faint extended targets:** an option, or drop it? Prototype
-  `firmware/link/tools/bin_proto.py` on the 2026-12-07 night (22 sessions + 28 synthetic 6-sigma stars per stack):
+  `firmware/iris/tools/bin_proto.py` on the 2026-12-07 night (22 sessions + 28 synthetic 6-sigma stars per stack):
   binning after the readout gives no gain in a star's total SNR (flux SNR 0.83-1.0x of full res: the read noise is in
   every pixel already); it gives a quieter picture per output pixel (luminance noise 0.54x at 2x2, 0.45x at 3x3) and
   fewer coloured hot-pixel dots (681 -> 112 / 31 per megapixel), at ~+0.5″ star width. Hot pixels must be repaired at
@@ -635,7 +634,7 @@ file. Slices and their order: `docs/architecture.md` §8.
   1.31x). Best by eye: 2x2 binned planes then bilinear (`bin2_pre`) and 2x2 then superpixel (`super2+bin2_pre`); 3x3 is
   blocky; noise not white (1.14-1.20x the 1/k ideal). With the 3x Barlow (0.48″/px) 2x2/3x3 lose no detail; at 12.5 mm
   alone (1.43″/px) 2x2 makes stars blockier.
-- **Catalog builds at the finder:** a build waits while automatic guiding runs, because the Link counts guiding as the
+- **Catalog builds at the finder:** a build waits while automatic guiding runs, because Iris counts guiding as the
   mount moving (`netview::mountMoving`). May a build run while only guiding moves the mount, or stay "turn guiding off
   to build"?
 - **16-bit RGB FITS of the stack** (NAXIS3 = 3; the CFA FITS is written today and Siril debayers it): wanted?
@@ -645,7 +644,7 @@ file. Slices and their order: `docs/architecture.md` §8.
 - **Installer settings backup and restore over USB** (`:XCL`/`:XCS` on USART1, round 10 (1)): park it until a board
   with a working USART1 TX (see the USB transmit item below), or build it untested?
 - **BAYERPAT walk limits (m01, accepted):** one NVS slot, so two cards swapped back and forth walk again once per swap; a
-  file that stays unreadable keeps its card unmarked; a card written by a pre-v0.22 Link after its walk is not walked
+  file that stays unreadable keeps its card unmarked; a card written by a pre-v0.22 Iris after its walk is not walked
   again. Won't fix (a one-off repair of beta.1 cards), or an NVS ring of ~4 card ids (trivial)?
 - **Confirm "never" and delete:** hardware anti-rollback (IDF secure-version eFuse; irreversible, Decisions 2026-11-30
   say no) and the runtime config left out of the Motors rows (microstepping is compile-time throughout the step maths,

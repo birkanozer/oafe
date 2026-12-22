@@ -92,12 +92,12 @@ SET = "section[data-page=settings] "
 READY_GO = [typ("#ptSearch", "M43"), until("document.querySelector('#ptList li')"), click("#ptList li"), click("#ptGo"),
             until("document.querySelector('#arrImg').getAttribute('src')", 40)]
 POINT_M42 = [typ("#ptSearch", "M42"), until("document.querySelector('#ptList li')"), click("#ptList li")]
-FRAMES = until("document.querySelector('#imNights details[open] li.frow')")
-FIRST_RUN = "document.querySelector('#imNights details[open] li.frow')"
+FRAMES = until("document.querySelector('#imNights details[open] li.frow:has(.acts button)')")
+FIRST_RUN = "document.querySelector('#imNights details[open] li.frow:has(.acts button)')"
 
-# The activity banner: a session and a Link update that can still be stopped, and a catalog build.
+# The activity banner: a session and an Iris update that can still be stopped, and a catalog build.
 BANNER = {"jobs": [{"kind": "light", "state": "exposing", "done": 7, "count": 12, "cancel": True},
-                   {"kind": "link", "state": "downloading", "percent": 0, "cancel": True},
+                   {"kind": "iris", "state": "downloading", "percent": 0, "cancel": True},
                    {"kind": "catalog", "state": "build", "percent": 38, "cancel": True}]}
 
 JOBS = [
@@ -216,7 +216,7 @@ JOBS = [
      "mock": {"/api/jobs": BANNER}},
     {"name": "90-common-01-help", "page": "status", "js": [help_btn("help_stState")]},
     {"name": "90-common-02-banner-password", "page": "status", "mock": {"/api/info": {"version": "0.18.0", "ip": "192.168.4.1", "mode": 2,
-     "ssid": "OAFE-Link", "defaultPass": True, "defaultPassIgnored": False, "sta": "", "staIp": "0.0.0.0", "join": "idle"}},
+     "ssid": "OAC-Iris", "defaultPass": True, "defaultPassIgnored": False, "sta": "", "staIp": "0.0.0.0", "join": "idle"}},
      "clip": "header|#banners"},
     {"name": "90-common-05-banner-lcd", "page": "status", "mock_lx": LCD_BUSY, "clip": "header|#banners"},
 ]

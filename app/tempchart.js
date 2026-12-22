@@ -1,5 +1,5 @@
 // The Temperatures card's chart (GET /api/temps: {step, now, chip[], cam[]}: one slot a minute, the last slot ends at `now`
-// (UTC s, 0 = the Link has no clock), oldest first, null = no reading, a power-off is a run of null), as an
+// (UTC s, 0 = Iris has no clock), oldest first, null = no reading, a power-off is a run of null), as an
 // inline SVG string and the now / min / max of each line. Pure: no DOM, so a test can run it under node. Colours come from
 // the page's classes (style.css .tc1 .tc2 .tg .tt), never from here.
 const num = (v) => typeof v === "number" && isFinite(v) ? v : null;

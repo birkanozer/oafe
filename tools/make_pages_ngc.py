@@ -1,11 +1,11 @@
 """Builds pages/ngc.json, the reduced OpenNGC table of the GitHub Pages calculator (stdlib only).
 
-Source: OpenNGC by Mattia Verga (https://github.com/mattiaverga/OpenNGC), the release firmware/link/tools/make_objects.py
+Source: OpenNGC by Mattia Verga (https://github.com/mattiaverga/OpenNGC), the release firmware/iris/tools/make_objects.py
 pins (database_files/NGC.csv and addendum.csv, checked against the sha256 below). Licence CC BY-SA 4.0: the table is an
 adaptation under the same licence, credited on the page. It is built by .github/workflows/pages.yml for the Pages site
 only: never committed (git-ignored) or attached to a release.
 
-Rows: the objects firmware/link/tools/reach_estimate.py's load() keeps (its parsing, groups and derived surface
+Rows: the objects firmware/iris/tools/reach_estimate.py's load() keeps (its parsing, groups and derived surface
 brightness), each [name, Messier number, common name, group, RA deg, Dec deg, major axis arcmin, mag, mag/arcsec2]
 (missing values null; group as in pages/reach.js).
 
@@ -18,7 +18,7 @@ import os
 import sys
 import urllib.request
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "firmware", "link", "tools"))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "firmware", "iris", "tools"))
 import make_objects  # noqa: E402  (RELEASE, URLS, display)
 import reach_estimate  # noqa: E402  (load, GROUPS)
 

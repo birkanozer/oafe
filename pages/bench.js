@@ -12,7 +12,7 @@ const mval = (r, k) => fin(r.meas?.[k]);
 const quant = (s, q) => { const i = (s.length - 1) * q, lo = Math.floor(i); return s[lo] + (s[Math.ceil(i)] - s[lo]) * (i - lo); };
 
 // The Measures rows, one per number, a value per record ("-" where it has none); the page translates `key`. The
-// magnitude row appears only when some record has one (a file with the Link's SKYZP); the rest read ADU/s. `under`: the
+// magnitude row appears only when some record has one (a file with Iris's SKYZP); the rest read ADU/s. `under`: the
 // page's word for a FWHM under 2 of the cells it was measured on (measure.js), shown after the FWHM in px.
 const ROWS = [["cmpMStars", "stars"], ["cmpMFwhmPx", "fwhmPx"], ["cmpMFwhmArcsec", "fwhmArcsec"], ["cmpMBg", "bg"],
   ["cmpMNoise", "noise"], ["cmpMSnr", "snr"], ["cmpMLimit", "limitAdus"], ["cmpMLimitMag", "faintMag"]];
@@ -91,7 +91,7 @@ export function view1(mine, pool, tol, lab = {}) {
   });
 }
 
-// Views 2 and 3 use one unit per graph: magnitudes when my image has one (the Link's SKYZP), and then only matches with
+// Views 2 and 3 use one unit per graph: magnitudes when my image has one (Iris's SKYZP), and then only matches with
 // one are drawn; else ADU/s over the gain (record.js perGain) for all.
 const magMode = (mine) => mval(mine[0] ?? {}, "faintMag") != null;
 

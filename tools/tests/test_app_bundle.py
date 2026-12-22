@@ -1,6 +1,6 @@
-"""Tests for firmware/link/tools/app_bundle.py (the phone page as the Link serves it: index.html with the bundled script
+"""Tests for firmware/iris/tools/app_bundle.py (the phone page as Iris serves it: index.html with the bundled script
 and the CSS inline, hashed language files, ETags). No node here, so the bundle of the real app/ gets structural checks; the browser check is manual
-(firmware/link/CLAUDE.md).
+(firmware/iris/CLAUDE.md).
 
 Run: .venv/Scripts/python.exe -m unittest discover -s tools/tests
 """
@@ -18,14 +18,14 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(REPO / "firmware/link/tools"))
+sys.path.insert(0, str(REPO / "firmware/iris/tools"))
 import app_bundle as B  # noqa: E402
 import test_pages_fits as F  # noqa: E402  (FITS file builders)
 
 APP = REPO / "app"
 INDEX = '<!doctype html>\n<link rel="stylesheet" href="style.css">\n<script type="module" src="app.js"></script>\n'
 FRESH = 'export const PAGE = "@PAGE_FINGERPRINT@";\n'
-WORKER_LAST = '__oafe_req(typeof WorkerGlobalScope !== "undefined" ? "measwork.js" : "%s");'
+WORKER_LAST = '__oac_req(typeof WorkerGlobalScope !== "undefined" ? "measwork.js" : "%s");'
 
 
 def by_path(files):
@@ -50,20 +50,27 @@ class RealApp(unittest.TestCase):
         want = sorted(p.relative_to(APP).as_posix() for p in APP.glob("*.js")) + ["lang/en.js"]
         self.assertEqual(sorted(mods), sorted(want))
         self.assertEqual(len(mods), len(set(mods)))
-        self.assertEqual(self.bundle.count("__oafe_def['"), len(mods))
+        self.assertEqual(self.bundle.count("__oac_def['"), len(mods))
         self.assertTrue(self.bundle.rstrip().endswith(WORKER_LAST % "app.js"))  # the measuring Worker's entry (m21)
 
     def test_no_module_syntax_left(self):
         for line in self.bundle.split("\n"):
             self.assertIsNone(re.match(r"^\s*(import|export)\b", line), line)
         self.assertEqual(self.bundle.count("import("), 1)
-        self.assertIn("import(__oafe_lang[l] + q)", self.bundle)
+        self.assertIn("import(__oac_lang[l] + q)", self.bundle)
         self.assertNotIn("@PAGE_FINGERPRINT@", self.bundle)
         self.assertIn('const PAGE = "%s";' % self.fp, self.bundle)
         # brackets balance outside strings would need a parser; the counts are a cheap tripwire
         srcs = [p.read_text(encoding="utf-8") for p in list(APP.glob("*.js")) + [APP / "lang/en.js"]]
         for o, c in ("{}", "()", "[]"):
             self.assertEqual(self.bundle.count(o) - self.bundle.count(c), sum(s.count(o) - s.count(c) for s in srcs))
+
+    def test_info_keys_exist_in_iris(self):
+        """Every /api/info key the page reads is one Iris sends (a renamed key would only show as a missing banner)."""
+        page = "".join(p.read_text(encoding="utf-8") for p in APP.glob("*.js"))
+        sent = (REPO / "firmware/iris/src/net/Http.cpp").read_text(encoding="utf-8")
+        for key in set(re.findall(r"\bS\.info\.(\w+)", page)) - {"page"}:
+            self.assertIn(f'\\"{key}\\":', sent, key)
 
     def test_served_files(self):
         names = sorted(self.paths)
@@ -84,7 +91,7 @@ class RealApp(unittest.TestCase):
         self.assertEqual(html.count('<script type="module">'), 1)
         [css] = re.findall(r"<style>\n(.*?)</style>", html, re.S)
         self.assertEqual(css, (APP / "style.css").read_text(encoding="utf-8"))
-        self.assertLess(html.index("window.oafeLoad"), html.index('<script type="module">'))  # the watchdog first
+        self.assertLess(html.index("window.oacLoad"), html.index('<script type="module">'))  # the watchdog first
 
     def test_validators(self):
         for a in self.files:
@@ -138,14 +145,14 @@ class Synthetic(unittest.TestCase):
     def test_forms_rewritten(self):
         files, fp = self.build()
         b = bundle_of(files)
-        self.assertIn("const { $, f: ff } = __oafe_req('ui.js');", b)
-        self.assertIn("const X = __oafe_req('text.js');", b)
-        self.assertIn("const en = __oafe_req('lang/en.js').default;", b)
-        self.assertIn("__oafe_req('fresh.js');", b)
+        self.assertIn("const { $, f: ff } = __oac_req('ui.js');", b)
+        self.assertIn("const X = __oac_req('text.js');", b)
+        self.assertIn("const en = __oac_req('lang/en.js').default;", b)
+        self.assertIn("__oac_req('fresh.js');", b)
         self.assertIn("return Object.freeze({ $: $, f: f, g: g, K: K });", b)
-        self.assertIn("const __oafe_default = {", b)
-        self.assertIn("return Object.freeze({ default: __oafe_default });", b)
-        self.assertIn("import(__oafe_lang[l])", b)
+        self.assertIn("const __oac_default = {", b)
+        self.assertIn("return Object.freeze({ default: __oac_default });", b)
+        self.assertIn("import(__oac_lang[l])", b)
         # dependencies are defined before their importers; the entry is required last
         order = re.findall(r"^" + re.escape(B.MODULE_MARK) + r"(\S+)$", b, re.M)
         self.assertEqual(order, ["ui.js", "lang/en.js", "text.js", "fresh.js", "app.js"])
@@ -211,7 +218,7 @@ class Synthetic(unittest.TestCase):
     def test_lang_import_with_query(self):
         self.write("text.js", 'import en from "./lang/en.js";\nexport const T = { en };\n'
                               'export async function load(l, q) { return import("./lang/" + l + ".js" + q); }\n')
-        self.assertIn("import(__oafe_lang[l] + q)", bundle_of(self.build()[0]))
+        self.assertIn("import(__oac_lang[l] + q)", bundle_of(self.build()[0]))
 
     def test_several_declarators_fail(self):
         self.write("ui.js", "export const $ = 1, f = 2;\n")
@@ -290,7 +297,7 @@ class Synthetic(unittest.TestCase):
         files, _ = self.build()
         html = by_path(files)["/index.html"]["raw"].decode("utf-8")
         self.assertIn("<style>\nbody{}\n</style>", html)
-        self.assertIn("__oafe_req('app.js');", bundle_of(files))
+        self.assertIn("__oac_req('app.js');", bundle_of(files))
         self.assertEqual([p for p in sorted(by_path(files)) if not p.startswith("/lang/")], ["/index.html"])
 
     def test_fingerprint_follows_any_change(self):
@@ -301,18 +308,18 @@ class Synthetic(unittest.TestCase):
 
 
     def test_last_line_without_worker(self):
-        self.assertTrue(bundle_of(self.build()[0]).rstrip().endswith("\n__oafe_req('app.js');"))
+        self.assertTrue(bundle_of(self.build()[0]).rstrip().endswith("\n__oac_req('app.js');"))
 
     def test_last_line_with_worker(self):
         self.write("measwork.js", "export function startMeasureWorker() { return null; }\n")
         self.write("app.js", (self.root / "app.js").read_text() + 'import { startMeasureWorker } from "./measwork.js";\n')
         b = bundle_of(self.build()[0])
         self.assertTrue(b.rstrip().endswith("\n" + WORKER_LAST % "app.js"))
-        self.assertNotIn("__oafe_req('app.js')", b)
+        self.assertNotIn("__oac_req('app.js')", b)
 
 
 def link_stack():
-    """A small Link-style mosaic stack (BITPIX -32, mean ADU / 255) with 30 Gaussian stars, seeded."""
+    """A small Iris-style mosaic stack (BITPIX -32, mean ADU / 255) with 30 Gaussian stars, seeded."""
     rnd, w, h = random.Random(7), 256, 192
     d = [(40 + rnd.gauss(0, 3)) / 255 for _ in range(w * h)]
     s = 3 / 2.3548
@@ -321,7 +328,7 @@ def link_stack():
         for y in range(int(cy) - 9, int(cy) + 10):
             for x in range(int(cx) - 9, int(cx) + 10):
                 d[y * w + x] += fl * math.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (2 * s * s)) / (2 * math.pi * s * s) / 255
-    cards = F.image_cards(-32, w, h, [F.txt("SWCREATE", "OAFE Link 0.22"), F.txt("BAYERPAT", "RGGB"),
+    cards = F.image_cards(-32, w, h, [F.txt("SWCREATE", "OAC Iris 0.22"), F.txt("BAYERPAT", "RGGB"),
                                       F.num("EXPTIME", 10), F.num("PIXSCALE", 2.5)])
     return F.fits(cards, struct.pack(">%df" % (w * h), *d))
 

@@ -1,6 +1,6 @@
 // Star measures for the compare page (m17): star count, FWHM, background, noise, the stars' SNR and the limit at SNR 5.
 // Pure (no DOM), so the page's Worker and the tests both use it. Linear images only (FITS, never a stretched JPEG).
-// The luminance and the aperture are the Link's (firmware/link/src/core/Photometry.cpp, m18): each 2x2 CFA cell's four
+// The luminance and the aperture are Iris's (firmware/iris/src/core/Photometry.cpp, m18): each 2x2 CFA cell's four
 // stored pixels summed, aperture 3 x FWHM with its curve of growth, so the file's SKYZP turns a flux into a magnitude.
 // Units: fwhmPx, bg and noise per stored pixel (on a mosaic the FWHM reads high below about one cell) (a cell's sum / 4 and its noise / 2 on a mosaic); fluxes and the limit
 // in luminance ADU (the cell sum), per second of one frame's exposure.
@@ -19,7 +19,7 @@ const fin = (v) => (Number.isFinite(v) ? v : null);
 
 // The luminance cells: on a mosaic the sum of each 2x2 cell (an odd last row or column dropped), else the pixel (an
 // RGB cube: its planes summed). `unit` scales the file's values to ADU; a pixel at or over `satLevel` (in ADU) or not
-// finite makes its cell NaN, as the Link marks saturated cells.
+// finite makes its cell NaN, as Iris marks saturated cells.
 export function luminance(img, { bayer = false, unit = 1, satLevel = Infinity } = {}) {
   const { w, h, data } = img, px = (v) => { const s = v * unit; return Number.isFinite(s) && s < satLevel ? s : NaN; };
   if (img.planes === 3 || !bayer) {
@@ -77,8 +77,8 @@ const hasNaN = (L, p, r) => { let bad = false; each(L, p.x, p.y, r, (v) => { bad
 // Photometry.cpp's aperture photometry at the given positions [{ x, y, m }] (cells; m a magnitude for its blend rule:
 // a neighbour less than 2.5 mag fainter within the radius drops a star): the FWHM pass sizes the aperture r, then each
 // star's sum, annulus sky and SNR (kept from SNR 10), then the curve of growth. `clean` also drops a star with a NaN
-// cell in its annulus (a found star beside a saturated one: the Link's catalog names those, a finder does not).
-// Unlike the Link it keeps every star, not the best 64. -> { r, cog, stars: [{ i, x, y, flux (x cog), snr, sky, sig }] }
+// cell in its annulus (a found star beside a saturated one: Iris's catalog names those, a finder does not).
+// Unlike Iris it keeps every star, not the best 64. -> { r, cog, stars: [{ i, x, y, flux (x cog), snr, sky, sig }] }
 export function photometry(L, pos, { clean = false } = {}) {
   const inFrame = (p) => p.x >= 0 && p.y >= 0 && p.x <= L.w - 1 && p.y <= L.h - 1;
   const crowded = (i, r) => {
@@ -220,7 +220,7 @@ function limitFlux(stars) {
 
 // img: { w, h, data, planes? } as fits.js reads it (the file's own row order: a mosaic's cells start at row 0).
 // bayer: a mosaic; unit: file value -> ADU; scale: arcsec per stored pixel; satLevel: ADU; zp: SKYZP (mag at 1 ADU/s,
-// given only for SKYMETH = oafe-sky 1); exp: one frame's exposure, s. Every number is finite or null.
+// given only for SKYMETH = oac-sky 1); exp: one frame's exposure, s. Every number is finite or null.
 // -> { stars, fwhmPx, fwhmArcsec, undersampled, bg, noise, snr, limit: { adus, mag } | null, reason }
 export function measure(img, { bayer = false, unit = 1, scale = null, satLevel = Infinity, zp = null, exp = null } = {}) {
   const L = luminance(img, { bayer, unit, satLevel }), bg = background(L);
@@ -237,12 +237,12 @@ export function measure(img, { bayer = false, unit = 1, scale = null, satLevel =
   };
 }
 
-// The one measure entry for every caller (the compare page's Worker, the Link page's benchmark): a FITS's cards and image
+// The one measure entry for every caller (the compare page's Worker, Iris page's benchmark): a FITS's cards and image
 // -> measure()'s result, with the options read from the cards. bayer: the user's override ("auto" = the file's own
 // BAYERPAT); max: the prepared image's maximum for the satLevel of a file not in ADU (null = this image's own maximum).
 export function measureFile(cards, image, { bayer = "auto", max = null } = {}) {
   const num = (k) => { const v = cards.find((c) => c.key === k)?.value; return typeof v === "number" ? v : null; };
-  const u = unitOf(cards), bias = num("BITPIX") === -32 ? Math.max(0, num("OAFEBIAS") ?? 0) : 0;
+  const u = unitOf(cards), bias = num("BITPIX") === -32 ? Math.max(0, num("OACBIAS") ?? 0) : 0;
   const mosaic = weight(image, cards, bayer) === 2;
   if (max === null && u.unit !== "adu") { // one scan over the finite samples
     max = -Infinity;
@@ -250,10 +250,10 @@ export function measureFile(cards, image, { bayer = "auto", max = null } = {}) {
   }
   return measure(image, {
     bayer: mosaic, unit: u.scale, scale: num("PIXSCALE"), exp: num("EXPTIME"),
-    // the Link's rule: a raw level of 250 is saturated (a calibrated stack has its bias taken off); else the top 2 %
+    // Iris's rule: a raw level of 250 is saturated (a calibrated stack has its bias taken off); else the top 2 %
     satLevel: u.unit === "adu" ? 250 - bias : 0.98 * max,
     // SKYZP is per 2x2 cell sum: no magnitude on a mosaic shown as mono
-    zp: mosaic && String(cards.find((c) => c.key === "SKYMETH")?.value ?? "").trim() === "oafe-sky 1" ? num("SKYZP") : null,
+    zp: mosaic && String(cards.find((c) => c.key === "SKYMETH")?.value ?? "").trim() === "oac-sky 1" ? num("SKYZP") : null,
   });
 }
 

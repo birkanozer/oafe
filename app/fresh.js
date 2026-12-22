@@ -1,24 +1,24 @@
-// Page freshness after a Link update. index.html is revalidated on every open (no-cache + ETag: a 304 of a few bytes)
+// Page freshness after an Iris update. index.html is revalidated on every open (no-cache + ETag: a 304 of a few bytes)
 // and holds the script and the style inline (the language files have content-hashed names), so a normal open already
-// gets the Link's page.
+// gets Iris's page.
 // This is the second guard, for a shell the browser kept anyway (the back/forward cache, or an earlier build of the
-// v0.17.0 beta work, which cached index.html 7 days): the build writes its page fingerprint over PAGE below (firmware/link/tools/app_bundle.py) and
-// GET /api/info reports the Link's as "page"; when they differ the shell files are fetched again (cache: "reload"
+// v0.17.0 beta work, which cached index.html 7 days): the build writes its page fingerprint over PAGE below (firmware/iris/tools/app_bundle.py) and
+// GET /api/info reports Iris's as "page"; when they differ the shell files are fetched again (cache: "reload"
 // overwrites the browser's copies, one at a time, each retried) and the page reloads once. If the shell cannot be
-// fetched, index.html's load message (window.oafeLoad) offers a Reload instead of reloading blindly. If the old shell's
-// script is gone from the cache too, the Link answers its name with a stub doing the same (net/Http.cpp). A
+// fetched, index.html's load message (window.oacLoad) offers a Reload instead of reloading blindly. If the old shell's
+// script is gone from the cache too, Iris answers its name with a stub doing the same (net/Http.cpp). A
 // sessionStorage mark (shared with the stub), set only once the shell was fetched, stops a reload loop; served from
 // app/ as plain modules (local tests) PAGE stays the token and nothing happens.
 import { S, on, sleep } from "./ui.js";
 
 export const PAGE = "@PAGE_FINGERPRINT@";
-const MARK = "oae-page-reload";
-// The URL this tab will reload: "/" and "/index.html" are the same file on the Link (the whole page, ~94 KB), so only
+const MARK = "oac-page-reload";
+// The URL this tab will reload: "/" and "/index.html" are the same file on Iris (the whole page, ~94 KB), so only
 // that one is fetched again. manifest.json and the icon are refreshed if they come.
 const shell = () => (location.pathname === "/index.html" ? "/index.html" : "/");
 const EXTRA = ["/manifest.json", "/icon-180.png"];
 const RETRY_MS = [700, 2000];
-const FETCH_MS = 6000; // a request the Link never answers (all connections busy) counts as failed
+const FETCH_MS = 6000; // a request Iris never answers (all connections busy) counts as failed
 
 // "none": nothing to do (no fingerprint on either side, or already tried for this one); "fresh": they match;
 // "reload": refresh the shell. tried: the fingerprint a reload was already attempted for in this tab, or null.
@@ -63,7 +63,7 @@ async function check() {
   for (const u of EXTRA) await refetch(u, 1);
   busy = false;
   if (!ok) {
-    if (window.oafeLoad) window.oafeLoad.fail();
+    if (window.oacLoad) window.oacLoad.fail();
     return;
   }
   try {

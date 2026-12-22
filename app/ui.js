@@ -19,12 +19,12 @@ export function parseXu(s) {
   return {
     state: +f[0], date: b(1), time: b(2), synced: b(3), rebooted: b(4), low: b(5), fault: +f[6], axisFaults: f[7],
     fitted: f[8], target: b(9), tgtRa: +f[10], tgtDec: +f[11],
-    unsaved: b(12), // v0.18 Drive: a settings change waits for the flash write (absent from older Drives: false)
-    // v0.20 Drive: home per axis ("1" set, "0" not, "-" not counted; axis-id order) and the setup lock ("0" ready, else the
-    // first missing: c date/time, s site, h home). Absent from older Drives: "", no lock info, nothing locked for it.
+    unsaved: b(12), // v0.18 Motus: a settings change waits for the flash write (absent from older Motus: false)
+    // v0.20 Motus: home per axis ("1" set, "0" not, "-" not counted; axis-id order) and the setup lock ("0" ready, else the
+    // first missing: c date/time, s site, h home). Absent from older Motus: "", no lock info, nothing locked for it.
     home: f[14] || "", lock: f[16] || "",
-    siteSet: f[15] === undefined ? null : f[15] === "1", // v0.20: a site set since this boot (null: an older Drive)
-    lcd: b(20), // m15 Drive (field 21): an LCD move runs, the Drive refuses the phone's moves meanwhile (absent from older Drives: false)
+    siteSet: f[15] === undefined ? null : f[15] === "1", // v0.20: a site set since this boot (null: an older Motus)
+    lcd: b(20), // m15 Motus (field 21): an LCD move runs, Motus refuses the phone's moves meanwhile (absent from older Motus: false)
   };
 }
 
@@ -39,8 +39,8 @@ export const L = {
   axis: (id) => L.noFault() && S.xu.fitted[id] === "1" && S.xu.axisFaults[id] === "0",
   idle: () => !!S.xu && S.xu.state === 0,
 };
-// Why GoTo, tracking or a sync is locked (homeOnly: Go home), as text; "" when it is not. The Drive's setup lock first, the
-// clock alone for an older Drive. The one helper for every refused start (bar, Point, Sync, Go home, Set home from solve).
+// Why GoTo, tracking or a sync is locked (homeOnly: Go home), as text; "" when it is not. Motus's setup lock first, the
+// clock alone for an older Motus. The one helper for every refused start (bar, Point, Sync, Go home, Set home from solve).
 export function lockText(homeOnly) {
   if (!S.xu) return "";
   if (homeOnly) return L.home() ? "" : t("lkHome");
@@ -148,7 +148,7 @@ export function setText(e, v) {
 export const gainOpt = (g) => [1, 2, 4, 8].reduce((a, x) => (x <= g ? x : a), 1);
 export const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)); // the one wait helper
 
-// A run folder's name on the card (the Link's core/Nights). New form: "<target>_<exp>s_x<gain>_n<count>_<start>", the start a
+// A run folder's name on the card (Iris's core/Nights). New form: "<target>_<exp>s_x<gain>_n<count>_<start>", the start a
 // 14-digit UTC time or Snnnn (NT = no target, auto50s = an Auto session), its files named after it: <name>.jpg, .fits, .txt.
 // Old form: "<HHMMSS|Snnnn>[_<target>]_<exp>s_x<gain>_n<count>", with stack.jpg, stack.fits and session.txt in it.
 const NEW_RUN = /^([A-Za-z0-9-]+)_(auto)?[\d.]+s_x\d+_n\d+_(?:\d{14}|S\d{4})(?:-\d+)?$/;
@@ -170,7 +170,7 @@ function timeoutSignal(ms, also) {
   else if (also) also.addEventListener("abort", () => c.abort(), { once: true });
   return c.signal;
 }
-// At most 2 API requests in flight, the rest queue (FIFO). The Link's httpd has 5 sockets and purges the least recently
+// At most 2 API requests in flight, the rest queue (FIFO). Iris's httpd has 5 sockets and purges the least recently
 // used one: the WebSocket, which only receives pushes, was closed ~1 s after 8 parallel GETs (3 keep it; the Camera page
 // opens with ~7). A stop or cancel POST and the lease-renewing status GETs (?run=, ?centre=) never wait behind slow
 // ones: they go first and may use a 3rd slot, a stop or cancel ahead of the lease GETs. A slot frees when the headers
@@ -202,7 +202,7 @@ const done = (o) => {
   else inFlight--;
   pump();
 };
-// A request that waited `ms` for its slot is dropped with a timeout error (a slow Link would otherwise pile up the
+// A request that waited `ms` for its slot is dropped with a timeout error (a slow Iris would otherwise pile up the
 // pollers' GETs and hold a Start or a setting behind them).
 const slot = (url, o, ms) => new Promise((go, fail) => {
   const q = o && o.long ? queues.long : isStop(o) || /[?&](run|centre)=/.test(url) ? queues.urgent : queues.normal;
@@ -220,7 +220,7 @@ const slot = (url, o, ms) => new Promise((go, fail) => {
 // Every request waits at most 8 s for its slot (a long one: its own timeout) and gets 8 s once it goes out (20 s for an
 // image, `img=1`; opts.ms sets another; the timer also covers the body); opts.signal aborts it too. read(r), when
 // given, reads the body inside the slot and its result is returned instead of the response. A thrown error (timeout,
-// abort, link down) reaches the caller. The bridge checks Host against its live IPs, republished within ~50 ms of a
+// abort, link down) reaches the caller. Iris checks Host against its live IPs, republished within ~50 ms of a
 // WiFi change: a 403 right after joining a hotspot is retried once.
 export async function fetchApi(url, opts, read) {
   const ms = (opts && opts.ms) || (/[?&]img=1/.test(url) ? 20000 : 8000);
@@ -235,8 +235,8 @@ export async function fetchApi(url, opts, read) {
     await slot(url, opts, lane ? ms : 8000);
     slotted = true;
     if (lane && lane.signal.aborted) throw new DOMException("aborted", "AbortError"); // STOP or a page change while queued
-    // X-OAFE-Id: this phone, for the Link's one-controlling-phone rule (pid.js); same origin, so no preflight.
-    const go = () => fetch(url, { ...opts, headers: { ...(opts && opts.headers), "X-OAFE-Id": pid }, signal: timeoutSignal(ms, signal) });
+    // X-OAC-Id: this phone, for Iris's one-controlling-phone rule (pid.js); same origin, so no preflight.
+    const go = () => fetch(url, { ...opts, headers: { ...(opts && opts.headers), "X-OAC-Id": pid }, signal: timeoutSignal(ms, signal) });
     let r = await go();
     if (r.status === 403) {
       await sleep(500);
@@ -266,7 +266,7 @@ export async function getJson(url) {
   }
 }
 // Which Frame presets pairs (the list's, or {exp, gain}) lack a master dark, and how long they take: {todo, skip,
-// secs}, or null. The card is read by the Link's own task: this phone's check gets its own seq (another phone's check
+// secs}, or null. The card is read by Iris's own task: this phone's check gets its own seq (another phone's check
 // waits its turn) and its answer is read back by it. (ses.js, camset.js, point.js)
 export async function darkCheck(pair) {
   const r = await postJson("/api/cam/darks", pair ? { check: true, ...pair } : { check: true });

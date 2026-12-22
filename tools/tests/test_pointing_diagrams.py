@@ -1,4 +1,4 @@
-"""Tests for tools/pointing_diagrams/diagrams.py: its Python twin of firmware/common/oafe_pointing gives the numbers the
+"""Tests for tools/pointing_diagrams/diagrams.py: its Python twin of firmware/common/oac_pointing gives the numbers the
 C++ gives (fixed tables below, printed from the C++ library and its test), the committed SVGs are its current output and
 each PNG has the size of a 2x render of its SVG (the PNG's pixels are not compared: Chrome builds differ).
 
@@ -18,14 +18,14 @@ _spec.loader.exec_module(D)
 REAL = [600, -900, 1200, -1500, 1800, -600]
 BIG = [7200, -7200, 7200, -7200, 7200, -7200]
 
-# delta(REAL, H, d, side) -> (dH, dD): firmware/link/test/test_core/test_oafe_pointing.cpp OafePointing.PythonTwinVectors
+# delta(REAL, H, d, side) -> (dH, dD): firmware/iris/test/test_core/test_oac_pointing.cpp OacPointing.PythonTwinVectors
 DELTA = [
     (0, 0, 1, 0.500000000000, -0.416666666667), (45, 30, 1, 0.038838706988, -0.014297739604),
     (-60, -40, -1, -0.529432634458, -0.266346035226), (150, 70, -1, 1.297583627216, 0.644337567297),
     (-170, 84, 1, 4.351540836516, -0.172689463331), (30, 88, 1, -6.673146233212, -0.144337567297),
     (100, -89, -1, -7.536762730364, 0.771345239451),
 ]
-# (terms, lst, ra, dec, side, skyRA, skyDec, rawRA, rawDec): skyFromRaw and rawFromSky of oafe_pointing (double),
+# (terms, lst, ra, dec, side, skyRA, skyDec, rawRA, rawDec): skyFromRaw and rawFromSky of oac_pointing (double),
 # including the pole clamp, the 2 degree cap (BIG) and the RA wrap
 SKY_RAW = [
     ("REAL", 77.7, 10, 20, 1, 9.755441846749, 20.149362165938, 10.245830013553, 19.852117150891),

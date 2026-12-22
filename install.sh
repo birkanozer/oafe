@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# OAFE installer for native Linux and macOS (not tested) (bash 3.2+). docs/installer.md
+# OAC installer for native Linux and macOS (not tested) (bash 3.2+). docs/installer.md
 #
 # From the repo folder:   bash install.sh [options]
-# Without the repo:       curl -fsSL https://raw.githubusercontent.com/birkanozer/oafe/dev/install.sh | bash
-#   (downloads the repo into a folder you pick, default ~/oafe, then runs this script from there)
+# Without the repo:       curl -fsSL https://raw.githubusercontent.com/birkanozer/openastrocam/dev/install.sh | bash
+#   (downloads the repo into a folder you pick, default ~/openastrocam, then runs this script from there)
 #
 # This script only finds or installs Python 3.10+ (Homebrew / your package manager, after asking) and makes the repo's
 # .venv; everything else (PlatformIO, config questions, build, flash) is tools/installer.py. Options go to it:
-# --check, --dry-run, --target drive|link|both, --defaults, --config FILE, --build-only, --flash, --release, --port P.
+# --check, --dry-run, --target motus|iris|both, --defaults, --config FILE, --build-only, --flash, --release, --port P.
 set -u
 
-OAFE_SLUG="birkanozer/oafe"
-OAFE_REPO_URL="${OAFE_REPO_URL:-https://github.com/$OAFE_SLUG.git}"
+OAC_SLUG="birkanozer/openastrocam"
+OAC_REPO_URL="${OAC_REPO_URL:-https://github.com/$OAC_SLUG.git}"
 
 say() { printf '%s\n' "$*"; }
 step() { # name status [hint]
@@ -121,7 +121,7 @@ run_installer() { # root args... ; questions read from the terminal
 local_main() { # root args...
     local root="$1"
     shift
-    say "OAFE installer: $root"
+    say "OAC installer: $root"
     if [ -x "$root/.venv/bin/python" ]; then
         step "Python environment (.venv)" "OK"
         PY="$root/.venv/bin/python"
@@ -152,17 +152,17 @@ local_main() { # root args...
 }
 
 latest_tag() {
-    curl -fsSL -H "User-Agent: oafe-installer" "https://api.github.com/repos/$OAFE_SLUG/releases/latest" 2>/dev/null |
+    curl -fsSL -H "User-Agent: oac-installer" "https://api.github.com/repos/$OAC_SLUG/releases/latest" 2>/dev/null |
         sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -n 1
 }
 
 fetch_tarball() { # url dest -> 0 when it holds the installer
     local tmp top
-    tmp="$(mktemp -d 2>/dev/null || mktemp -d -t oafe)"
+    tmp="$(mktemp -d 2>/dev/null || mktemp -d -t oac)"
     say "  downloading $1"
-    if curl -fsSL -H "User-Agent: oafe-installer" "$1" | tar -xzf - -C "$tmp" 2>/dev/null; then
+    if curl -fsSL -H "User-Agent: oac-installer" "$1" | tar -xzf - -C "$tmp" 2>/dev/null; then
         for top in "$tmp"/*; do
-            if [ -f "$top/tools/installer.py" ]; then
+            if [ -f "$top/firmware/iris/platformio.ini" ]; then
                 mv "$top" "$2" && rm -rf "$tmp" && return 0
             fi
         done
@@ -172,8 +172,8 @@ fetch_tarball() { # url dest -> 0 when it holds the installer
 }
 
 bootstrap_main() {
-    say "OAFE installer: getting the repository first."
-    ask "Folder for OAFE" "${OAFE_DIR:-$HOME/oafe}"
+    say "OAC installer: getting the repository first."
+    ask "Folder for OAC" "${OAC_DIR:-$HOME/openastrocam}"
     local dir="$REPLY"
     case "$dir" in "~"*) dir="$HOME${dir#\~}" ;; esac
     if [ -f "$dir/tools/installer.py" ]; then
@@ -182,17 +182,17 @@ bootstrap_main() {
             git -C "$dir" pull --ff-only
         fi
     elif [ -e "$dir" ] && [ -n "$(ls -A "$dir" 2>/dev/null)" ]; then
-        step "folder $dir" "FAILED" "it exists and is not an OAFE repository: pick another folder"
+        step "folder $dir" "FAILED" "it exists and is not an OAC repository: pick another folder"
         return 1
     elif command -v git >/dev/null 2>&1; then
         step "git clone into $dir" "installing"
-        git clone "$OAFE_REPO_URL" "$dir" || { step "git clone" "FAILED" "check the internet connection"; return 1; }
+        git clone "$OAC_REPO_URL" "$dir" || { step "git clone" "FAILED" "check the internet connection"; return 1; }
     else
         local tag
         tag="$(latest_tag)"
-        # A release older than the installer has no tools/installer.py: take the development branch then.
-        if ! { [ -n "$tag" ] && fetch_tarball "https://github.com/$OAFE_SLUG/archive/refs/tags/$tag.tar.gz" "$dir"; }; then
-            fetch_tarball "https://github.com/$OAFE_SLUG/archive/refs/heads/dev.tar.gz" "$dir" ||
+        # A release from before the OAC names has no firmware/iris: take the development branch then.
+        if ! { [ -n "$tag" ] && fetch_tarball "https://github.com/$OAC_SLUG/archive/refs/tags/$tag.tar.gz" "$dir"; }; then
+            fetch_tarball "https://github.com/$OAC_SLUG/archive/refs/heads/dev.tar.gz" "$dir" ||
                 { step "download" "FAILED" "install git or check the internet connection"; return 1; }
         fi
         step "source in $dir (no git: update by running this again)" "OK"

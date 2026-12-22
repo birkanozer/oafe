@@ -29,7 +29,7 @@
 <rect x="20" y="372" width="126" height="66" fill="#c9ced6" stroke="#555"/><rect x="20" y="438" width="126" height="8" fill="#bcd7f0" stroke="#5a8"/>
 <rect x="223" y="372" width="127" height="66" fill="#c9ced6" stroke="#555"/><rect x="223" y="438" width="127" height="8" fill="#bcd7f0" stroke="#5a8"/>
 <text x="130.0" y="92.0" font-size="15" fill="#fff" text-anchor="middle" font-weight="bold">ESP32-S3 CAM</text>
-<text x="130.0" y="108.0" font-size="11" fill="#fff" text-anchor="middle" font-weight="normal">OAFE Link</text>
+<text x="130.0" y="108.0" font-size="11" fill="#fff" text-anchor="middle" font-weight="normal">OAC Iris</text>
 <text x="220.0" y="137.0" font-size="12" fill="#fff" text-anchor="end" font-weight="normal">3V3</text>
 <text x="220.0" y="205.0" font-size="12" fill="#fff" text-anchor="end" font-weight="normal">GPIO2 (ADC1 ch 1)</text>
 <text x="220.0" y="273.0" font-size="12" fill="#fff" text-anchor="end" font-weight="normal">GND</text>

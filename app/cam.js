@@ -1,8 +1,8 @@
 // Camera page: the camera status (GET/POST /api/cam), the image with its overlays, Frame / Live, the view settings
-// sheet and the Framing card (the camera button's single shot is a session of one frame: ses.js). Frame (finder: Guide view) is the Link's loop of short RAW exposures
+// sheet and the Framing card (the camera button's single shot is a session of one frame: ses.js). Frame (finder: Guide view) is Iris's loop of short RAW exposures
 // (GET/POST /api/cam/frame): each comes as a stretched grey preview (?img=1, fetched when "frame" changes, one at a
 // time); the status GET (1 s, ?run= renews the loop's 15 s lease, ?centre= a leased Centre on target) carries the
-// histogram, Keep centred, Centre on target and the nudge result. Live is the MJPEG stream on the Link's
+// histogram, Keep centred, Centre on target and the nudge result. Live is the MJPEG stream on Iris's
 // second port (one viewer). The loop and the stream are stopped whenever this page is left or hidden. The imaging
 // session and the last stack are ses.js, guiding guide.js, the optics dropdown optics.js.
 import { t, errText } from "./text.js";
@@ -26,9 +26,9 @@ export const sesBusy = () => !!S.ses && (["metering", "exposing", "saving", "sta
 // The phone's UTC time for file names and DATE-OBS: "20261129T210304Z".
 export const utcNow = () => new Date().toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
 
-// Frame exposure and gain, kept per phone (the Link's loop takes them at start and on every change).
+// Frame exposure and gain, kept per phone (Iris's loop takes them at start and on every change).
 const fset = { exp: 2, gain: 8 };
-try { Object.assign(fset, JSON.parse(localStorage.getItem("oae-frame")) || {}); } catch (e) { /* defaults */ }
+try { Object.assign(fset, JSON.parse(localStorage.getItem("oac-frame")) || {}); } catch (e) { /* defaults */ }
 fset.gain = gainOpt(fset.gain); // a gain kept before the x8 cap (x16) shows as x8
 for (const [id, k, d] of [["frExp", "exp", "2"], ["frGain", "gain", "8"]]) {
   $(id).value = String(fset[k]);
@@ -94,7 +94,7 @@ async function poll() {
   const ne = (s.nudge && s.nudge.error) || "";
   if (ne && ne !== lastNudgeErr) nudgeMsg = t("frNudgeFail", errText(ne));
   lastNudgeErr = ne;
-  // the Link's Keep centred, while its loop runs at the eyepiece (at the finder it stays off: guiding does that job)
+  // Iris's Keep centred, while its loop runs at the eyepiece (at the finder it stays off: guiding does that job)
   if ($("frKeep") !== document.activeElement && s.loop === "running" && s.keep && !finder()) $("frKeep").checked = !!s.keep.on;
   frameImg();
   renderView();
@@ -123,7 +123,7 @@ async function frameImg() {
 }
 
 // One frame for Point's Arrived card and Camera view: the loop for its first preview, then off (no Keep centred).
-// ponytail: the Camera page's frame exposure and gain (oae-frame); no own picker for Point.
+// ponytail: the Camera page's frame exposure and gain (oac-frame); no own picker for Point.
 // -> {url (a blob URL; the caller revokes it), exp, gain} or {error}.
 export async function oneFrame() {
   const r = await postJson("/api/cam/frame", { start: true, exp: fset.exp, gain: fset.gain, keep: false });
@@ -147,13 +147,13 @@ export async function oneFrame() {
 function startStream() {
   if (mode !== "live" || streaming || !showing() || !camOk() || sesBusy()) return;
   streaming = true;
-  img.src = "http://" + location.hostname + ":" + cam.streamPort + "/stream?id=" + pid + "&" + Date.now(); // control only (the Link's prime rule)
+  img.src = "http://" + location.hostname + ":" + cam.streamPort + "/stream?id=" + pid + "&" + Date.now(); // control only (Iris's prime rule)
 }
 function stopStream() {
   clearTimeout(liveTimer);
   if (!streaming) return;
   streaming = false;
-  img.removeAttribute("src"); // aborts the request, so the bridge frees its one viewer slot
+  img.removeAttribute("src"); // aborts the request, so Iris frees its one viewer slot
 }
 img.onload = () => { if (mode === "live") liveTries = 0; };
 img.onerror = () => {
@@ -225,7 +225,7 @@ function renderView() {
   img.style.setProperty("--k", live || $("frAuto").checked ? 1 : stretchK());
   const tl = [];
   if (o && o.scale > 0) tl.push(t("camFov", o.fovW.toFixed(2), o.fovH.toFixed(2), o.scale.toFixed(2)) + (zoom > 1 && !live && !fin ? " · " + t("camZoom", zoom) : ""));
-  // The target's distance from centre on every frame (the Link carries the last Centre's solve by the field's shift);
+  // The target's distance from centre on every frame (Iris carries the last Centre's solve by the field's shift);
   // during a Centre's move, the solve's own offset.
   const going = f && f.loop === "running", off = going && typeof f.dist === "number" ? f.dist
     : c && typeof c.off === "number" && ["moving", "settling"].includes(c.state) ? c.off : null;
@@ -277,7 +277,7 @@ function keepText(k) {
   }
 }
 
-// The Link's histogram (64 bins of 4 ADU, fullest 1000) with its black and white points; with the page's own stretch
+// Iris's histogram (64 bins of 4 ADU, fullest 1000) with its black and white points; with the page's own stretch
 // the white line moves to where the preview now clips.
 function renderHist() {
   const h = f && f.hist;
@@ -294,7 +294,7 @@ function renderCam() {
   const no = !cam || (!cam.ok && cam.state !== "starting");
   $("camNo").hidden = !no;
   $("camAll").hidden = no;
-  $("camNoWhy").textContent = !cam ? t("noBridge") : t("camFailed", cam.error || "?");
+  $("camNoWhy").textContent = !cam ? t("noIris") : t("camFailed", cam.error || "?");
   if (no) {
     closeSet(false);
     stopStream();
@@ -317,7 +317,7 @@ function renderCam() {
 // A periodic refresh must not move a field or slider under the user's finger.
 const val = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
 
-// The Drive's last target as {label, id}: named as Point named it when that GoTo came from this page (a Centre's aim
+// Motus's last target as {label, id}: named as Point named it when that GoTo came from this page (a Centre's aim
 // reads back a few arcmin off the target, so the name holds within 0.5°), else RA/Dec of date with no id; null: none.
 // The target line and the session's target name (ses.js) both take it from here.
 export function targetOf() {
@@ -389,7 +389,7 @@ $("frStretch").oninput = () => { renderView(); renderHist(); };
 for (const [id, k] of [["frExp", "exp"], ["frGain", "gain"]])
   $(id).onchange = async (e) => {
     fset[k] = +e.target.value;
-    try { localStorage.setItem("oae-frame", JSON.stringify(fset)); } catch (er) { /* not kept */ }
+    try { localStorage.setItem("oac-frame", JSON.stringify(fset)); } catch (er) { /* not kept */ }
     if (!run) return;
     const r = await postJson("/api/cam/frame", { start: true, exp: fset.exp, gain: fset.gain }); // a running loop takes them
     noteMsg = r.status === 202 ? "" : t("camLoopFail", errText(r.j.error ?? r.status));
@@ -412,7 +412,7 @@ $("camAlertX").onclick = () => {
 $("frCentre").onclick = async () => {
   nudgeMsg = "";
   $("frCentre").disabled = true;
-  const r = await postJson("/api/cam/frame", { centre: true, lease: true, time: utcNow() }); // the Drive's target
+  const r = await postJson("/api/cam/frame", { centre: true, lease: true, time: utcNow() }); // Motus's target
   if (r.status === 202) centreRun = r.j.run || 0;
   else nudgeMsg = t("ctFailed", errText(r.j.error ?? r.status));
   poll();
@@ -434,7 +434,7 @@ for (const b of $("frNudge").querySelectorAll("button")) {
     if (b.disabled || e.button > 0) return;
     release();
     nudge(b);
-    held = { b, timer: setInterval(() => nudge(b), 400) }; // above the Link's 250 ms rate limit
+    held = { b, timer: setInterval(() => nudge(b), 400) }; // above Iris's 250 ms rate limit
   };
   b.onpointerup = b.onpointercancel = b.onpointerleave = release;
   b.onclick = (e) => { if (e.detail === 0) nudge(b); }; // a keyboard press: one nudge (a tap already sent its own)

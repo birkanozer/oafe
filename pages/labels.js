@@ -4,7 +4,7 @@
 
 // The header table's first rows, in this order (the label line, labelOf, names the same keys).
 export const LABEL_KEYS = ["OBJECT", "EXPTIME", "GAIN", "STACKCNT", "IMAGETYP", "FOCALLEN", "TELFOCAL", "EYEPFL", "BARLOW",
-  "CAMPOS", "OAFETEMP", "SWCREATE", "SKYMAG"];
+  "CAMPOS", "OACTEMP", "SWCREATE", "SKYMAG"];
 // Hidden (any case, anywhere in a key or a value) with GPS: our own site and sky-altitude keys.
 export const HIDDEN_KEYS = ["SITELAT", "SITELONG", "SKYALT", "SKYALTB"]; // the sky altitude hints at the latitude
 const HIDDEN_RE = new RegExp([...HIDDEN_KEYS, "GPS"].join("|"), "i");
@@ -26,8 +26,8 @@ function get(m, key) {
   const find = (k) => rows.find((r) => r.key.toUpperCase() === k.toUpperCase() && !leaks(r))?.value ?? undefined;
   const v = find(key);
   if (v !== undefined || m.kind !== "jpeg") return v;
-  if (key === "GAIN") return find("ISOSpeedRatings") / 100 || undefined; // the Link writes ISO = 100 x gain
-  if (key === "OBJECT" && String(find("Software") ?? "").startsWith("OAFE Link")) { // not a phone photo's caption
+  if (key === "GAIN") return find("ISOSpeedRatings") / 100 || undefined; // Iris writes ISO = 100 x gain
+  if (key === "OBJECT" && String(find("Software") ?? "").startsWith("OAC Iris")) { // not a phone photo's caption
     const d = String(find("ImageDescription") ?? "").split(",")[0]; // "<target|no target>, stack of 5, RA ..."
     return d && d !== "no target" ? d : undefined;
   }
@@ -56,12 +56,12 @@ export function labelOf(m) {
   if (barlow > 1) add("lblBarlow", `x${barlow}`); // 1 = none
   const focal = num(get(m, "FOCALLEN"));
   if (focal > 0) add("lblFocal", `${focal} mm`);
-  const temp = get(m, "OAFETEMP");
+  const temp = get(m, "OACTEMP");
   if (temp === "notemp") add("lblNoTemp"); else if (temp !== undefined) add("lblTemp", String(temp).replace(/^t/, ""));
   const sky = num(get(m, "SKYMAG"));
   if (sky > 0) add("lblSky", sky.toFixed(1));
   const sw = String(get(m, "SWCREATE") ?? "");
-  if (sw.startsWith("OAFE Link") && sw.length > 9) add("lblVersion", sw.slice(9).trim());
+  if (sw.startsWith("OAC Iris") && sw.length > 8) add("lblVersion", sw.slice(8).trim());
   if (m.name) add("lblFile", m.name);
   const head = parts.filter((x) => /^lbl(Target|NoTarget|ExpGain)$/.test(x.key));
   return { parts, group: `${object}|${expGain}`, head };

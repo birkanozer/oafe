@@ -16,17 +16,17 @@ let seed = 12345;
 const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
   t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const gauss = (mean, sd) => mean + sd * Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
-const link = (bitpix) => [{ key: "SWCREATE", value: "OAFE Link 0.22.0" }, { key: "BITPIX", value: bitpix }];
+const iris = (bitpix) => [{ key: "SWCREATE", value: "OAC Iris 0.22.0" }, { key: "BITPIX", value: bitpix }];
 const plain = [{ key: "BITPIX", value: -32 }];
 const img = (w, h, data, planes) => ({ w, h, data: Float32Array.from(data), ...(planes ? { planes } : {}) });
 const sorted = (a) => Float32Array.from(a).sort();
 
 // units
 out.units = {
-  frame: C.unitOf(link(16)), stack: C.unitOf(link(-32)), foreign: C.unitOf([{ key: "BITPIX", value: 16 }]),
+  frame: C.unitOf(iris(16)), stack: C.unitOf(iris(-32)), foreign: C.unitOf([{ key: "BITPIX", value: 16 }]),
   foreign32: C.unitOf([{ key: "SWCREATE", value: "Other 1.0" }, { key: "BITPIX", value: -32 }]),
-  frameAdu: C.prepare(img(1, 1, [25600]), link(16), { bayer: "auto" }).data[0],
-  stackAdu: C.prepare(img(1, 1, [0.4]), link(-32), { bayer: "auto" }).data[0],
+  frameAdu: C.prepare(img(1, 1, [25600]), iris(16), { bayer: "auto" }).data[0],
+  stackAdu: C.prepare(img(1, 1, [0.4]), iris(-32), { bayer: "auto" }).data[0],
   foreignVal: C.prepare(img(1, 1, [25600]), [{ key: "BITPIX", value: 16 }], { bayer: "auto" }).data[0],
   bottomUp: [C.bottomUp([]), C.bottomUp([{ key: "ROWORDER", value: "TOP-DOWN" }]), C.bottomUp([{ key: "ROWORDER", value: "BOTTOM-UP" }])],
 };
@@ -136,7 +136,7 @@ for (const p of ["RGGB", "BGGR", "GRBG", "GBRG"]) {
 {
   const w = 1280, h = 948, d = new Float32Array(w * h);
   for (let i = 0; i < d.length; i++) d[i] = gauss(30 * 256, 600);
-  const cards = [...link(16), { key: "BAYERPAT", value: "GRBG" }, { key: "ROWORDER", value: "TOP-DOWN" }];
+  const cards = [...iris(16), { key: "BAYERPAT", value: "GRBG" }, { key: "ROWORDER", value: "TOP-DOWN" }];
   const t0 = performance.now();
   const p = C.prepare({ w, h, data: d }, cards, { bayer: "auto" });
   const st = C.stats(p), s = C.autoStretch(st);

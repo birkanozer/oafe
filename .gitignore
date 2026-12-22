@@ -5,27 +5,29 @@
 
 # PlatformIO build output
 .pio/
-firmware/drive/.pio/
-firmware/link/.pio/
-# OAFE Link (Arduino on ESP-IDF): the sdkconfig the build writes from sdkconfig.defaults and the downloaded components
+firmware/motus/.pio/
+firmware/iris/.pio/
+# OAC Iris (Arduino on ESP-IDF): the sdkconfig the build writes from sdkconfig.defaults and the downloaded components
 # (their versions are pinned by the committed dependencies.lock)
-firmware/link/sdkconfig.esp32s3cam*
-firmware/link/managed_components/
+firmware/iris/sdkconfig.esp32s3cam*
+firmware/iris/managed_components/
 
-# The old folder names (up to v0.16): what stays there after a pull is local only (move your local configs, see
-# CHANGELOG)
+# The folders the parts had before the OAC rename (and before v0.16): what stays there after a pull is local only
+# (move your local configs, see CHANGELOG)
 firmware/robin/
 firmware/esp32/
+firmware/link/
+firmware/drive/
 
 # Factory flash image of the board: local only
 backup/
 
-# OAFE Link secrets (CA keys, WiFi credentials) and its local user config
-firmware/link/include/Configuration_bridge_local.hpp*
-firmware/link/certs/*.key
+# OAC Iris secrets (CA keys, WiFi credentials) and its local user config
+firmware/iris/include/Configuration_iris_local.hpp*
+firmware/iris/certs/*.key
 .env
 .env.*
-# Bench scripts' local values (WiFi name, Link IP, paths): plans/<slug>/bench/local.env.example is the template
+# Bench scripts' local values (WiFi name, Iris IP, paths): plans/<slug>/bench/local.env.example is the template
 plans/**/bench/local.env
 
 # The Pages calculator's OpenNGC table: built by .github/workflows/pages.yml for the site only (tools/make_pages_ngc.py)

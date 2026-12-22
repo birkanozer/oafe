@@ -15,7 +15,7 @@ DRIVER = """import * as B from "./bench.js";
 import { t } from "./text.js";
 const { op, args, fetchMode } = JSON.parse(process.argv[2]);
 const bodies = { empty: [], one: [JSON.parse(process.argv[3] || "null")], mixed: [{ junk: 1 }, 5, null, JSON.parse(process.argv[3] || "null")],
-  object: { meth: "oafe-measure 1" } };
+  object: { meth: "oac-measure 1" } };
 globalThis.fetch = async () => {
   if (fetchMode === "throw") throw new Error("offline");
   if (fetchMode === "404") return { ok: false, json: async () => [] };
@@ -28,10 +28,10 @@ console.log(JSON.stringify(await f(...args)));
 
 
 def rec(label="M42 2026-11-29", exp=10, gain=4, frames=20, cls="dso", kind="stack", lim=0.8, fwhm=9.4, snr=8.0, **rig):
-    r = dict(aperture=76, telFocal=700, eyepFl=12.5, barlow=1, camLens=3.6, camPos="eyepiece", camera="OAFE OV5640",
+    r = dict(aperture=76, telFocal=700, eyepFl=12.5, barlow=1, camLens=3.6, camPos="eyepiece", camera="OAC OV5640",
              scale=2.5)
     r.update(rig)
-    return dict(meth="oafe-measure 1", label=label, kind=kind, cls=cls, rig=r,
+    return dict(meth="oac-measure 1", label=label, kind=kind, cls=cls, rig=r,
                 cond=dict(sqm=20.4, sqmFlags=[], temp=20, latBand=50, altBand="30-40", moon=False, date="2026-11-29"),
                 set=dict(exp=exp, gain=gain, frames=frames, total=exp * frames),
                 meas=dict(stars=40, fwhmPx=3.1, fwhmArcsec=fwhm, undersampled=False, bg=12.5, noise=1.7, snr=snr,

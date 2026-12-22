@@ -35,7 +35,7 @@ AUDIT = os.environ.get("SHOT_AUDIT") == "1"
 LANGS = os.environ.get("SHOT_LANGS", "en,tr,fr,de,es" if AUDIT else "en").split(",")
 SIZES = [tuple(map(int, x.split("x"))) for x in
          os.environ.get("SHOT_SIZES", "375x812,390x844,430x932,360x800" if AUDIT else "375x812").split(",")]
-prof = tempfile.mkdtemp(prefix="oafe-shots-")
+prof = tempfile.mkdtemp(prefix="oac-shots-")
 proc = subprocess.Popen([EDGE, "--headless=new", "--disable-gpu", "--no-first-run", "--hide-scrollbars", "--lang=en-US",
                          "--remote-debugging-port=%d" % PORT, "--user-data-dir=" + prof, "about:blank"],
                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -183,7 +183,7 @@ try:
             urllib.request.urlopen(base + "/mocklx?cmd=" + urllib.request.quote(cmd) + "&reply=" + urllib.request.quote(reply)).read()
         ws.send("Page.navigate", url=base + "/manifest.json")
         time.sleep(0.4)
-        ws.js("localStorage.clear(); localStorage.setItem('oae-lang', %r)" % lang)
+        ws.js("localStorage.clear(); localStorage.setItem('oac-lang', %r)" % lang)
         ws.events.clear()
         ws.send("Page.navigate", url=base + "/#" + job["page"])
         time.sleep(job.get("wait", 4))

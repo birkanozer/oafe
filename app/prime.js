@@ -1,19 +1,19 @@
-// One controlling phone (firmware/link/src/core/Prime.hpp, plans/m12-prime-phone/design.md): the first phone to connect
+// One controlling phone (firmware/iris/src/core/Prime.hpp, plans/m12-prime-phone/design.md): the first phone to connect
 // controls the mount, the others watch (read, STOP, ask to take control). GET /api/prime gives this phone's own role
 // (by its id, pid.js); the prm push says when anything changed (n) and carries the take countdown and the last
-// Stellarium move. A Link before this rule answers 404: the page acts as the controlling phone.
+// Stellarium move. An Iris before this rule answers 404: the page acts as the controlling phone.
 import { t } from "./text.js";
 import { $, on, emit, ask, closeAsk, fetchApi, postJson } from "./ui.js";
 import { onLink } from "./lx.js";
 import { pushed } from "./push.js";
 
-// A watcher until the Link answers (no clock set or other command goes out as one); a Link before this rule (404): prime.
+// A watcher until Iris answers (no clock set or other command goes out as one); an Iris before this rule (404): prime.
 const P = { role: "watch", has: false, live: false, take: 0, mine: false, stel: null };
 let n = -1; // the push's change counter last seen
 let note = ""; // after a take: refused or busy
 let asking = false; // the prime's prompt is open
 let seenStel = 0; // the Stellarium notice dismissed (its n)
-let known = false; // the Link has told this phone its role (a push alone never opens the prompt)
+let known = false; // Iris has told this phone its role (a push alone never opens the prompt)
 let dismissed = false; // the prime closed the prompt (Cancel): not asked again until this request ends
 
 export const watching = () => P.role === "watch";
@@ -35,7 +35,7 @@ async function refresh() {
   let j = null;
   try {
     const r = await fetchApi("/api/prime", { cache: "no-store" });
-    j = r.status === 404 ? { role: "prime" } : r.ok ? await r.json() : null; // 404: a Link before this rule
+    j = r.status === 404 ? { role: "prime" } : r.ok ? await r.json() : null; // 404: an Iris before this rule
   } catch (e) {
     return; // no reply: keep the last
   }
@@ -44,7 +44,7 @@ async function refresh() {
   apply(j);
 }
 
-// The controlling phone is asked; no answer hands control over when the Link's window ends.
+// The controlling phone is asked; no answer hands control over when Iris's window ends.
 async function prompt() {
   asking = true;
   const v = await ask(t("prAsk", P.take), t("prKeep"), t("prGive"));
@@ -87,7 +87,7 @@ on("push:prm", (b) => {
   apply({ has: b.has, live: b.live, take: b.take, stel: b.stel });
 });
 onLink((up) => up && refresh());
-// Without pushes (a Link before them, no socket) and while this phone waits for an answer (the GET renews its request).
+// Without pushes (an Iris before them, no socket) and while this phone waits for an answer (the GET renews its request).
 setInterval(() => {
   if (!document.hidden && (P.mine || !pushed("prm"))) refresh();
 }, 2000);

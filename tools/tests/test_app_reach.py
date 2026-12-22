@@ -1,6 +1,6 @@
 """app/reachplan.js (the phone's reach filter: objects.bin loader, optics adapter, matrix, night scan, preset pick,
 session plan, card fit) under node, on top of app/reach.js (the byte copy of pages/reach.js). The loader is checked
-against firmware/link/tools/reach_estimate.py's load() on a v2 objects.bin built by make_objects.py from its made-up
+against firmware/iris/tools/reach_estimate.py's load() on a v2 objects.bin built by make_objects.py from its made-up
 fixture rows. Skipped without node. Every object below is made up."""
 import csv
 import io
@@ -16,7 +16,7 @@ import tempfile
 import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-sys.path.insert(0, os.path.join(ROOT, "firmware", "link", "tools"))
+sys.path.insert(0, os.path.join(ROOT, "firmware", "iris", "tools"))
 import reach_estimate as R  # noqa: E402
 import make_objects  # noqa: E402
 
@@ -208,7 +208,7 @@ class ReachPlan(unittest.TestCase):
         files["v1"] = ver(1)
         files["v3"] = ver(3)
         files["short"] = good[:30]
-        files["magic"] = b"OAFEOBJ2" + good[8:]
+        files["magic"] = b"OACNOBJ2" + good[8:]
         files["truncated"] = good[:-5]  # the header's byte count no longer matches
         files["oversized"] = good + b"\0" * 7
         big = bytearray(good + b"\0" * 7)
@@ -309,7 +309,7 @@ class ReachPlan(unittest.TestCase):
         self.assertEqual(p["shootS"], 250)
 
     def test_plan_short_frames(self):
-        p = self.out["plan"]["fast"]  # 2 s frames take 4.7 s each; the Link's 999 frames come before 3 h
+        p = self.out["plan"]["fast"]  # 2 s frames take 4.7 s each; Iris's 999 frames come before 3 h
         self.assertEqual(p["frames"], 999)
         self.assertTrue(p["capped"])
         self.assertAlmostEqual(p["shootS"], 999 * 4.7)
@@ -334,7 +334,7 @@ class ReachPlan(unittest.TestCase):
         self.assertEqual(self.out["reachable"], [False, False, True, False])
 
     def test_types_match_core(self):
-        with open(os.path.join(ROOT, "firmware", "link", "src", "core", "Objects.cpp"), encoding="utf-8") as f:
+        with open(os.path.join(ROOT, "firmware", "iris", "src", "core", "Objects.cpp"), encoding="utf-8") as f:
             src = f.read()
         body = re.search(r"kTypes\[\] = \{(.*?)\};", src, re.S).group(1)
         self.assertEqual(self.out["types"], re.findall(r'"([^"]*)"', body))

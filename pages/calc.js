@@ -7,7 +7,7 @@ import { init, t, lang } from "./text.js";
 const $ = (id) => document.getElementById(id);
 const LIST_MAX = 100;
 const PLAN_ROW_MS = 15 * 60000; // one planner row per quarter hour
-const DATE_KEY = "oafe-calc-date"; // the planned date, kept for this tab only (sessionStorage)
+const DATE_KEY = "oac-calc-date"; // the planned date, kept for this tab only (sessionStorage)
 const DATE_RE = /^(19\d\d|[2-9]\d{3})-(\d{2})-(\d{2})$/;
 
 let objs = null, dataErr = "";
@@ -279,7 +279,7 @@ $("rig").addEventListener("change", calculate); // Bortle, SQM, optics: recount 
 const kept = Rig.stored();
 Rig.fill(Object.assign({}, M.DEFAULTS, kept));
 for (const k of ["lat", "lon"]) if (kept[k] != null) $(k).value = kept[k];
-const measured = M.skyOfQuery(location.search); // "?sky=<sqm>[&floor=1]" from the Link page's session list
+const measured = M.skyOfQuery(location.search); // "?sky=<sqm>[&floor=1]" from Iris page's session list
 if (measured !== null) Rig.setMeasured(measured);
 let keptDate = null;
 try { keptDate = sessionStorage.getItem(DATE_KEY); } catch (e) { /* blocked */ }

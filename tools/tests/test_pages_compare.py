@@ -71,9 +71,9 @@ def fits(cards, data, pad=True):
 W, H = 64, 48
 
 
-def link(bitpix, extra=()):
+def iris(bitpix, extra=()):
     return [card("SIMPLE", "T"), card("BITPIX", bitpix), card("NAXIS", 2), card("NAXIS1", W), card("NAXIS2", H),
-            text("SWCREATE", "OAFE Link 0.22.0"), text("ROWORDER", "TOP-DOWN"), *extra]
+            text("SWCREATE", "OAC Iris 0.22.0"), text("ROWORDER", "TOP-DOWN"), *extra]
 
 
 @unittest.skipUnless(shutil.which("node"), "node not found: the compare worker tests cannot run")
@@ -82,9 +82,9 @@ class CompareWorker(unittest.TestCase):
     def setUpClass(cls):
         n = W * H
         noise = [(i * 7919) % 101 for i in range(n)]
-        stack = fits(link(-32, [text("BAYERPAT", "GRBG"), card("SITELAT", 0.5), card("SITELONG", -25.5)]),
+        stack = fits(iris(-32, [text("BAYERPAT", "GRBG"), card("SITELAT", 0.5), card("SITELONG", -25.5)]),
                      struct.pack(">%df" % n, *(0.1 + 0.02 * v / 101 for v in noise)))
-        frame = fits(link(16, [text("BAYERPAT", "GRBG")]),
+        frame = fits(iris(16, [text("BAYERPAT", "GRBG")]),
                      struct.pack(">%dh" % n, *((25 + v % 13) << 8 for v in noise)))
         with tempfile.TemporaryDirectory() as d:
             for f in ("compare.worker.js", "fits.js", "exif.js", "imgcore.js", "measure.js"):
@@ -111,7 +111,7 @@ class CompareWorker(unittest.TestCase):
         self.assertIn("SWCREATE", [c["key"] for c in s["cards"]])
         self.assertTrue(self.j["siteHidden"])
 
-    def test_add_two_link_linked_cls(self):
+    def test_add_two_iris_linked_cls(self):
         s, f = self.j["stack"], self.j["frame"]
         self.assertTrue(f["ok"])
         self.assertEqual((f["unit"], f["cls"]), ("adu", "adu"))

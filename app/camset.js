@@ -16,7 +16,7 @@ const val = (id, v) => { if (document.activeElement !== $(id) && v !== undefined
 
 // ---- Frame presets ----
 function renderDarks() {
-  if (!darks) return void ($("darkSum").textContent = t("noBridge"));
+  if (!darks) return void ($("darkSum").textContent = t("noIris"));
   val("darkPairs", darks.pairs);
   val("darkFrames", darks.frames);
   const pairs = (darks.pairs || "").split(",").map((p) => p.trim()).filter(Boolean), have = (darks.chk && darks.chk.have) || "";
@@ -75,7 +75,7 @@ function calRow([pos, name]) {
     el("div", { class: "name" }, t(name === "posFinder" ? "posFinderT" : "posEyepieceT"), el("span", { class: "meta" }, meta.join(" · "))),
     el("div", { class: "acts" }, el("button", { type: "button", disabled: !here || calib, onclick: calibrate }, t("gdCal"))));
 }
-// The measured DEC backlash (ms of guide pulse) as DEC slew microsteps for the Drive's decbl row: the guide rate in px/s
+// The measured DEC backlash (ms of guide pulse) as DEC slew microsteps for Motus's decbl row: the guide rate in px/s
 // times the scale in arcsec/px is the pulse rate in arcsec/s, then the mount's steps per degree. null without a
 // calibration, the rows or a value.
 function blSteps() {
@@ -93,7 +93,7 @@ function renderGuide() {
   if (off) {
     $("gdCals").replaceChildren();
     calKey = "";
-    return void ($("gdSetMsg").textContent = t("noBridge"));
+    return void ($("gdSetMsg").textContent = t("noIris"));
   }
   const key = JSON.stringify([g.cals, g.position, g.state, getLang()]);
   if (key !== calKey) { // rebuilt only when it changes, so a tap on Calibrate is never lost to a redraw
@@ -130,7 +130,7 @@ async function guidePost(body, ok = 200) {
 }
 // The stored loop exposure and gain are used; the date names the calibration (the phone's UTC).
 const calibrate = () => guidePost({ calibrate: true, time: utcNow() }, 202);
-// One tap: the measured DEC backlash into the Drive's DEC backlash row (GoTos, jogs; the guide pulses already use it).
+// One tap: the measured DEC backlash into Motus's DEC backlash row (GoTos, jogs; the guide pulses already use it).
 $("gdBlApply").onclick = async () => {
   const b = blSteps();
   if (!b || b.clamped || !link.up) return;

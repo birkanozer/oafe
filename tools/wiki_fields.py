@@ -22,7 +22,7 @@ PAGES = {"status": "Status", "point": "Point", "adjust": "Adjust",
 NAMES = {"help_stState": "State (big line)", "help_stFlags": "Synced / Target line",
          "help_adTabs": "Axis tabs", "help_afPlot": "Autofocus curve", "help_pad": "Pad (nine buttons)",
          "help_adHomeAx": "Set home for (axis)",
-         "help_fcOut": "In − / Out +", "help_updVersion": "This Link / latest release",
+         "help_fcOut": "In − / Out +", "help_updVersion": "This Iris / latest release",
          "help_sdInfo": "Card size and free space", "help_catInfo": "Catalog on the card",
          "help_sdCheck": "Folder check", "help_gdGraph": "Guide graph", "help_optPresets": "Preset list",
          "help_gdBlApply": "Use as DEC backlash", "help_camMode": "Frame / Live", "help_hist": "Histogram", "help_gdRms": "RMS line", "help_slvUseScale": "Use measured", "help_pmOff": "Turn off / Turn on"}

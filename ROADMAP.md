@@ -5,7 +5,7 @@ milestone with its own plan) when it is picked.
 
 ## Hardware
 
-- **Camera "Link 2" (user 2026-12-07: kept as a plan, nothing ordered; after the software binning results; moved here from BACKLOG 2026-12-10).**
+- **Camera "Iris 2" (user 2026-12-07: kept as a plan, nothing ordered; after the software binning results; moved here from BACKLOG 2026-12-10).**
   - ESP32-P4 with a Sony IMX462 / IMX290 (2.9 µm, ~1-2.7 e- read noise against the OV5640's ~13 e-, 12-bit,
     4.3x the pixel area). Boards: Waveshare ESP32-P4-NANO / P4-WIFI6 (32 MB PSRAM, ESP32-C6 WiFi over SDIO via
     esp_hosted with softAP examples, ~30 Mbps, 2-lane CSI, 15-pin FPC, TF slot). No IMX290/462 driver exists for
@@ -18,7 +18,7 @@ milestone with its own plan) when it is picked.
     purchase (~$70-90): a P4-NANO or P4-WIFI6 kit (check the chip revision; bring up the bundled OV5647 first) and an
     Arducam B0647 (IMX290, 15-pin) or B0423 (IMX462, 22-pin + 22->15 cable), no Pivariety SKUs (bridge chip). Optional:
     a Pi Zero 2 W to measure the IMX462's real long-exposure limit under Linux before writing the P4 driver.
-  - Alternative to weigh (not chosen): the Link on a Raspberry Pi Zero 2 W. `src/core` (~19.5k of 38.8k lines, C++17,
+  - Alternative to weigh (not chosen): OAC Iris (the camera module) on a Raspberry Pi Zero 2 W. `src/core` (~19.5k of 38.8k lines, C++17,
     host-tested) ports as is; `hw/` and `net/` are rewritten (libcamera, files, NetworkManager, `/dev/serial0`, a small
     HTTP server); mainline Linux drives the IMX462. Costs: ~30 s boot, SD corruption on power cuts (read-only root),
     a different install and signed-update story, 0.6-2.5 W. Arduino-class boards are too small or carry worse sensors;

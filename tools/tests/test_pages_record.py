@@ -23,11 +23,11 @@ def cards(**kv):
     return [{"key": k.replace("_", "-"), "value": v, "comment": ""} for k, v in kv.items() if v is not None]
 
 
-def link(**kv):
+def iris(**kv):
     base = dict(OBJECT="M42", EXPTIME=10, GAIN=4, STACKCNT=20, IMAGETYP="LIGHT", FOCALLEN=600, APTDIA=76,
                 TELFOCAL=700, EYEPFL=12.5, BARLOW=1, CAMLENS=3.6, CAMPOS="eyepiece", PIXSCALE=2.5,
-                INSTRUME="OAFE OV5640", OAFETEMP="t20", SKYMAG=20.4, SKYFLAG="moon", SKYZP=18.3,
-                SKYMETH="oafe-sky 1", SKYALT=37, SKYALTB=30, DATE_OBS="2026-11-29T21:03:04")
+                INSTRUME="OAC OV5640", OACTEMP="t20", SKYMAG=20.4, SKYFLAG="moon", SKYZP=18.3,
+                SKYMETH="oac-sky 1", SKYALT=37, SKYALTB=30, DATE_OBS="2026-11-29T21:03:04")
     base.update(kv)
     return cards(**base)
 
@@ -83,7 +83,7 @@ class RecordTest(unittest.TestCase):
         return json.loads(r.stdout)
 
     def rec(self, meas=MEAS, typed=None, kind="fits", **kv):
-        return self.js("recordOf", link(**kv), meas, typed or {}, kind)
+        return self.js("recordOf", iris(**kv), meas, typed or {}, kind)
 
     def match(self, a, b, view=1, tol=None):
         return self.js("match", a, b, view, tol or {})
@@ -92,11 +92,11 @@ class RecordTest(unittest.TestCase):
 
     def test_record_fields(self):
         r = self.rec()
-        self.assertEqual(r["meth"], "oafe-measure 1")
+        self.assertEqual(r["meth"], "oac-measure 1")
         self.assertEqual(r["kind"], "stack")
         self.assertEqual(r["cls"], "dso")
         self.assertEqual(r["rig"], dict(aperture=76, telFocal=700, eyepFl=12.5, barlow=1, camLens=3.6, camPos="eyepiece",
-                                        camera="OAFE OV5640", scale=2.5))
+                                        camera="OAC OV5640", scale=2.5))
         self.assertEqual(r["set"], dict(exp=10, gain=4, frames=20, total=200))
         self.assertEqual(r["cond"], dict(sqm=20.4, sqmFlags=["moon"], temp=20, latBand=None, altBand="30-40", moon=True,
                                          date="2026-11-29"))
@@ -109,14 +109,14 @@ class RecordTest(unittest.TestCase):
 
     def test_sky_test_version(self):
         self.assertIsNone(self.rec()["benchver"])
-        self.assertEqual(self.rec(BENCHVER="oafe-bench 1")["benchver"], "oafe-bench 1")
+        self.assertEqual(self.rec(BENCHVER="oac-bench 1")["benchver"], "oac-bench 1")
         # a JPEG's UserComment carries it as a field of the same name
-        j = self.js("recordOf", [{"key": "BENCHVER", "value": "oafe-bench 1"}], None, {}, "jpeg")
-        self.assertEqual(j["benchver"], "oafe-bench 1")
-        a, b = self.rec(BENCHVER="oafe-bench 1"), self.rec(BENCHVER="oafe-bench 1")
+        j = self.js("recordOf", [{"key": "BENCHVER", "value": "oac-bench 1"}], None, {}, "jpeg")
+        self.assertEqual(j["benchver"], "oac-bench 1")
+        a, b = self.rec(BENCHVER="oac-bench 1"), self.rec(BENCHVER="oac-bench 1")
         for view in (1, 2, 3):
             self.assertTrue(self.match(a, b, view)["ok"], view)
-            self.assertFalse(self.match(a, self.rec(BENCHVER="oafe-bench 2"), view)["ok"], view)
+            self.assertFalse(self.match(a, self.rec(BENCHVER="oac-bench 2"), view)["ok"], view)
         self.assertTrue(self.match(self.rec(), self.rec())["ok"])  # not tests: unaffected
         self.assertTrue(self.match(a, self.rec())["ok"])  # a test beside an ordinary image: no version to compare
 
@@ -142,9 +142,9 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(self.rec(SKYALT=37, SKYALTB=None)["cond"]["altBand"], "30-40")
         self.assertEqual(self.rec(SKYALT=None, SKYALTB=60)["cond"]["altBand"], "60-70")
         self.assertIsNone(self.rec(SKYALT=None, SKYALTB=None)["cond"]["altBand"])
-        c = self.rec(OAFETEMP="notemp", SKYMAG=None, SKYFLAG=None)["cond"]
+        c = self.rec(OACTEMP="notemp", SKYMAG=None, SKYFLAG=None)["cond"]
         self.assertEqual((c["temp"], c["sqm"], c["sqmFlags"], c["moon"]), (None, None, [], False))
-        self.assertEqual(self.rec(OAFETEMP="t-5")["cond"]["temp"], -5)
+        self.assertEqual(self.rec(OACTEMP="t-5")["cond"]["temp"], -5)
 
     def test_site_never_in_record(self):
         site = dict(SITELAT=41.5037, SITELONG=-5.2517, GPSLatitude=41.5037, LAT_OBS=41.5037, LONG_OBS=-5.2517,
@@ -159,7 +159,7 @@ class RecordTest(unittest.TestCase):
         self.assertNotIn("41.5037", json.dumps(r2))
 
     def test_typed_values(self):
-        no = link(APTDIA=None, TELFOCAL=None, EYEPFL=None, BARLOW=None, CAMLENS=None, CAMPOS=None, INSTRUME=None)
+        no = iris(APTDIA=None, TELFOCAL=None, EYEPFL=None, BARLOW=None, CAMLENS=None, CAMPOS=None, INSTRUME=None)
         r = self.js("recordOf", no, MEAS, dict(aperture=76, telFocal=700, lat=41.5037, cls="planet"), "fits")
         self.assertEqual(r["rig"]["aperture"], 76)
         self.assertEqual(sorted(r["typed"]), ["aperture", "lat", "telFocal"])
@@ -167,7 +167,7 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(r["cond"]["latBand"], 40)  # rounded to 5 degrees, never the typed value
         self.assertNotIn("41.5037", json.dumps(r))
         # a card in the file wins over a typed value and is not listed as typed
-        r = self.js("recordOf", link(), MEAS, dict(aperture=102), "fits")
+        r = self.js("recordOf", iris(), MEAS, dict(aperture=102), "fits")
         self.assertEqual((r["rig"]["aperture"], r["typed"]), (76, []))
 
     # ---- matching ----
@@ -176,7 +176,7 @@ class RecordTest(unittest.TestCase):
         a = self.rec()
         self.assertEqual(self.match(a, self.rec()), dict(ok=True, unknown=["lat"]))  # no latitude typed yet
         for k, v in (("EYEPFL", 25), ("APTDIA", 102), ("TELFOCAL", 600), ("BARLOW", 2), ("CAMLENS", 4), ("CAMPOS", "prime"),
-                     ("INSTRUME", "OAFE X")):
+                     ("INSTRUME", "OAC X")):
             self.assertFalse(self.match(a, self.rec(**{k: v}))["ok"], k)
         self.assertFalse(self.match(a, self.rec(EYEPFL=None))["ok"])  # one has a value, the other none
 
@@ -187,7 +187,7 @@ class RecordTest(unittest.TestCase):
         self.assertTrue(self.match(a, b)["ok"])  # default 0.5
 
     def test_unknown_conditions_match_with_question_mark(self):
-        a, b = self.rec(), self.rec(SKYMAG=None, SKYFLAG=None, OAFETEMP="notemp", SKYALT=None, SKYALTB=None)
+        a, b = self.rec(), self.rec(SKYMAG=None, SKYFLAG=None, OACTEMP="notemp", SKYALT=None, SKYALTB=None)
         self.assertEqual(self.match(a, b), dict(ok=True, unknown=["sqm", "temp", "lat", "alt"]))
         self.assertEqual(self.match(b, a)["unknown"], ["sqm", "temp", "lat", "alt"])
         only = self.rec(SKYMAG=None, SKYFLAG=None)
@@ -202,7 +202,7 @@ class RecordTest(unittest.TestCase):
         self.assertFalse(self.match(self.rec(SKYMAG=19.6, SKYFLAG=None), f)["ok"])
 
     def test_temperature(self):
-        t = lambda c: self.rec(OAFETEMP="t%d" % c)
+        t = lambda c: self.rec(OACTEMP="t%d" % c)
         self.assertTrue(self.match(t(5), t(10))["ok"])
         self.assertTrue(self.match(t(0), t(5))["ok"])
         self.assertFalse(self.match(t(0), t(10))["ok"])
@@ -210,7 +210,7 @@ class RecordTest(unittest.TestCase):
         self.assertTrue(self.match(t(5), t(15), 1, dict(temp=10))["ok"])
 
     def test_latitude_and_altitude(self):
-        typed = lambda lat, **kv: self.js("recordOf", link(**kv), MEAS, dict(lat=lat), "fits")
+        typed = lambda lat, **kv: self.js("recordOf", iris(**kv), MEAS, dict(lat=lat), "fits")
         self.assertTrue(self.match(typed(40), typed(44))["ok"])
         self.assertFalse(self.match(typed(40), typed(50))["ok"])
         self.assertFalse(self.match(self.rec(SKYALT=37, SKYALTB=None), self.rec(SKYALT=None, SKYALTB=60))["ok"])
@@ -227,8 +227,8 @@ class RecordTest(unittest.TestCase):
         self.assertTrue(self.match(a, self.rec(STACKCNT=40))["ok"])
         self.assertFalse(self.match(a, self.rec(STACKCNT=41))["ok"])
         self.assertTrue(self.match(a, self.rec(STACKCNT=10))["ok"])
-        self.assertFalse(self.match(a, self.js("recordOf", link(OBJECT="Jupiter"), MEAS, {}, "fits"))["ok"])  # class
-        self.assertTrue(self.match(a, self.js("recordOf", link(OBJECT="Jupiter"), MEAS, {}, "fits"), 2)["ok"])
+        self.assertFalse(self.match(a, self.js("recordOf", iris(OBJECT="Jupiter"), MEAS, {}, "fits"))["ok"])  # class
+        self.assertTrue(self.match(a, self.js("recordOf", iris(OBJECT="Jupiter"), MEAS, {}, "fits"), 2)["ok"])
 
     def test_view3_ignores_the_rig(self):
         a, b = self.rec(), self.rec(APTDIA=102, EYEPFL=25, CAMPOS="prime", EXPTIME=3, GAIN=1, STACKCNT=3)
@@ -271,9 +271,9 @@ class RecordTest(unittest.TestCase):
             self.assertLess(abs(x8[k] / x1[k] - 1), 0.05, k)
 
     def test_typed_scale_gives_fwhm_in_arcsec(self):
-        r = self.js("recordOf", link(PIXSCALE=None), dict(MEAS, fwhmArcsec=None), dict(scale=2), "fits")
+        r = self.js("recordOf", iris(PIXSCALE=None), dict(MEAS, fwhmArcsec=None), dict(scale=2), "fits")
         self.assertEqual((r["rig"]["scale"], r["meas"]["fwhmArcsec"], r["typed"]), (2, 6.2, ["scale"]))
-        self.assertIsNone(self.js("recordOf", link(PIXSCALE=None), dict(MEAS, fwhmArcsec=None), {}, "fits")["meas"]["fwhmArcsec"])
+        self.assertIsNone(self.js("recordOf", iris(PIXSCALE=None), dict(MEAS, fwhmArcsec=None), {}, "fits")["meas"]["fwhmArcsec"])
 
     def test_view3_scale_band(self):
         a = self.rec()
@@ -283,10 +283,10 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(self.match(a, self.rec(PIXSCALE=None), 3, dict(scale=0.25))["unknown"], ["scale"])
 
     def test_old_file_with_the_form_matches_an_m18_file(self):
-        # a pre-m18 Link stack: no optics cards (only FOCALLEN, PIXSCALE), no INSTRUME; the user fills the form, the
+        # a pre-m18 Iris stack: no optics cards (only FOCALLEN, PIXSCALE), no INSTRUME; the user fills the form, the
         # Barlow left empty
-        old = link(APTDIA=None, TELFOCAL=None, EYEPFL=None, BARLOW=None, CAMLENS=None, CAMPOS=None, INSTRUME=None)
-        typed = dict(aperture=76, telFocal=700, eyepFl=12.5, camLens=3.6, camPos="eyepiece", camera="OAFE OV5640")
+        old = iris(APTDIA=None, TELFOCAL=None, EYEPFL=None, BARLOW=None, CAMLENS=None, CAMPOS=None, INSTRUME=None)
+        typed = dict(aperture=76, telFocal=700, eyepFl=12.5, camLens=3.6, camPos="eyepiece", camera="OAC OV5640")
         r = self.js("recordOf", old, MEAS, typed, "fits")
         self.assertEqual(r["rig"], self.rec()["rig"])
         self.assertEqual(self.match(r, self.rec())["ok"], True)

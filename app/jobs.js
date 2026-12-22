@@ -1,11 +1,11 @@
-// The activity banner: one strip above STOP lists what the Link runs (GET /api/jobs, push topic "jobs": firmware/link/src/
+// The activity banner: one strip above STOP lists what Iris runs (GET /api/jobs, push topic "jobs": firmware/iris/src/
 // core/Jobs.hpp). One chip per job; a tap opens its line with Stop (a confirm box first: Stop / Keep going) or the note that
 // it cannot be stopped now. The server decides what is safe: "cancel":false on the job, 409 "notnow" when it passed that point.
 import { t } from "./text.js";
 import { $, on, el, ask, getJson, postJson } from "./ui.js";
 import { pushed } from "./push.js";
 
-const POLL_MS = 3000; // while the Link does not push
+const POLL_MS = 3000; // while Iris does not push
 let jobs = [], open = null, msgTimer = 0;
 
 function chipText(j) {
@@ -14,7 +14,7 @@ function chipText(j) {
     case "light": return j.state === "stacking" ? t("jobLightStack") : t("jobLight") + " " + j.done + "/" + j.count;
     case "dark": return t("jobDark") + (j.pairs ? " " + j.pair + "/" + j.pairs : "");
     case "all": return [t("jobAll"), j.steps ? j.step + "/" + j.steps : "", p].filter(Boolean).join(" ");
-    default: return [t({ restack: "jobRestack", link: "jobLink", drive: "jobDrive", catalog: "jobCatalog" }[j.kind]), p].filter(Boolean).join(" ");
+    default: return [t({ restack: "jobRestack", iris: "jobIris", motus: "jobMotus", catalog: "jobCatalog" }[j.kind]), p].filter(Boolean).join(" ");
   }
 }
 
@@ -70,10 +70,10 @@ async function stop(j) {
   // A session's stack stops as a re-stack does: the RAW frames stay, no stack is written.
   const key = j.state === "stacking" && (j.kind === "light" || j.kind === "dark") ? "jobAsk_restack" : "jobAsk_" + j.kind;
   if (!(await ask(t(key), t("jobStop"), null, t("jobKeep")))) return;
-  // A session has its own stop (frames stay and are stacked); the other jobs go through the Link's cancel rules.
+  // A session has its own stop (frames stay and are stacked); the other jobs go through Iris's cancel rules.
   const r = j.kind === "light" || j.kind === "dark" ? await postJson("/api/cam/session", { stop: true }) : await postJson("/api/jobs/cancel", { kind: j.kind });
   if (r.status === 409 && r.j.error === "notnow") say(t("jobLate"));
-  else if (r.status !== 200 && r.j.error !== "nojob") say(r.status === 0 ? t("noBridge") : String(r.j.error || r.status));
+  else if (r.status !== 200 && r.j.error !== "nojob") say(r.status === 0 ? t("noIris") : String(r.j.error || r.status));
   else if (j.kind !== "light" && j.kind !== "dark") { // cancelled (or already gone): its chip goes now, not at the next push
     seq++; // a GET already on its way must not bring it back
     jobs = jobs.filter((x) => x.kind !== j.kind);
@@ -96,7 +96,7 @@ let seq = 0; // the newest request or push wins: an older GET answering late mus
 async function poll() {
   const n = ++seq;
   const b = await getJson("/api/jobs");
-  if (b && n === seq) set(b); // a Link without the route (older): no banner
+  if (b && n === seq) set(b); // an Iris without the route (older): no banner
 }
 on("push:jobs", (b) => { seq++; set(b); });
 on("lang", render);

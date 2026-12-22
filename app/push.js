@@ -1,13 +1,13 @@
-// Status pushes from the Link over the page's one WebSocket (firmware/link/src/core/Push.hpp, net/Ws.cpp): the page
+// Status pushes from Iris over the page's one WebSocket (firmware/iris/src/core/Push.hpp, net/Ws.cpp): the page
 // names the topics it shows ("{push info,cam}", sent again whenever that changes and on every new socket; nothing
-// while the page is hidden) and the Link sends each one's GET body (/api/info, /api/cam, ...) at once, whenever it
+// while the page is hidden) and Iris sends each one's GET body (/api/info, /api/cam, ...) at once, whenever it
 // changes and at least every 10 s, so the page holds no HTTP polls. Until a topic's first push on the current socket
-// (a Link without pushes, the mock), and again when it has been silent for SILENT_MS, its module polls HTTP as before:
+// (an Iris without pushes, the mock), and again when it has been silent for SILENT_MS, its module polls HTTP as before:
 // pushed(topic) says which. Update progress stays on HTTP.
 import { onLink, onPush, sendRaw } from "./lx.js";
 import { emit, onPost, fetchApi } from "./ui.js";
 
-const SILENT_MS = 25000; // the Link repeats every topic at least every 10 s
+const SILENT_MS = 25000; // Iris repeats every topic at least every 10 s
 const MNT_SILENT_MS = 5000; // mnt comes every second: the page's own mount polls return soon after it stops
 const HOLD_MS = 1500; // after the page's own POST to a topic's route
 // The topics each POST route changes (a push built before the POST must not overwrite the fresher state).
@@ -15,9 +15,9 @@ const ROUTES = {
   "/api/cam": ["cam"], "/api/cam/session": ["ses"], "/api/cam/darks": ["ses"], "/api/cam/stack": ["ses"],
   "/api/cam/solve": ["solve"], "/api/guide": ["guide"], "/api/focus": ["focus", "af"], "/api/focus/auto": ["af", "focus"],
   "/api/sd/format": ["sd"], "/api/catalog": ["cat"], "/api/wifi": ["nets", "info"],
-  "/api/jobs/cancel": ["jobs"], "/api/prime": ["prm"], "/api/update": ["jobs"], "/api/robin/update": ["jobs"],
+  "/api/jobs/cancel": ["jobs"], "/api/prime": ["prm"], "/api/update": ["jobs"], "/api/motus/update": ["jobs"],
 };
-// info: every page (banners, the page fingerprint); mnt: the mount state from the Link's own polls (app.js, the STOP bar);
+// info: every page (banners, the page fingerprint); mnt: the mount state from Iris's own polls (app.js, the STOP bar);
 // jobs: the activity banner above STOP (jobs.js)
 // prm: the one-controlling-phone state (prime.js), every page
 const want = new Set(["info", "mnt", "jobs", "prm"]);
@@ -56,7 +56,7 @@ onLink((up) => {
   for (const k of Object.keys(at)) delete at[k];
   if (up) sync();
 });
-// The Link counts a dropped frame as sent, so the state it carried (a short focus step ending, a run failing) would
+// Iris counts a dropped frame as sent, so the state it carried (a short focus step ending, a run failing) would
 // otherwise wait up to 10 s for the keep-alive: once the hold ends, a topic that lost a frame reads its GET route once
 // and hands the body on as a push (the 503 "off" bodies included, as pushed).
 async function catchUp(topic) {

@@ -1,4 +1,4 @@
-// JPEG EXIF reader for the compare page: the fields the OAFE Link writes (firmware/link/src/core/Exif.cpp) and the
+// JPEG EXIF reader for the compare page: the fields the OAC Iris writes (firmware/iris/src/core/Exif.cpp) and the
 // KEY=value pairs in its UserComment. The GPS IFD is never read and SITELAT/SITELONG never returned. The file is
 // untrusted: every read stays inside the TIFF block (a DataView over it), and a read past it stops the parse with the
 // fields read so far; parseJpegExif never throws.

@@ -1,23 +1,22 @@
 #!/usr/bin/env python3
-"""Signs release images: the bridge's (docs/architecture.md section 6 "Phone updates") and every other asset, such as
-robin-robin_e3-firmware.bin (the app the bridge installs; the OAFE loader checks the signature again before it commits,
-docs/loader-protocol.md) and robin-robin_e3-full.bin (loader + app, checked by tools/installer.py --release).
+"""Signs release images: Iris's (docs/architecture.md section 6 "Phone updates") and every other asset, such as
+motus-robin_e3-firmware.bin (the app Iris installs; the OAC loader checks the signature again before it commits,
+docs/loader-protocol.md) and motus-robin_e3-full.bin (loader + app, checked by tools/installer.py --release).
 
-The bridge accepts a new image only with an Ed25519 signature over SHA-512("oae-bridge " + version + NUL +
-SHA-512(file)), checked against the public key built into the firmware (oafe::kReleasePubKey in
-firmware/common/oafe_loader/src/OafeReleaseKey.hpp); the version is the image's own marker (OAFE_BRIDGE_VERSION=..., from
-firmware/link/src/core/Version.hpp), so an old image cannot pass as a new one (the bridge refuses images not newer than
-itself). The private key never enters the repo: by default it lives in ~/.oae-keys/bridge-release-ed25519.pem (or
-$OAFE_RELEASE_KEY; the older $OAE_RELEASE_KEY still works). The "oae-bridge " prefix and the ~/.oae-keys folder are kept
-from before the OAFE rename: bridges in the field verify that exact prefix, and the key stays where it is.
+Iris accepts a new image only with an Ed25519 signature over SHA-512("oac-iris " + version + NUL +
+SHA-512(file)), checked against the public key built into the firmware (oac::kReleasePubKey in
+firmware/common/oac_loader/src/OacReleaseKey.hpp); the version is the image's own marker (OAC_IRIS_VERSION=..., from
+firmware/iris/src/core/Version.hpp), so an old image cannot pass as a new one (Iris refuses images not newer than
+itself). The private key never enters the repo: by default it lives in ~/.oac-keys/release-ed25519.pem (or
+$OAC_RELEASE_KEY). The domain prefixes are "oac-iris " (Iris) and "oac-motus " (Motus).
 
-  python tools/sign_release.py sign bridge-firmware.bin   writes bridge-firmware.bin.sig ("<version>:<128 hex>" +
+  python tools/sign_release.py sign iris-firmware.bin   writes iris-firmware.bin.sig ("<version>:<128 hex>" +
                                                           newline), after checking the key matches the firmware's
                                                           public key and the image's version marker
-  python tools/sign_release.py verify bridge-firmware.bin checks bridge-firmware.bin.sig against the firmware's key
-  python tools/sign_release.py sign robin-robin_e3-firmware.bin  any other asset (no ESP header): signed over
-                                                          SHA-512("oafe-robin " + version + NUL + SHA-512(file)) for
-                                                          robin-*, "oafe-asset <name> " for other names; the version is
+  python tools/sign_release.py verify iris-firmware.bin checks iris-firmware.bin.sig against the firmware's key
+  python tools/sign_release.py sign motus-robin_e3-firmware.bin  any other asset (no ESP header): signed over
+                                                          SHA-512("oac-motus " + version + NUL + SHA-512(file)) for
+                                                          motus-*, "oac-asset <name> " for other names; the version is
                                                           Version.hpp's (the release tag) or --version
   python tools/sign_release.py release vX.Y.Z [--upload]  the official release (docs/releasing.md): downloads the
                                                           images .github/workflows/release.yml built from the tag's
@@ -44,9 +43,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CONFIG = ROOT / "firmware" / "common" / "oafe_loader" / "src" / "OafeReleaseKey.hpp"  # the bridge and the loader build it in
-DEFAULT_KEY = Path(os.environ.get("OAFE_RELEASE_KEY") or os.environ.get("OAE_RELEASE_KEY")
-                   or Path.home() / ".oae-keys" / "bridge-release-ed25519.pem")
+CONFIG = ROOT / "firmware" / "common" / "oac_loader" / "src" / "OacReleaseKey.hpp"  # Iris and the loader build it in
+DEFAULT_KEY = Path(os.environ.get("OAC_RELEASE_KEY")
+                   or Path.home() / ".oac-keys" / "release-ed25519.pem")
 
 try:
     from cryptography.hazmat.primitives import serialization
@@ -70,7 +69,7 @@ def load_key(path):
 
 
 def firmware_public():
-    """cfg::kReleasePubKey from OafeReleaseKey.hpp, as 32 bytes."""
+    """cfg::kReleasePubKey from OacReleaseKey.hpp, as 32 bytes."""
     m = re.search(r"kReleasePubKey\[32\]\s*=\s*\{([^}]*)\}", CONFIG.read_text(encoding="utf-8"))
     if not m:
         sys.exit(f"sign_release: kReleasePubKey not found in {CONFIG}")
@@ -89,30 +88,30 @@ def fingerprint(pub):
     return hashlib.sha256(pub).hexdigest()
 
 
-BRIDGE_DOMAIN = b"oae-bridge "  # what bridges in the field verify: never change it
-ROBIN_DOMAIN = b"oafe-robin "
+IRIS_DOMAIN = b"oac-iris "  # what Iris verifies: never change it
+MOTUS_DOMAIN = b"oac-motus "
 
 
 def asset_domain(name):
-    """The domain prefix of a non-bridge asset: a signature for one asset kind never passes for another."""
+    """The domain prefix of a non-Iris asset: a signature for one asset kind never passes for another."""
     name = Path(name).name
-    if name.startswith("robin"):
-        return ROBIN_DOMAIN
+    if name.startswith("motus"):
+        return MOTUS_DOMAIN
     if any(not (33 <= ord(c) < 127) for c in name):
         sys.exit(f"sign_release: asset name {name!r} must be printable ASCII without spaces")
-    return b"oafe-asset " + name.encode("ascii") + b" "
+    return b"oac-asset " + name.encode("ascii") + b" "
 
 
-def signed_message(version, data, domain=BRIDGE_DOMAIN):
-    """What is signed (core/ImageSig signedMessage for the bridge): SHA-512(domain + version + NUL + SHA-512(data))."""
+def signed_message(version, data, domain=IRIS_DOMAIN):
+    """What is signed (core/ImageSig signedMessage for Iris): SHA-512(domain + version + NUL + SHA-512(data))."""
     return hashlib.sha512(domain + version.encode("ascii") + bytes(1) + hashlib.sha512(data).digest()).digest()
 
 
-def sign_bytes(key, data, version, domain=BRIDGE_DOMAIN):
+def sign_bytes(key, data, version, domain=IRIS_DOMAIN):
     return key.sign(signed_message(version, data, domain))
 
 
-def verify_bytes(pub, data, sig, version, domain=BRIDGE_DOMAIN):
+def verify_bytes(pub, data, sig, version, domain=IRIS_DOMAIN):
     try:
         Ed25519PublicKey.from_public_bytes(pub).verify(sig, signed_message(version, data, domain))
         return True
@@ -120,17 +119,17 @@ def verify_bytes(pub, data, sig, version, domain=BRIDGE_DOMAIN):
         return False
 
 
-ROBIN_FLASH = 256 * 1024  # STM32F103RC: the Robin E3 release image is written at 0x08000000
-ROBIN_RAM_END = 0x2000C000  # its 48 KB SRAM ends here: the highest initial stack pointer. It must follow the board the
-# signed image is for: another signed board (an F407 with 128 KB) needs its own value (robin_image.py RAM_END).
+MOTUS_FLASH = 256 * 1024  # STM32F103RC: the Robin E3 release image is written at 0x08000000
+MOTUS_RAM_END = 0x2000C000  # its 48 KB SRAM ends here: the highest initial stack pointer. It must follow the board the
+# signed image is for: another signed board (an F407 with 128 KB) needs its own value (motus_image.py RAM_END).
 
 
-def stm32_image_problem(data, flash_size=ROBIN_FLASH):
+def stm32_image_problem(data, flash_size=MOTUS_FLASH):
     """Why data is not a plausible STM32 image for 0x08000000 (vector table, size), or None."""
     if not 1024 <= len(data) <= flash_size:
         return f"{len(data)} bytes, expected 1 KiB..{flash_size // 1024} KiB"
     sp, reset = int.from_bytes(data[0:4], "little"), int.from_bytes(data[4:8], "little")
-    if not 0x20000000 < sp <= ROBIN_RAM_END:
+    if not 0x20000000 < sp <= MOTUS_RAM_END:
         return f"initial stack pointer 0x{sp:08X} is not in RAM"
     if not (reset & 1 and 0x08000000 <= reset < 0x08000000 + flash_size):
         return f"reset vector 0x{reset:08X} is not a Thumb address in flash"
@@ -138,8 +137,8 @@ def stm32_image_problem(data, flash_size=ROBIN_FLASH):
 
 
 # A release version: X.Y.Z (stable, tag vX.Y.Z from main) or X.Y.Z-beta.N (beta, tag vX.Y.Z-beta.N from dev).
-# At most 15 characters (VERSION_MAX): the devices sign over that many (firmware/common/oafe_loader OafeSig.cpp
-# signedMessage, bridges in the field too) and the Robin image header holds 15, so a longer version is never signed.
+# At most 15 characters (VERSION_MAX): the devices sign over that many (firmware/common/oac_loader OacSig.cpp
+# signedMessage, Iris units in the field too) and Motus's image header holds 15, so a longer version is never signed.
 VERSION_MAX = 15
 VERSION = r"(?=[0-9a-z.\-]{5,15}(?![0-9a-z.\-]))[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}(?:-beta\.[0-9]{1,3})?"
 
@@ -153,30 +152,30 @@ def read_sig(path):
     return ver, sig
 
 
-VERSION_RE = re.compile(rb"OAFE_BRIDGE_VERSION=(" + VERSION.encode() + rb")\x00")
+VERSION_RE = re.compile(rb"OAC_IRIS_VERSION=(" + VERSION.encode() + rb")\x00")
 
 
 def image_version(data):
     """The version marker built into the image (net/Update.cpp); exactly one."""
     found = VERSION_RE.findall(data)
     if len(found) != 1:
-        sys.exit(f"sign_release: {len(found)} version markers in the image (expected 1): not an OAFE Link build?")
+        sys.exit(f"sign_release: {len(found)} version markers in the image (expected 1): not an OAC Iris build?")
     return found[0].decode("ascii")
 
 
 def source_version():
-    m = re.search(r'#define OAFE_BRIDGE_VERSION "([^"]+)"', (ROOT / "firmware" / "link" / "src" / "core" / "Version.hpp").read_text(encoding="utf-8"))
+    m = re.search(r'#define OAC_IRIS_VERSION "([^"]+)"', (ROOT / "firmware" / "iris" / "src" / "core" / "Version.hpp").read_text(encoding="utf-8"))
     return m.group(1) if m else None
 
 
-def bridge(cmd, path, data, key_path, expect):
-    """sign / verify a bridge image (ESP header, version marker inside). expect: the version the image must carry."""
+def iris(cmd, path, data, key_path, expect):
+    """sign / verify an Iris image (ESP header, version marker inside). expect: the version the image must carry."""
     sig_path = Path(str(path) + ".sig")
     version = image_version(data)
     if cmd == "sign":
         key = load_key(key_path)
         if raw_public(key) != firmware_public():
-            sys.exit("sign_release: this key does not match kReleasePubKey in OafeReleaseKey.hpp; bridges would refuse it")
+            sys.exit("sign_release: this key does not match kReleasePubKey in OacReleaseKey.hpp; Iris would refuse it")
         if version != expect:
             sys.exit(f"sign_release: the image says {version}, expected {expect}: rebuild first")
         sig = sign_bytes(key, data, version)
@@ -189,27 +188,27 @@ def bridge(cmd, path, data, key_path, expect):
     except (FileNotFoundError, ValueError):
         sys.exit(f"sign_release: {sig_path} missing or not <version>:<hex>")
     if sig_ver != version or len(sig) != 64 or not verify_bytes(firmware_public(), data, sig, version):
-        sys.exit(f"sign_release: {sig_path} does NOT verify against OafeReleaseKey.hpp's key and the image's version")
+        sys.exit(f"sign_release: {sig_path} does NOT verify against OacReleaseKey.hpp's key and the image's version")
     if expect and version != expect:
         sys.exit(f"sign_release: {sig_path} is for version {version}, not {expect}")
     return f"{sig_path}: good signature for {len(data)} bytes, version {version}"
 
 
 def asset(cmd, path, data, key_path, version):
-    """sign / verify a non-bridge asset (no version marker inside: the version comes from Version.hpp or --version)."""
+    """sign / verify a non-Iris asset (no version marker inside: the version comes from Version.hpp or --version)."""
     sig_path = Path(str(path) + ".sig")
     domain = asset_domain(path)
-    if domain == ROBIN_DOMAIN:
+    if domain == MOTUS_DOMAIN:
         problem = stm32_image_problem(data)
         if problem:
-            sys.exit(f"sign_release: {path} does not look like an OAFE Drive image: {problem}")
+            sys.exit(f"sign_release: {path} does not look like an OAC Motus image: {problem}")
     if cmd == "sign":
         version = version or source_version()
         if not version or not re.fullmatch(VERSION, version):
             sys.exit(f"sign_release: version {version!r} is not X.Y.Z or X.Y.Z-beta.N (give --version)")
         key = load_key(key_path)
         if raw_public(key) != firmware_public():
-            sys.exit("sign_release: this key does not match kReleasePubKey in OafeReleaseKey.hpp; the installer would refuse it")
+            sys.exit("sign_release: this key does not match kReleasePubKey in OacReleaseKey.hpp; the installer would refuse it")
         sig = sign_bytes(key, data, version, domain)
         assert verify_bytes(firmware_public(), data, sig, version, domain)
         sig_path.write_text(f"{version}:{sig.hex()}\n", encoding="ascii", newline="\n")
@@ -222,16 +221,16 @@ def asset(cmd, path, data, key_path, version):
     if version and version != sig_version:
         sys.exit(f"sign_release: {sig_path} is for version {sig_version}, not {version}")
     if not verify_bytes(firmware_public(), data, sig, sig_version, domain):
-        sys.exit(f"sign_release: {sig_path} does NOT verify against OafeReleaseKey.hpp's key")
+        sys.exit(f"sign_release: {sig_path} does NOT verify against OacReleaseKey.hpp's key")
     return f"{sig_path}: good signature for {len(data)} bytes, {domain.decode().strip()} {sig_version}"
 
 
 def sign_or_verify(cmd, path, key_path, version=None):
-    """One file. version: what a bridge image must carry (default Version.hpp's when signing) and what an asset is
+    """One file. version: what an Iris image must carry (default Version.hpp's when signing) and what an asset is
     signed as or must be signed as."""
     data = Path(path).read_bytes()
     if data and data[0] == 0xE9:
-        return bridge(cmd, path, data, key_path, version or (source_version() if cmd == "sign" else None))
+        return iris(cmd, path, data, key_path, version or (source_version() if cmd == "sign" else None))
     return asset(cmd, path, data, key_path, version)
 
 
@@ -250,7 +249,7 @@ def matrix_assets(path=MATRIX, text=None):
         if cols:
             if len(cols) < 3:
                 sys.exit(f"sign_release: bad line in {path}: {line!r}")
-            if cols[2] != "-":  # built for a later line (the OAFE loader for a =combine), not released
+            if cols[2] != "-":  # built for a later line (the OAC loader for a =combine), not released
                 out.append(cols[2])
     return out
 
@@ -267,11 +266,11 @@ def run(cmd):
 
 
 def release_repo():
-    """owner/repo of the releases: OAFE_RELEASE_REPO in Configuration_bridge.hpp (what bridges download from)."""
-    text = (ROOT / "firmware" / "link" / "include" / "Configuration_bridge.hpp").read_text(encoding="utf-8")
-    m = re.search(r'#define OAFE_RELEASE_REPO "([^"/]+/[^"]+)"', text)
+    """owner/repo of the releases: OAC_RELEASE_REPO in Configuration_iris.hpp (what Iris downloads from)."""
+    text = (ROOT / "firmware" / "iris" / "include" / "Configuration_iris.hpp").read_text(encoding="utf-8")
+    m = re.search(r'#define OAC_RELEASE_REPO "([^"/]+/[^"]+)"', text)
     if not m:
-        sys.exit("sign_release: OAFE_RELEASE_REPO not found in Configuration_bridge.hpp")
+        sys.exit("sign_release: OAC_RELEASE_REPO not found in Configuration_iris.hpp")
     return m.group(1)
 
 
@@ -453,7 +452,7 @@ def main():
         pub = raw_public(load_key(a.key))
         print(f"kReleasePubKey[32] = {c_array(pub)};")
         print(f"fingerprint (SHA-256 of the public key): {fingerprint(pub)}")
-        print("matches OafeReleaseKey.hpp" if pub == firmware_public() else "DOES NOT match OafeReleaseKey.hpp")
+        print("matches OacReleaseKey.hpp" if pub == firmware_public() else "DOES NOT match OacReleaseKey.hpp")
         return
 
     if a.cmd == "release":

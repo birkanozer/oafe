@@ -1,5 +1,5 @@
 # Checks every push and pull request to dev (beta) and main (stable) on a fresh runner: tools/gate.sh (phone page
-# texts, tool tests, native tests, every firmware build, the OAFE loader), then the leak scan on the main images
+# texts, retired names, tool tests, native tests, every firmware build, the OAC loader), then the leak scan on the main images
 # (docs/releasing.md). Release images come from release.yml.
 name: ci
 
@@ -19,7 +19,7 @@ concurrency:
 jobs:
   gate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 120  # the Link's ESP-IDF build alone is ~20 min from an empty .pio-core
+    timeout-minutes: 120  # Iris's ESP-IDF build alone is ~20 min from an empty .pio-core
     permissions:
       contents: read
     steps:
@@ -39,30 +39,30 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: .pio-core
-          key: pio-${{ runner.os }}-${{ hashFiles('firmware/*/platformio.ini', 'firmware/link/idf-pip-constraints.txt') }}
+          key: pio-${{ runner.os }}-${{ hashFiles('firmware/*/platformio.ini', 'firmware/iris/idf-pip-constraints.txt') }}
 
-      # Boards last: a first build of another board in firmware/drive wipes the robin_e3 image the leak scan reads.
+      # Boards last: a first build of another board in firmware/motus wipes the robin_e3 image the leak scan reads.
       # PIP_CONSTRAINT: the exact versions of the ESP-IDF build's Python environment (the platform asks for ranges).
       - name: Gate
         env:
-          OAFE_GATE_SKIP_BOARDS: "1"
-          PIP_CONSTRAINT: ${{ github.workspace }}/firmware/link/idf-pip-constraints.txt
+          OAC_GATE_SKIP_BOARDS: "1"
+          PIP_CONSTRAINT: ${{ github.workspace }}/firmware/iris/idf-pip-constraints.txt
         run: bash tools/gate.sh
 
-      # The Link build must not re-solve its registry components: the committed lock is the release's.
+      # Iris's build must not re-solve its registry components: the committed lock is the release's.
       - name: Component lock unchanged
         run: |
-          if [ -n "$(git status --porcelain -- firmware/link/dependencies.lock)" ]; then
-            git diff -- firmware/link/dependencies.lock
-            echo "::error::the build rewrote firmware/link/dependencies.lock: build locally and commit the new lock"
+          if [ -n "$(git status --porcelain -- firmware/iris/dependencies.lock)" ]; then
+            git diff -- firmware/iris/dependencies.lock
+            echo "::error::the build rewrote firmware/iris/dependencies.lock: build locally and commit the new lock"
             exit 1
           fi
 
       - name: Leak scan
         run: >-
           python tools/leak_scan.py
-          firmware/link/.pio/build/esp32s3cam/firmware.bin
-          firmware/drive/.pio/build/robin_e3/firmware.bin
+          firmware/iris/.pio/build/esp32s3cam/firmware.bin
+          firmware/motus/.pio/build/robin_e3/firmware.bin
           firmware/loader/.pio/build/robin_e3_loader/firmware.bin
 
       - name: Other boards

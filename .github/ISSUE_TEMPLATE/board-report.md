@@ -12,13 +12,13 @@ labels: board
 - Name and revision:
 - Vendor and link (pinout / schematic):
 - MCU (exact part, e.g. STM32F103RCT6):
-- Role: controller / Link + camera
+- Role: controller (Motus) / Iris + camera
 - Status asked for: Planned / Under testing / Fully supported
 
 ## Why it qualifies (new boards)
 
-<!-- docs/porting-a-board.md step A1 (controller) or Part B step 1 (Link): drivers on UART, a free UART for the
-Link, LCD header, flash and RAM, bootloader. -->
+<!-- docs/porting-a-board.md step A1 (controller) or Part B step 1 (Iris): drivers on UART, a free UART for
+Iris, LCD header, flash and RAM, bootloader. -->
 
 ## Firmware tested
 
@@ -35,7 +35,7 @@ Mark each step and add a note where it failed or needed a change.
 - [ ] 2. USB serial answers `:GVP#`
 - [ ] 3. LCD draws; knob both ways; click and beeper
 - [ ] 4. Every enabled driver answers (Settings > Drivers); a changed setting survives a power cycle
-- [ ] 5. Link connection: mount status on the phone page
+- [ ] 5. Iris connection: mount status on the phone page
 - [ ] 6. Each axis jogs both ways from the LCD and the phone, right direction
 - [ ] 7. STOP from the LCD, the phone and `:Q#` halts every axis at once
 - [ ] 8. Tracking rate right; a GoTo arrives; software limits stop RA and DEC

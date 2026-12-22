@@ -26,13 +26,13 @@ STEPPERS = {  # socket: (axis, STEP, DIR, EN, UART)   "Steppers"
     "Z": ("AZ", "PC14", "PC15", "PB8", "PC12"),
     "E": ("ALT", "PB4", "PB3", "PB5", "PC11"),
 }
-LINK_CABLE = {  # USB-C line: (contacts, Robin E3 end, ESP32-S3 CAM end)   "OAFE Link" table
+LINK_CABLE = {  # USB-C line: (contacts, Robin E3 end, ESP32-S3 CAM end)   "OAC Iris" table
     "VBUS": ("A4, A9, B4, B9", "15 V", "Mini-360 IN+"),
     "GND": ("A1, A12, B1, B12", "GND", "Mini-360 IN-"),
     "D+": ("A6, B6", "PA2", "GPIO41"),
     "D-": ("A7, B7", "PA3", "GPIO42"),
 }
-CABLE_GND_PIN = "Power in −"  # Drive end of the cable's GND (EXP1 pin 9 works too; pin 10 beside it is 5 V)
+CABLE_GND_PIN = "Power in −"  # Motus end of the cable's GND (EXP1 pin 9 works too; pin 10 beside it is 5 V)
 SERIES_R = "220 Ω"  # on each data line, at the controller end
 FOCUS = ("GPIO1", "GPIO14", "GPIO21", "GPIO47")  # ULN2003 IN1..IN4 in the camera module
 MINI360_CAPS = ("100 uF", "10 uF")
@@ -52,8 +52,8 @@ WIRE = {
     "v5": ("#f77f00", "5 V / 5.1 V"),
     "v33": ("#e056a0", "3.3 V"),
     "gnd": ("#1b1b1b", "GND"),
-    "tx": ("#e9c400", "Drive TX → Link RX (D+)"),
-    "rx": ("#2a9d3f", "Link TX → Drive RX (D-)"),
+    "tx": ("#e9c400", "Motus TX → Iris RX (D+)"),
+    "rx": ("#2a9d3f", "Iris TX → Motus RX (D-)"),
     "analog": ("#00a3a3", "analog sense"),
     "in1": ("#1f6fd1", "ULN IN1"),
     "in2": ("#8e44ad", "ULN IN2"),
@@ -278,12 +278,12 @@ def dot(s, x, y, kind):
 
 
 def pic_overview():
-    s = Svg(960, 640, "OAFE: system overview")
+    s = Svg(960, 640, "OAC: system overview")
     sup = s.board(20, 70, 170, "Power", right=[("p", "+ 15 V"), ("n", "−")], fill=PCB["supply"],
                   sub="PD trigger / 12-24 V")
     fa, fb = s.part(255, 127, "fuse", "3 A fuse")
     s.wire(sup["p"], fa, "supply", k=20)
-    rb = s.board(340, 70, 250, "OAFE Drive", sub="MKS Robin E3 v1.1",
+    rb = s.board(340, 70, 250, "OAC Motus", sub="MKS Robin E3 v1.1",
                  left=[("pw", "Power in +"), ("pg", "Power in −"), None, ("lcd", "Ender-3 EXP1"), None,
                        ("j8", "J8 (supply sense)"), None, None,
                        ("D+", LINK_CABLE["D+"][1] + " USART2 TX"), ("D-", LINK_CABLE["D-"][1] + " USART2 RX")],
@@ -300,7 +300,7 @@ def pic_overview():
         s.wire(rb[sock.lower()], (mx, my, "l"), "ribbon", k=40)
     kinds = {"VBUS": "supply", "GND": "gnd", "D+": "tx", "D-": "rx"}
     pads = [(n, n) for n in LINK_CABLE]
-    ua = s.board(380, 400, 150, "USB-C breakout", fill=PCB["usbc"], sub="Drive end", left=pads,
+    ua = s.board(380, 400, 150, "USB-C breakout", fill=PCB["usbc"], sub="Motus end", left=pads,
                  right=[None] * 4 + [("c", "")])
     tap = (300, fb[1])
     dot(s, tap[0], tap[1], "supply")
@@ -312,7 +312,7 @@ def pic_overview():
     ub = s.board(600, 400, 150, "USB-C breakout", fill=PCB["usbc"], sub="camera end", right=pads,
                  left=[None] * 4 + [("c", "")])
     s.wire(ua["c"], ub["c"], "cable", "USB-C cable", k=20)  # overview
-    cam = s.board(800, 400, 150, "Camera module", fill=PCB["esp"], sub="OAFE Link",
+    cam = s.board(800, 400, 150, "Camera module", fill=PCB["esp"], sub="OAC Iris",
                   left=[(n, LINK_CABLE[n][2] + {"D+": " RX", "D-": " TX"}.get(n, "")) for n in LINK_CABLE]
                   + [Head("+ ULN2003, focus"), Head("+ OV5640, microSD")])
     for n in LINK_CABLE:
@@ -342,7 +342,7 @@ def pic_robin():
     s.wire(sup["p"], fa, "supply", k=20)
     s.wire(fb, rb["pw"], "supply", k=30)
     s.wire(sup["n"], rb["pg"], "gnd")
-    ub = s.stub(20, 200, 170, "USB-C breakout", sub="link cable, Drive end",
+    ub = s.stub(20, 200, 170, "USB-C breakout", sub="link cable, Motus end",
                 right=[("v", "VBUS"), ("g", "GND"), ("dp", "D+"), ("dm", "D-")])
     s.wire(fb, ub["v"], "supply", k=50)
     s.wire(ub["g"], rb["pg"], "gnd", k=60)
@@ -373,7 +373,7 @@ def pic_link_cable():
     s = Svg(960, 380, "Link cable: two USB-C breakouts, 15 V + serial, NOT USB", METER)
     lines = list(LINK_CABLE)
     kinds = {"VBUS": "supply", "GND": "gnd", "D+": "tx", "D-": "rx"}
-    rb = s.stub(20, 70, 190, "Robin E3", sub="Drive end", row=34,
+    rb = s.stub(20, 70, 190, "Robin E3", sub="Motus end", row=34,
                 right=[("VBUS", "15 V after the 3 A fuse"), ("GND", "GND · " + CABLE_GND_PIN),
                        ("D+", LINK_CABLE["D+"][1] + " (USART2 TX)"), ("D-", LINK_CABLE["D-"][1] + " (USART2 RX)")])
     pads = [(n, f"{n}  {LINK_CABLE[n][0]}") for n in lines] + [("cc", "CC1 / CC2 unused")]
@@ -423,14 +423,14 @@ def pic_camera_power():
     s.wire((jx, yp, "r"), uln["p"], "v5")
     s.wire((jx, yg, "r"), uln["g"], "gnd")
     s.text(20, 360, "Caps at the Mini-360's output pads. IN− and OUT− are one node, the module's only ground: it"
-           " reaches the Drive", 12, "#333")
+           " reaches Motus", 12, "#333")
     s.text(20, 378, "only through the cable. Feed it 15 V only (input limit about 23 V).", 12, "#333")
     return s
 
 
 def pic_focus():
     s = Svg(960, 400, "Focus motor: ULN2003 driven by the ESP32")
-    esp = s.board(20, 60, 220, "ESP32-S3 CAM", fill=PCB["esp"], sub="OAFE Link",
+    esp = s.board(20, 60, 220, "ESP32-S3 CAM", fill=PCB["esp"], sub="OAC Iris",
                   right=[(f"in{i + 1}", g) for i, g in enumerate(FOCUS)], row=30)
     mn = s.board(20, 260, 220, "Mini-360 output", fill=PCB["mini"], right=[("og", "OUT−"), ("o", "OUT+ 5.1 V")],
                  row=30, top=34)
@@ -473,7 +473,7 @@ def pic_supply_sense():
 def pic_temp():
     s = Svg(960, 620, "Camera temperature sensor (NTC on GPIO2)",
             "Not bench-tested.")
-    esp = s.board(20, 70, 220, "ESP32-S3 CAM", fill=PCB["esp"], sub="OAFE Link",
+    esp = s.board(20, 70, 220, "ESP32-S3 CAM", fill=PCB["esp"], sub="OAC Iris",
                   right=[("v", "3V3"), None, ("a", TEMP_SENSOR[0][2] + " (ADC1 ch 1)"), None, ("g", "GND")],
                   row=34)
     ra, rb_ = s.part(400, esp["v"][1], "res", TEMP_SENSOR[0][0])
@@ -548,15 +548,15 @@ def pic_holdup():
         s.part(x, (yp + yg) / 2, kind, val, vertical=True, lab_side="l")
         dot(s, x, yp, "supply")
         dot(s, x, yg, "gnd")
-    ub = s.stub(790, 280, 150, "USB-C breakout A", sub="link cable, Drive end", left=[("v", "VBUS"), ("g", "GND")],
+    ub = s.stub(790, 280, 150, "USB-C breakout A", sub="link cable, Motus end", left=[("v", "VBUS"), ("g", "GND")],
                 row=34)
     dot(s, 750, yp, "supply")
     s.wire((750, yp, "b"), ub["v"], "supply", k=50)
     dot(s, 720, yg, "gnd")
     s.wire((720, yg, "b"), ub["g"], "gnd", k=50)
-    s.text(20, 270, "Hold time 15 V → 7 V: t ≈ 88 × C(F) ÷ P(W). At 4.5 W (Link + camera): 2200 µF ≈ 40 ms, 4700 µF "
+    s.text(20, 270, "Hold time 15 V → 7 V: t ≈ 88 × C(F) ÷ P(W). At 4.5 W (Iris + camera): 2200 µF ≈ 40 ms, 4700 µF "
            "≈ 90 ms,", 12, "#333")
-    s.text(20, 288, "2 × 4700 µF ≈ 180 ms. About half with the Drive tracking (estimates).", 12, "#333")
+    s.text(20, 288, "2 × 4700 µF ≈ 180 ms. About half with Motus tracking (estimates).", 12, "#333")
     s.text(20, 340, "Camera module: Mini-360 input, C2 (optional)", 14, "#111", weight="bold")
     ucb = s.board(20, 360, 180, "USB-C breakout B", fill=PCB["usbc"], sub="link cable, camera end",
                   right=[("v", "VBUS (15 V)"), ("g", "GND")], row=60)

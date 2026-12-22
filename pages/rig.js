@@ -1,10 +1,10 @@
 // The rig form both Pages share (calc.html, explain.html): telescope, eyepieces (each with its own apparent field),
-// Barlows, camera profile and the site's sky, kept in localStorage "oafe-calc" (one object: each page writes only its
+// Barlows, camera profile and the site's sky, kept in localStorage "oac-calc" (one object: each page writes only its
 // own keys into it, so neither drops the other's). The numbers it hands over are the model's rig (reach.js).
 import * as M from "./reach.js";
 import { t, lang } from "./text.js";
 
-export const KEY = "oafe-calc";
+export const KEY = "oac-calc";
 const $ = (id) => document.getElementById(id);
 const EYE_MAX = 8;
 // [id, label key, min, max, step]: the plain number fields.
@@ -79,7 +79,7 @@ export function build(el, onChange) {
   if (onChange) el.addEventListener("change", onChange);
 }
 
-// The Link's measured sky (reach.js skyOfQuery: {sky, floor}) into the field, marked as measured (or as a lower bound)
+// Iris's measured sky (reach.js skyOfQuery: {sky, floor}) into the field, marked as measured (or as a lower bound)
 // while the field holds that value: typing, a preset or Reset to another value drops the mark.
 let meas = null;
 export function setMeasured(m) {

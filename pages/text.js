@@ -4,7 +4,7 @@
 import en from "./lang/en.js";
 
 export const LANGS = { en: "English", tr: "Türkçe", fr: "Français", de: "Deutsch", es: "Español" };
-const KEY = "oafe-pages-lang";
+const KEY = "oac-pages-lang";
 const known = (l) => typeof l === "string" && Object.prototype.hasOwnProperty.call(LANGS, l);
 let T = en;
 export let lang = "en";

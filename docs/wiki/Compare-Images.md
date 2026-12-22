@@ -2,8 +2,8 @@
 
 The **compare page** puts several of your images side by side: two stacks of the same target, a frame and its stack, a
 dark frame next to a light frame, last week's session next to tonight's. It is a static page on the project's GitHub
-Pages site (<https://birkanozer.github.io/oafe/compare.html>, linked from the calculator and the explainer), in the same
-five languages as the other Pages. It opens FITS and JPEG files from the OAFE Link, and FITS files from any other
+Pages site (<https://birkanozer.github.io/openastrocam/compare.html>, linked from the calculator and the explainer), in the same
+five languages as the other Pages. It opens FITS and JPEG files from OAC Iris (the camera module), and FITS files from any other
 software too.
 
 **Nothing leaves your browser.** The files are read on your phone or computer only: nothing is uploaded. They stay in
@@ -16,7 +16,7 @@ sky brightness (`SKYMAG`, SQM) is shown, in the label line and the table.
 
 ## Contents
 
-- [Getting the files off the Link](#getting-the-files-off-the-link)
+- [Getting the files off Iris](#getting-the-files-off-iris)
 - [Opening files](#opening-files)
 - [The grid](#the-grid)
 - [Zoom, move and the pixel probe](#zoom-move-and-the-pixel-probe)
@@ -28,12 +28,12 @@ sky brightness (`SKYMAG`, SQM) is shown, in the label line and the table.
 - [Keep on this device](#keep-on-this-device)
 - [Limits and supported browsers](#limits-and-supported-browsers)
 
-## Getting the files off the Link
+## Getting the files off Iris
 
-The page opens files on the device it runs on, so first save the images from the Link: on the
+The page opens files on the device it runs on, so first save the images from Iris: on the
 [Images page](Images-and-Sessions#downloads) open a night and a session, then **Download** the stack (`<name>.fits`),
 a frame (`<name>_001.fits`) or the JPEG. They land in your phone's Files or downloads; or take the SD card to a computer
-(`OAFE/NIGHTS/<night>/RAWS/<name>/` holds the FITS files, `STACKED/` the JPEGs;
+(`OAC/NIGHTS/<night>/RAWS/<name>/` holds the FITS files, `STACKED/` the JPEGs;
 [the card's folders](Images-and-Sessions#the-cards-folders)). Then open the compare page on the same device and pick the
 files.
 
@@ -65,7 +65,7 @@ On a phone the images stack, one under the other, each with its label, **In blin
 | ![Compare grid on a phone: the 10 s frame, the 26 s frame and the 10 s stack under their labels, each with In blink and Options](images/cmp-04-phone-blink-3.png) | ![Compare grid on a phone: the 26 s frame and the JPEG with In blink and Options](images/cmp-04-phone-blink-4.png) |
 
 Images are grouped by target, then exposure and time, each group under its own heading; the label under each image says
-the target, exposure x gain, frames in the stack (or "dark master" / "dark frame"), the Link version, the file name and
+the target, exposure x gain, frames in the stack (or "dark master" / "dark frame"), the Iris version, the file name and
 the size. **Order** can instead keep the images in the order they were opened. Each image's **Options** hold what is
 specific to it:
 
@@ -89,8 +89,8 @@ One zoom and one position apply to every image, so a star or a defect stays in t
 - Mouse: wheel to zoom, drag to move, double click to fit again. Phone: pinch to zoom, drag to move, double tap to fit.
   Keyboard (click an image first): **+** and **-** zoom, the arrow keys move, **0** fits.
 - Hover (or tap) a spot: a ring marks the same spot in every image, and the lines below the grid give each image's value
-  there (R, G, B), its **background** and its **noise**. Values are in **ADU** for the Link's FITS files (the 8-bit scale
-  the Link's own numbers use), "data" for other FITS files, and "display values" for JPEGs. A pixel that is not a number
+  there (R, G, B), its **background** and its **noise**. Values are in **ADU** for Iris's FITS files (the 8-bit scale
+  Iris's own numbers use), "data" for other FITS files, and "display values" for JPEGs. A pixel that is not a number
   shows "-".
 
 ## Stretch
@@ -100,7 +100,7 @@ automatically from the image's own background and noise. With **Linked stretch**
 **reference image's** three values, so a brighter background in one image looks brighter: that is the point of comparing
 a frame with a stack or last week with tonight. Change the sliders on the reference image and all of them follow; on
 another image the sliders are locked while the stretch is linked. Turn **Linked stretch** off and each image uses its own
-stretch. A FITS in other units than the Link's ADU is always stretched separately, and the line under the checkbox names it.
+stretch. A FITS in other units than Iris's ADU is always stretched separately, and the line under the checkbox names it.
 A JPEG is already stretched: it is always shown as stored, with no sliders, and never counts as the reference.
 
 ## Blink
@@ -121,7 +121,7 @@ On a phone the **Header table** is the closed row at the end of the page:
 ![Header table](images/cmp-03-table.png)
 
 **Header table** lists the FITS header (or JPEG metadata) of every image in columns, with the useful rows first
-(target, exposure, gain, stack count, image type, focal length, temperature, Link version) and a **≠** on every row where
+(target, exposure, gain, stack count, image type, focal length, temperature, Iris version) and a **≠** on every row where
 the images differ, so the setting you changed between two shots is easy to spot. **Copy as text** copies the table
 (tab separated) for a forum post or a bug report. The location is left out of the table and the copy.
 
@@ -138,10 +138,10 @@ lists one column per image, with a **≠** on every row where the images differ:
 - **Background** and **noise** (ADU, measured on the image's grid), and the **SNR** of the stars.
 - **Limit at SNR 5**: the faintest star the image would show at a signal to noise of 5, worked out from the stars it
   does show. It is a property of the rig and the sky, unlike the faintest star found, so it is in ADU per second; it is
-  in **magnitudes** only for images that carry the Link's sky zero point (`SKYZP`, with `SKYMETH` = `oafe-sky 1`).
+  in **magnitudes** only for images that carry Iris's sky zero point (`SKYZP`, with `SKYMETH` = `oac-sky 1`).
 
 Only FITS files are measured: a JPEG is already stretched, so it gets no numbers. The measure uses the same
-2x2-cell luminance and aperture rule as the Link's own sky meter ([Images and Sessions](Images-and-Sessions)).
+2x2-cell luminance and aperture rule as Iris's own sky meter ([Images and Sessions](Images-and-Sessions)).
 
 ## Benchmark
 
@@ -159,14 +159,14 @@ not have (no sky measurement, no temperature) matches anything and is marked wit
    curve a limit should follow with the square root of time.
 3. **What would another rig give?** Any rig, with the limit for one second of total exposure, the faintest rig first.
 
-In 2 and 3 the limit is in magnitudes when the image you look at has the Link's sky zero point (only matches with one
-are drawn). Otherwise it is in ADU per second divided by the gain (the Link's x1 to x8), so images at different gains
+In 2 and 3 the limit is in magnitudes when the image you look at has Iris's sky zero point (only matches with one
+are drawn). Otherwise it is in ADU per second divided by the gain (Iris's x1 to x8), so images at different gains
 compare; view 3 then also divides by the light the rig collects and takes only rigs within 25 % of your pixel scale.
 A file without a gain counts as x1.
 
 The telescope, eyepiece, Barlow, camera and camera lens must be equal for 1 and 2. A file with no optics values (older
-Link versions, other software) shows a small form in its **Options** to fill them in (aperture, focal length, eyepiece,
-Barlow, camera position, camera lens, camera, pixel scale); a Barlow left empty means none, a Link file without a camera
+Iris versions, other software) shows a small form in its **Options** to fill them in (aperture, focal length, eyepiece,
+Barlow, camera position, camera lens, camera, pixel scale); a Barlow left empty means none, an Iris file without a camera
 name gets the OV5640, and the measurement record notes which values were typed. A typed pixel scale also gives the FWHM
 in arcseconds. The latitude for
 matching is a value you type; it is never read from a file, and kept only to the nearest 5 degrees. A **Target** select
@@ -194,5 +194,5 @@ uploaded either way.
 The page needs a browser that runs module workers and OffscreenCanvas: Safari on iOS 16.4 or later, or a current Chrome
 or Firefox. Anything older gets one "not supported" message and the other Pages keep working. If the page's image engine
 stops (usually out of memory on a phone), it says so; reload and open fewer or smaller images.
-Compare reads the same FITS files the Link writes ([Images and Sessions](Images-and-Sessions)); FITS files with 8, 16
+Compare reads the same FITS files Iris writes ([Images and Sessions](Images-and-Sessions)); FITS files with 8, 16
 or 32 bit integers or 32 or 64 bit floating point data, mono or an RGB cube, open.

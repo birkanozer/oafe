@@ -9,8 +9,8 @@ What counts as a leak:
     /root/..., /Volumes/..., /tmp/..., /mnt/..., /media/..., /var/folders/...)
   - this machine: the user name (as a whole word), the host name, the home folder, the repo root
   - e-mail addresses
-  - every string in a git-ignored local config present here (firmware/link/include/Configuration_bridge_local.hpp:
-    WiFi names and passwords; firmware/drive/Configuration_local*.hpp) that is not also a committed default
+  - every string in a git-ignored local config present here (firmware/iris/include/Configuration_iris_local.hpp:
+    WiFi names and passwords; firmware/motus/Configuration_local*.hpp) that is not also a committed default
   - each line of the git-ignored personal list .leak-scan-personal.txt in the repo root (or --personal FILE): names,
     places, network names, anything you never want in an image; '#' starts a comment
 Public strings that are expected in an image (ALLOW: the repo name, the default access point) are blanked out first.
@@ -36,23 +36,21 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PERSONAL = ".leak-scan-personal.txt"
 
-# Expected public strings, blanked before the scan (case-insensitive): the GitHub repo the Link updates from and its
+# Expected public strings, blanked before the scan (case-insensitive): the GitHub repo Iris updates from and its
 # Pages host (pages/loc.html), and the documented default access point name and password (CLAUDE.md D7). A repo
-# rename changes the first entry (OAFE_RELEASE_REPO in firmware/link/include/Configuration_bridge.hpp).
+# rename changes the first entry (OAC_RELEASE_REPO in firmware/iris/include/Configuration_iris.hpp).
 ALLOW = (
-    "birkanozer/oafe",
+    "birkanozer/openastrocam",
     "birkanozer.github.io",
-    "OAFE-Link",
-    "oafe12345",
-    "OAFE-Bridge",  # the defaults up to v0.16 (the Link still recognises a stored old password)
-    "oae12345",
+    "OAC-Iris",
+    "oac12345",
 )
 
 # Account names every CI runner or container has: matched only inside the path rules, never as a bare word.
 GENERIC_USERS = {"runner", "root", "user", "admin", "builder", "build", "ubuntu", "vagrant", "docker", "jenkins", "ci"}
 
 # Exact rule hits that are chance bytes, not leaks (an exact entry, never a broad one: BACKLOG "Release pipeline").
-CHANCE_HITS = {b"Z@N.Ld"}  # machine code in bridge-firmware.bin that reads as an e-mail (v0.21.1-beta.1)
+CHANCE_HITS = {b"Z@N.Ld"}  # machine code in iris-firmware.bin that reads as an e-mail (v0.21.1-beta.1)
 
 _P = rb"[\x21-\x7e]"  # printable, no space
 # A Windows path character: printable ASCII but the separators and reserved marks, or one well-formed UTF-8
@@ -95,11 +93,11 @@ def _path_forms(p):
 def config_strings(root):
     """String literals of the git-ignored local configs present under root that are not committed defaults."""
     root = Path(root)
-    local = [root / "firmware/link/include/Configuration_bridge_local.hpp"]
-    local += sorted((root / "firmware/drive").glob("Configuration_local*.hpp"))
+    local = [root / "firmware/iris/include/Configuration_iris_local.hpp"]
+    local += sorted((root / "firmware/motus").glob("Configuration_local*.hpp"))
     committed = ""
-    for f in [root / "firmware/link/include/Configuration_bridge.hpp",
-              *sorted((root / "firmware/drive/Configuration_local_examples").glob("*.hpp"))]:
+    for f in [root / "firmware/iris/include/Configuration_iris.hpp",
+              *sorted((root / "firmware/motus/Configuration_local_examples").glob("*.hpp"))]:
         if f.is_file():
             committed += f.read_text(encoding="utf-8", errors="replace")
     found = []
@@ -188,7 +186,7 @@ def _context(data, start, end):
 
 def scan(data, patterns):
     """Findings in data (bytes) for the fixed RULES plus patterns, sorted by offset, one per spot. Paths (the RULES, the
-    home folder, the repo root) are matched on the raw data, so an allowed string inside a path (~/oafe is the
+    home folder, the repo root) are matched on the raw data, so an allowed string inside a path (~/openastrocam is the
     installer's default folder) cannot hide it; names and strings are matched with the ALLOW strings blanked."""
     blanked = _blank_allowed(data)
     hits = {}
@@ -221,7 +219,7 @@ def scan_files(files, patterns, out=print):
 # --repo: the tracked files (docs/releasing.md "Leak protection"). Exact (file, string) exceptions, never patterns: the
 # string is blanked in that file before the scan. Add an entry only for a generic value that is not a leak.
 REPO_ALLOW = (
-    ("firmware/drive/unit_tests/test_core/meade/test_MeadeExtra.cpp", "192.168." "1.10"),  # upstream's test value (WL status)
+    ("firmware/motus/unit_tests/test_core/meade/test_MeadeExtra.cpp", "192.168." "1.10"),  # upstream's test value (WL status)
 )  # this file and its tests split their LAN address literals ("192.168." + ...) instead of listing entries here
 LAN_RULE = ("LAN address", re.compile(r"(?<!\d)192\.168\.[01]\.\d{1,3}(?!\d)"))
 

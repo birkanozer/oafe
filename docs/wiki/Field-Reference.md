@@ -5,7 +5,7 @@ Every field on the phone page and every setting on the board, in one place. The 
 the settings rows come from the firmware's settings table, the phone page fields from `app/index.html` and the English
 help texts in `app/lang/en.js` (the texts behind the **?** buttons). Do not edit them by hand.
 
-Screens with pictures: [Drive LCD Guide](Drive-LCD-Guide) and [Link and Phone Guide](Link-and-Phone-Guide).
+Screens with pictures: [Motus LCD Guide](Motus-LCD-Guide) and [Iris and Phone Guide](Iris-and-Phone-Guide).
 Camera boxes: [Camera and Imaging](Camera-and-Imaging).
 
 ## Contents
@@ -16,7 +16,7 @@ Camera boxes: [Camera and Imaging](Camera-and-Imaging).
 
 ## LCD and board settings
 
-One table in the Drive firmware is the single source of these rows: the LCD's Settings, Network, Motors and System
+One table in the OAC Motus (the mount controller) firmware is the single source of these rows: the LCD's Settings, Network, Motors and System
 pages and the phone's Settings > Mount and Network pages are generated from it, so the two always match.
 Values are stored on the board and kept across power cycles; a factory reset (`:XFR#`) goes back to the defaults. On boards
 without an EEPROM chip (flash-emulated: SKR Mini E3 V1.2, Robin Nano V3) a change is written once the mount stands still
@@ -39,7 +39,7 @@ and nothing tracks: one made while tracking is lost if the power goes off first 
 | `minalt` | Settings | Min alt | number | -10 to 30 | 0 | deg |  | The mount refuses GoTos below this height above the horizon, to keep clear of the horizon and obstacles. |
 | `beep` | Settings | Beep | on/off |  | On |  | Off, On | The buzzer on the mount's LCD. |
 | `supply` | Settings | Supply | choice |  | Auto |  | Auto, 12 V, 15 V, 20 V, 24 V | The supply voltage the mount runs on. Auto reads it where the board can; otherwise pick the voltage of your power supply. |
-| `ownwifi` | Network | Own WiFi | choice |  | Auto |  | Auto, On, Off | The Link's own WiFi network. On: always up. Auto: the saved hotspot first, its own WiFi only while none is joined. Off: never. |
+| `ownwifi` | Network | Own WiFi | choice |  | Auto |  | Auto, On, Off | Iris's own WiFi network. On: always up. Auto: the saved hotspot first, its own WiFi only while none is joined. Off: never. |
 | `rasteps` | Motors > RA | RA Steps | number | 100.0 to 999.9 | 881.2 | st/deg |  | Microsteps per degree of the axis: motor steps times microstepping times gear ratio, divided by 360. A wrong value makes GoTo miss. |
 | `racur` | Motors > RA | RA Current | number | 100 to 707 | 707 | mA |  | Motor run current in mA. Higher is stronger but hotter; too low loses steps. |
 | `rahold` | Motors > RA | RA Hold | number | 0 to 100 | 30 | % |  | Current kept while standing still, as a percent of the run current. Lower runs cooler. |
@@ -105,8 +105,8 @@ Not settings, but every line the LCD shows on its other screens:
 | Setup | UTC offset | Hours, -12 to +14. |
 | Setup | Latitude, Longitude | Site, degrees and arc-minutes with N/S, E/W. |
 | Setup | Polar alt | Read-only: the latitude without its sign, the polar axis elevation. |
-| Network | Mode | Own WiFi, Hotspot, Connecting, Off, No Link (silent 5 s). |
-| Network | Name, IP, Clients | The Link's WiFi name, address and phones on its access point; dBm signal in Hotspot mode. |
+| Network | Mode | Own WiFi, Hotspot, Connecting, Off, No Iris (silent 5 s). |
+| Network | Name, IP, Clients | Iris's WiFi name, address and phones on its access point; dBm signal in Hotspot mode. |
 | Drivers | Per axis | `--`, none, test, OK, No UART, No data, Hot, Overtemp, Open A/B/A+B, Short A/B, Reset, Drv err. |
 | Drivers | Footer | `A x% B y% n<samples> G<gstat>` of the selected axis. |
 | Saver | | Clock, state, RA/DEC (or the warning); after 2 minutes idle or tracking. |
@@ -138,7 +138,7 @@ enforces them.
 
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
-| arrived |  | After a GoTo with the camera behind an eyepiece the Link centres the target by itself (it solves a frame and moves, up to 3 rounds until within 1′; not for the Sun, Moon, planets or a typed position, and only with the star catalog on the card), then one frame shows here. Centre on target runs it again; Open in Camera goes on there. |  |
+| arrived |  | After a GoTo with the camera behind an eyepiece Iris centres the target by itself (it solves a frame and moves, up to 3 rounds until within 1′; not for the Sun, Moon, planets or a typed position, and only with the star catalog on the card), then one frame shows here. Centre on target runs it again; Open in Camera goes on there. |  |
 | Camera view |  | One fresh frame through the eyepiece, here on Point, with Centre on target. Only while the camera sits behind an eyepiece. |  |
 | Coordinates | Coordinates | Type a position by hand, then Check target to see the details before anything moves. JNow means the coordinates of today's sky, as the LCD shows. |  |
 | RA | Coordinates | Right ascension: the sky's version of longitude, written hours:minutes:seconds. With Dec it names a spot on the sky. | e.g. 12:34:56 |
@@ -147,7 +147,7 @@ enforces them.
 | Catalog | Catalog | Common names first, the catalog number beside them. Built in: the Messier objects, the brightest named stars, the Sun, Moon and planets. With the object catalog on the card (Settings › SD card) thousands of galaxies, nebulae and clusters are searched there too (marked "from the card"). Tap a result to see it and go there. |  |
 | Above the horizon only | Catalog | Hides objects that are below the horizon right now. | on/off |
 | Only what this optics can show | Catalog | Hides the catalog objects the active optics preset cannot show from your site's sky (an estimate: signal to noise 10 within 999 frames). Objects shown keep their ready-made session beside them. The Sun, Moon, planets, stars and objects not in the object catalog stay. | on/off |
-| Next 5 nights | Catalog | Tonight: what the active optics preset can reach that stands above 30° in full darkness tonight (the Link's night), each with a ready-made session (Frame preset, frames, shooting time, its dark). Those that fit come first, by shooting time; ⚠ marks a run that may need a meridian flip or is longer than the object's time in the dark. Next 5 nights: the same over five nights, with each object's best night. Needs the site, date, time and home. |  |
+| Next 5 nights | Catalog | Tonight: what the active optics preset can reach that stands above 30° in full darkness tonight (Iris's night), each with a ready-made session (Frame preset, frames, shooting time, its dark). Those that fit come first, by shooting time; ⚠ marks a run that may need a meridian flip or is longer than the object's time in the dark. Next 5 nights: the same over five nights, with each object's best night. Needs the site, date, time and home. |  |
 | Site sky (SQM) | Catalog | Your site's sky brightness in mag/arcsec² (16.0 to 22.5; about 20.5 for a suburb, 21.5 for a dark site). Kept on this phone. The sky meter's newest value from your last sessions is offered here; it is used only when you tap Use. | 16 to 22.5, step 0.1 |
 | GO | Target card | GoTo: the mount slews to the object and then tracks it. Read the warning line first. Never point a telescope at the Sun. |  |
 | SYNC | Target card | SYNC tells the mount that what it points at right now is this object. It corrects the mount's idea of its position and does not move it. |  |
@@ -172,6 +172,7 @@ enforces them.
 | Target position | Step: Focus | The focuser position to run to, in half steps. | from 0 |
 | Set zero | Step: Focus | Calls the focuser's current position zero. |  |
 | Autofocus | Autofocus | Autofocus: the focuser sweeps through a range while the camera measures how sharp a star is, then it goes to the sharpest position. |  |
+| Manual exposure and gain, a bright star near the centre. | Autofocus | Set the camera to manual exposure and gain first (Camera, Live, View settings): auto exposure drifts during the sweep. Point at a bright star near the centre. Iris updates wait while it runs. |  |
 | Autofocus curve | Autofocus | Star sharpness at each focuser position. The peak is the best focus. |  |
 | Backlash (half steps) | Advanced | Gearbox slack: on a reversal the motor turns this far first without counting it. 0 = off. | 0 to 2000, step 1 |
 | Half steps per motor turn | Advanced | Half steps for one turn of the focus motor's shaft (28BYJ-48: 4096). | 1 to 100000, step 1 |
@@ -183,15 +184,15 @@ enforces them.
 | alReady | Automatic alignment | What the automatic alignment needs: the clock, the site and home set since power-up, the star catalog on the card, the camera and tracking on. A crossed item says what to do; the button waits until all are ticked. |  |
 | alOptics | Automatic alignment | The preset whose field suits the plate solver best (about 1° across, 0.7 to 3″ per pixel), from Settings › Optics: put that eyepiece and Barlow in the focuser. |  |
 | alUsePreset | Automatic alignment | Makes the suggested preset the one in use, so the solver expects its pixel scale. |  |
-| Start automatic alignment | Automatic alignment | Runs the whole alignment. The Link moves the mount itself: RA, the ALT and AZ motors, DEC 20° off the pole and back home. Any STOP ends it; so does locking the phone, switching apps or closing the page. Tapping another page leaves it running. |  |
+| Start automatic alignment | Automatic alignment | Runs the whole alignment. Iris moves the mount itself: RA, the ALT and AZ motors, DEC 20° off the pole and back home. Any STOP ends it; so does locking the phone, switching apps or closing the page. Tapping another page leaves it running. |  |
 | Solve and sync here | Automatic alignment | Takes a picture, solves it and syncs the mount to where it really points. A plain solve needs no polar alignment. Nothing moves. |  |
 | alStages | Automatic alignment | Each step of the run and its result. A failed step says why; nothing moves after it. |  |
 | Test on a bright star | Automatic alignment | After the alignment: goes to a bright star that is up now, solves there and shows how far off the GoTo landed. |  |
-| Pointing model | Pointing model | The Link fits six small errors of the mount from your plate solves (IH, ID, MA, ME, CH, NP) and sends them to the mount, which corrects every GoTo with them. It loads by itself: every good solve while the mount tracks adds a point. A Sync, Set home, an ALT or AZ move, a change of camera position and Clear start it again; STOP does not. The eyepiece and the finder each have their own model. |  |
-| Turn off / Turn on | Pointing model | Off stops correcting GoTos; points keep collecting and the model is kept. On applies it again. Off lasts until the Link restarts. |  |
+| Pointing model | Pointing model | Iris fits six small errors of the mount from your plate solves (IH, ID, MA, ME, CH, NP) and sends them to the mount, which corrects every GoTo with them. It loads by itself: every good solve while the mount tracks adds a point. A Sync, Set home, an ALT or AZ move, a change of camera position and Clear start it again; STOP does not. The eyepiece and the finder each have their own model. |  |
+| Turn off / Turn on | Pointing model | Off stops correcting GoTos; points keep collecting and the model is kept. On applies it again. Off lasts until Iris restarts. |  |
 | Clear | Pointing model | Throws away the points and the model; collecting starts again. |  |
 | Camera and focus settings | Camera and focus settings | Exposure, gain and search radius for the solves, range and step for the autofocus. Leave a field empty for Auto. |  |
-| Exposure (s) | Camera and focus settings | Exposure of the solve picture, in seconds. Empty: Auto (the Link raises it until enough stars show and lowers it when the picture clips). | 0.01 to 26, step 0.5 |
+| Exposure (s) | Camera and focus settings | Exposure of the solve picture, in seconds. Empty: Auto (Iris raises it until enough stars show and lowers it when the picture clips). | 0.01 to 26, step 0.5 |
 | Gain | Camera and focus settings | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | choice |
 | Search radius (°, 0.5–10) | Camera and focus settings | How far from the mount's position the solver looks, in degrees (default 5). Wider finds a mount that is far off but takes longer. | 0.5 to 10, step 0.5, default 5 |
 | Focus range (steps) | Camera and focus settings | How far the autofocus sweeps, in focuser steps. Empty: from the telescope's focal ratio. | 1 to 100000, step 1 |
@@ -203,7 +204,7 @@ enforces them.
 | Rotation | Automatic alignment | The angle of the camera against the sky. | shown |
 | Scale | Automatic alignment | Pixel scale: arc-seconds of sky per pixel. It follows from the focal length and the pixel size. | shown |
 | Fit error | Automatic alignment | Fit error: how well the matched stars fit, in arc-seconds. Small is good. | shown |
-| Exposure (s) | Automatic alignment | Exposure of the solve picture, in seconds. Empty: Auto (the Link raises it until enough stars show and lowers it when the picture clips). | shown |
+| Exposure (s) | Automatic alignment | Exposure of the solve picture, in seconds. Empty: Auto (Iris raises it until enough stars show and lowers it when the picture clips). | shown |
 | Terms in use | Pointing model | IH, ID: RA and DEC index offsets. MA, ME: polar axis error in azimuth and altitude. CH: cone. NP: DEC axis not square to RA. More terms join as the points spread over the sky. | shown |
 | Error before → after | Pointing model | How far the solved points are from where the mount thought it pointed, before the model and after it (rms, arcminutes). | shown |
 | Corrects | Pointing model | A model fitted on one pier side can be wrong on the other. It is applied only on the side its points cover; the other side is corrected once points are taken there. | shown |
@@ -212,16 +213,16 @@ enforces them.
 
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
-| No camera | No camera | The camera on the Link did not start (ribbon cable, power or a fault). Everything that needs pictures waits for it; Retry starts it again. |  |
+| No camera | No camera | The camera on Iris did not start (ribbon cable, power or a fault). Everything that needs pictures waits for it; Retry starts it again. |  |
 | Optics | View | The eyepiece and Barlow in the light path now, or the finder. Plate solving, guiding and the FITS headers use its pixel scale; the finder also switches the Camera page and the guide calibration to the finder's. Switching asks first; not while a session, Centre on target or a solve runs. | choice |
 | Frame / Live | View | Frame: short RAW exposures one after another, stretched so faint targets show; what a session will catch. Tap the picture to zoom 1×, 2×, 4×. Live: the camera's video, for the Moon, planets, focusing and rough pointing. Guide view (finder): the guide camera's frames. The camera button takes a single shot: a session of one frame with the Imaging session card's choice (Frame preset, Auto, Advanced or Moon), stacked and saved like any session; the cog opens the settings of the mode shown. |  |
-| Framing | Framing | Bring the target into the frame and keep it there. Centre on target: takes a frame, plate-solves it, compares it with the GoTo target and moves the mount, up to 3 rounds until the target is within 1′ (needs the star catalog on the card; any STOP ends it). RA and DEC − / +: 5″ per tap, hold to repeat; RA + is east, DEC + is north. Keep centred (no session running): corrects every frame with short guide pulses and solves the frame every 5 minutes for slow drift; a nudge moves the spot it holds. It needs the eyepiece's guide calibration; during a session guiding takes over. |  |
-| Imaging session | Imaging session | Long RAW exposures saved to the SD card as FITS and stacked on the Link, one folder per session under OAFE/NIGHTS (by UTC night). 1280×948 frames, the sensor's 2×2 hardware binning with its defect-pixel correction (ISP RAW), 8-bit (limits of this board). The target name comes from the last GoTo. Everything about the session (settings, optics, mount position, corrections, result) goes into session.txt in its folder. |  |
+| Imaging session | Imaging session | Long RAW exposures saved to the SD card as FITS and stacked on Iris, one folder per session under OAC/NIGHTS (by UTC night). 1280×948 frames, the sensor's 2×2 hardware binning with its defect-pixel correction (ISP RAW), 8-bit (limits of this board). The target name comes from the last GoTo. Everything about the session (settings, optics, mount position, corrections, result) goes into session.txt in its folder. |  |
 | Frame preset | Imaging session | Exposure and gain from the Frame presets (the dark frames list, Settings › Camera), so a preset normally has its dark ready; "no dark yet" marks one without. Auto x2 / x4: you pick the gain; one probe frame at the start picks the exposure and keeps it for the whole session; its dark is offered after. Any other values: Advanced. Moon (x1): the exposure is metered on the disc at the start (see its help). | choice |
 | Shots | Imaging session | How many frames go into the stack: 10 is the default and nearly as good as more with today's darks; 20 is a little better. The Moon: 50 or 100. | choice |
 | Advanced | Imaging session | Any exposure, frame count and gain, and your own target name. The matching dark is offered after the session. |  |
+| Framing | Framing | Bring the target into the frame and keep it there. Centre on target: takes a frame, plate-solves it, compares it with the GoTo target and moves the mount, up to 3 rounds until the target is within 1′ (needs the star catalog on the card; any STOP ends it). RA and DEC − / +: 5″ per tap, hold to repeat; RA + is east, DEC + is north. Keep centred (no session running): corrects every frame with short guide pulses and solves the frame every 5 minutes for slow drift; a nudge moves the spot it holds. It needs the eyepiece's guide calibration; during a session guiding takes over. |  |
 | Last stack | Last stack | The last finished session: its folder on the card, its stack and its files. Every earlier session is in Images. |  |
-| Sky test | Sky test | A standard test of your rig on one fixed field near the celestial pole (NPS1: RA 12h40m, Dec +89°), the same on every rig: it shows what to expect, compares cameras and optics, and how your rig changes over time. The phone moves the mount there and centres it; then the Link shoots on its own (guiding and dither off), stacks, and the phone measures each stack: stars, FWHM, the faintest star (limit) and the sky brightness. Magnitudes are also brought to the zenith, so tests at other altitudes compare. Short is the standard (10 × 10 s at x2); Long runs six presets. |  |
+| Sky test | Sky test | A standard test of your rig on one fixed field near the celestial pole (NPS1: RA 12h40m, Dec +89°), the same on every rig: it shows what to expect, compares cameras and optics, and how your rig changes over time. The phone moves the mount there and centres it; then Iris shoots on its own (guiding and dither off), stacks, and the phone measures each stack: stars, FWHM, the faintest star (limit) and the sky brightness. Magnitudes are also brought to the zenith, so tests at other altitudes compare. Short is the standard (10 × 10 s at x2); Long runs six presets. |  |
 | Location for this test | Sky test | How much of the site goes into this test's images and text, for this test only (Settings › Optics keeps its own choice). At this field the altitude gives the latitude, so Latitude only and Fuzzy carry the latitude anyway; Off carries no altitude, and its magnitudes stay uncorrected for altitude. | choice |
 | Earlier tests | Earlier tests | Your earlier tests from the card, newest first, with their limit at the zenith. "same optics": the same optics preset and camera position as the newest one, the tests to compare it with. |  |
 | Measure sky | Measure sky | Measures how dark your sky is overhead, the standard value for comparing sites and nights (SQM, mag/arcsec²: the higher, the darker). The mount goes near the zenith, takes one frame, measures the sky brightness and goes back to the target it tracked (centred again), or home. Needs the clock, the site, home and the star catalog. STOP ends it where the mount stands. Keep this page open. |  |
@@ -229,7 +230,7 @@ enforces them.
 | Guide automatically | Guiding | On: guiding runs by itself, with no Start button. Eyepiece: during every imaging session. Finder: whenever the mount tracks. It pauses during every move and resumes once the mount has settled (settle time in Settings › Camera). After STOP it waits until tracking starts again. Off: no guiding. | on/off |
 | RMS line | Guiding | Guiding error (RMS): the typical wobble of the star in arc-seconds, in RA, in DEC and together. Smaller is better. |  |
 | Guide graph | Guiding | The star's offset over the last 60 frames: solid line RA, dashed line DEC. A flat line near the middle is good guiding. |  |
-| Correct the polar error from the guide drift (ALT/AZ motors) | Guiding | While guiding, the Link measures the slow DEC drift the guider keeps cancelling and moves ALT/AZ a little between frames to remove the polar error behind it. Off by default; needs the ALT and AZ motors and the Drive's clock. It turns itself off when a correction made the drift worse. Limits: RA/DEC guiding fixes short-term errors (periodic error, gear slop, wind); ALT/AZ fixes the polar error, the cause of slow DEC drift and field rotation. At most 2′ a correction and 20′ until the Link restarts, between frames only. Rotation already in the frames is not undone (the stack aligns it out). Not yet tested under the sky. | on/off |
+| Correct the polar error from the guide drift (ALT/AZ motors) | Guiding | While guiding, Iris measures the slow DEC drift the guider keeps cancelling and moves ALT/AZ a little between frames to remove the polar error behind it. Off by default; needs the ALT and AZ motors and Motus's clock. It turns itself off when a correction made the drift worse. Limits: RA/DEC guiding fixes short-term errors (periodic error, gear slop, wind); ALT/AZ fixes the polar error, the cause of slow DEC drift and field rotation. At most 2′ a correction and 20′ until Iris restarts, between frames only. Rotation already in the frames is not undone (the stack aligns it out). Not yet tested under the sky. | on/off |
 | Live view size | Live video settings | Size of the live view picture. Bigger is sharper but slower over WiFi. | choice |
 | Live view JPEG quality (lower = better) | Live video settings | JPEG compression of the live view. A lower number means better quality and bigger pictures. | 4 to 63 |
 | Auto exposure | Live video settings | Auto exposure: the camera picks the exposure time itself. Switch it off for a fixed exposure, as you need at night. | on/off |
@@ -239,7 +240,7 @@ enforces them.
 | Flip vertical | Live video settings | Turns the picture upside down. Use it when the camera sits the other way up. | on/off |
 | Mirror | Live video settings | Mirrors the picture left to right. A diagonal or mirror in the light path reverses the view. | on/off |
 | Histogram | Frame settings | How many pixels have each brightness, dark on the left, bright on the right. Most of a night picture is sky: one big hump near the left. The left line (black point) sits at the sky; everything darker turns black. The right line (white point): everything brighter turns white. Faint nebulae live just right of the hump; the stretch pulls them up. |  |
-| Automatic stretch | Frame settings | On: the Link places the black and white points for each frame. Off: the Stretch slider brightens the picture on the phone (the white point moves left); saved images are not changed. | on/off |
+| Automatic stretch | Frame settings | On: Iris places the black and white points for each frame. Off: the Stretch slider brightens the picture on the phone (the white point moves left); saved images are not changed. | on/off |
 | Exposure (s, 0.01–26) | Custom session | Exposure time of each frame, 0.01 to 26 s. Longer shows fainter stars, but stars trail if tracking or the polar alignment is poor. | 0.01 to 26, step 0.01, default 2 |
 | Frames (1–999) | Custom session | How many frames to take. They are stacked at the end: more frames mean less noise. | 1 to 999, step 1, default 10 |
 | Gain | Custom session | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | choice |
@@ -250,9 +251,9 @@ enforces them.
 
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
-| Nights | Nights | Sessions (frames, stack, session.txt; a single shot is a session of one frame) by night (an older Link's dark runs too): /OAFE/NIGHTS/<evening's UTC date>/. A few nights load at a time; a picture loads only when you tap it, so the Link's connection and memory stay free. |  |
-| Master darks | Master darks | One master dark per exposure, gain and camera temperature step, shared by every night: /OAFE/DARKS/<exp>s_x<gain>_b2ispB_<notemp\|t<°C>>.fits (t5 = the 5 °C step, notemp = no temperature reading). |  |
-| Dark runs | Dark runs | The RAW frames each dark run leaves, beside the master darks: /OAFE/DARKS/RUNS/. Once its master dark is made, Delete RAW frees the space (the master stays); Stack again makes the master from a whole run's frames. |  |
+| Nights | Nights | Sessions (frames, stack, session.txt; a single shot is a session of one frame) by night (an older Iris's dark runs too): /OAC/NIGHTS/<evening's UTC date>/. A few nights load at a time; a picture loads only when you tap it, so Iris's connection and memory stay free. |  |
+| Master darks | Master darks | One master dark per exposure, gain and camera temperature step, shared by every night: /OAC/DARKS/<exp>s_x<gain>_b2ispB_<notemp\|t<°C>>.fits (t5 = the 5 °C step, notemp = no temperature reading). |  |
+| Dark runs | Dark runs | The RAW frames each dark run leaves, beside the master darks: /OAC/DARKS/RUNS/. Once its master dark is made, Delete RAW frees the space (the master stays); Stack again makes the master from a whole run's frames. |  |
 
 ### Settings > Setup
 
@@ -273,7 +274,7 @@ enforces them.
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
 | Motors | Motors | Motor and gear settings of each axis, stored on the board. Change them with the mount stopped. Stop the mount first (tracking off): these rows are refused while it moves or tracks. Applied at once and kept on the board. Steps = microsteps per degree; current in mA RMS; hold in % of it; Mode Stealth (quiet) or Spread (more torque); speeds in microsteps per second. |  |
-| Drivers | Drivers | The result of the last driver check, run on the Drive's screen (Settings > Drivers) with the mount idle: per axis the verdict, the share of samples that flagged coil A and coil B as open, the number of valid samples, and GSTAT, the driver's status bits (1 reset, 2 driver error, 4 charge pump undervoltage). During the check the motors run in spreadCycle at 50 full steps per second, so AZ and ALT are much louder than in normal (stealthChop) use. That is expected, not a fault. Start the check on the Drive's screen (Settings > Drivers) with the mount idle, then read the results here. |  |
+| Drivers | Drivers | The result of the last driver check, run on Motus's screen (Settings > Drivers) with the mount idle: per axis the verdict, the share of samples that flagged coil A and coil B as open, the number of valid samples, and GSTAT, the driver's status bits (1 reset, 2 driver error, 4 charge pump undervoltage). During the check the motors run in spreadCycle at 50 full steps per second, so AZ and ALT are much louder than in normal (stealthChop) use. That is expected, not a fault. Start the check on Motus's screen (Settings > Drivers) with the mount idle, then read the results here. |  |
 
 ### Settings > Optics
 
@@ -289,7 +290,7 @@ enforces them.
 | 3 · Presets | 3 · Presets | Rows are eyepieces, columns Barlows. A ticked cell is a preset: its pixel scale, field and magnification show below. |  |
 | Preset list | 3 · Presets | Your presets with their pixel scale, field and magnification. Use switches to one (after a confirm); a warning means part of the light misses the camera lens. |  |
 | Camera | Camera | Afocal: the camera looks through the eyepiece. Prime focus: the bare sensor at the focus, no eyepiece or lens. Each mode has its own presets. | choice |
-| Location in images | Camera | How much of the site stored on the Drive goes into the images: the FITS files (SITELAT, SITELONG), the stacked JPEG's GPS tags and the session text. Off by default: a shared image would otherwise show where you observe, often at home. Fuzzy keeps whole degrees (about 100 km), Latitude only leaves the longitude out. Images already taken keep what they have. | choice |
+| Location in images | Camera | How much of the site stored on Motus goes into the images: the FITS files (SITELAT, SITELONG), the stacked JPEG's GPS tags and the session text. Off by default: a shared image would otherwise show where you observe, often at home. Fuzzy keeps whole degrees (about 100 km), Latitude only leaves the longitude out. Images already taken keep what they have. | choice |
 | Camera lens focal length (mm) | Camera | The camera module's own lens. About 3.6 mm on OV5640 modules; a plate solve can measure it (Use measured). | 1 to 100 |
 | Pixel size (µm) | Camera | The sensor's pixel size: 1.4 µm on the OV5640. | 0.5 to 20 |
 | Stack JPEG red gain (0 = auto) | Camera | White balance of the stack's colour JPEG only (the FITS keeps the sensor's colours). 0 and 0: measured from each stack (grey world). Set both (0.25-4) to fix them, e.g. from a calibration on a white target. | 0 to 4 |
@@ -302,12 +303,12 @@ enforces them.
 | Frame presets | Frame presets | The exposure and gain pairs used everywhere: the Imaging session's Frame preset list and Create dark frames work through this one list, so every preset can have its master dark. A dark frame (lens cap on) removes hot pixels and sensor glow; it must match the exposure and gain exactly. |  |
 | Exposure x gain (s x gain) | Frame presets | The exposure and gain pairs Create dark frames makes, written seconds x gain and separated by commas, for example 10x2, 10x4, 20x4. Up to 24 pairs, 0.01 to 26 s, gain 1 to 8. Leave it empty to get the defaults back. | e.g. 10x2, 10x4, 20x4 |
 | Frames per master dark | Frame presets | How many frames each dark session takes (1 to 99, default 30). Take them the same night as the lights, at the same temperature: a master made at another temperature adds its own noise. A new run with at least as many frames replaces the master. | 1 to 99, step 1 |
-| Create dark frames | Frame presets | Makes the master dark of every Frame preset that has none, one after another, with the lens cap on. Each is a dark run of its frames; Cancel keeps the ones finished so far. It runs on the Link, so the phone may lock meanwhile; the Camera page shows its progress. |  |
+| Create dark frames | Frame presets | Makes the master dark of every Frame preset that has none, one after another, with the lens cap on. Each is a dark run of its frames; Cancel keeps the ones finished so far. It runs on Iris, so the phone may lock meanwhile; the Camera page shows its progress. |  |
 | Guiding | Guiding | One calibration per camera position. A position is calibrated only while the camera sits there (picked in Optics), on a star field with tracking on; it takes about 2 minutes. The settings below are the guider's fine tuning; the defaults are a good start. |  |
-| Calibrate | Guiding | Calibration: the mount nudges RA and DEC so the Link learns which way and how far the star moves per pulse. Do it once on a star field with tracking on, and again after turning the camera. |  |
-| Use as DEC backlash | Guiding | Stores the backlash the calibration measured in the Drive's DEC backlash setting (GoTos and jogs). |  |
+| Calibrate | Guiding | Calibration: the mount nudges RA and DEC so Iris learns which way and how far the star moves per pulse. Do it once on a star field with tracking on, and again after turning the camera. |  |
+| Use as DEC backlash | Guiding | Stores the backlash the calibration measured in Motus's DEC backlash setting (GoTos and jogs). |  |
 | Guide automatically | Guiding | On: guiding runs by itself, with no Start button. Eyepiece: during every imaging session. Finder: whenever the mount tracks. It pauses during every move and resumes once the mount has settled (settle time in Settings › Camera). After STOP it waits until tracking starts again. Off: no guiding. | on/off |
-| Centre after every GoTo | Guiding | After every GoTo (from this page, the LCD or Stellarium) with the camera behind an eyepiece, the Link plate-solves a frame and moves until the target is within 1′. Needs the star catalog on the card. | on/off |
+| Centre after every GoTo | Guiding | After every GoTo (from this page, the LCD or Stellarium) with the camera behind an eyepiece, Iris plate-solves a frame and moves until the target is within 1′. Needs the star catalog on the card. | on/off |
 | Guide exposure (s, 0.1–10) | Guiding | Exposure of the guide pictures and of the calibration, 0.1 to 10 s. A star must be clearly visible in it. | 0.1 to 10, step 0.1 |
 | Guide gain | Guiding | Gain amplifies the sensor's signal: higher shows fainter stars sooner but adds noise. The lowest value is the cleanest. | choice |
 | RA aggressiveness (0–1) | Guiding | How much of the measured error is corrected each time, 0 to 1. Lower is gentler and slower; 1 corrects it all at once and can overshoot. | 0 to 1, step 0.05 |
@@ -326,15 +327,15 @@ enforces them.
 
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
-| OAFE Link |  | The version of OAFE Link, the firmware of the ESP32 that serves this page. |  |
-| Connection |  | How this page reaches the Link: through its own WiFi or through a phone hotspot. |  |
-| Address |  | The address of the Link on the network, for example to type into a browser. |  |
-| WiFi name |  | The name of the WiFi network the Link is on. |  |
-| Hotspot connection |  | Whether the Link is connected to a phone hotspot, and the signal if so. |  |
-| Phone hotspots | Phone hotspots | Hotspots the Link may join, so it can reach the internet for updates and the star catalog. Saved hotspots. With Own WiFi off the Link tries them in this order; with Own WiFi up it joins the strongest one (the order breaks ties). With Own WiFi On, while no phone is on the Link's own WiFi, it looks for these hotspots about once a minute and joins the strongest it can see; its own WiFi stays up. With Auto it also looks while a phone is on its own WiFi, and once it has stayed joined for about 20 s with the mount at rest and no session, download or update running, its own WiFi goes down (the phone rejoins through the hotspot). A new order applies the next time it joins. Hidden hotspots (Android option) can't be joined. |  |
+| OAC Iris |  | The version of OAC Iris, the firmware of the ESP32 that serves this page. |  |
+| Connection |  | How this page reaches Iris: through its own WiFi or through a phone hotspot. |  |
+| Address |  | The address of Iris on the network, for example to type into a browser. |  |
+| WiFi name |  | The name of the WiFi network Iris is on. |  |
+| Hotspot connection |  | Whether Iris is connected to a phone hotspot, and the signal if so. |  |
+| Phone hotspots | Phone hotspots | Hotspots Iris may join, so it can reach the internet for updates and the star catalog. Saved hotspots. With Own WiFi off Iris tries them in this order; with Own WiFi up it joins the strongest one (the order breaks ties). With Own WiFi On, while no phone is on Iris's own WiFi, it looks for these hotspots about once a minute and joins the strongest it can see; its own WiFi stays up. With Auto it also looks while a phone is on its own WiFi, and once it has stayed joined for about 20 s with the mount at rest and no session, download or update running, its own WiFi goes down (the phone rejoins through the hotspot). A new order applies the next time it joins. Hidden hotspots (Android option) can't be joined. |  |
 | Phone hotspot name | Phone hotspots | The name of your phone's hotspot, exactly as it shows on the phone. | up to 32 characters |
 | Hotspot password (empty for an open hotspot) | Phone hotspots | The hotspot's password. Leave empty for an open hotspot. | up to 63 characters |
-| Own WiFi password (8 or more characters) | Own WiFi | The password of the Link's own WiFi, 8 or more characters. Change it from the default. | up to 63 characters, at least 8 |
+| Own WiFi password (8 or more characters) | Own WiFi | The password of Iris's own WiFi, 8 or more characters. Change it from the default. | up to 63 characters, at least 8 |
 
 ### Settings > SD card
 
@@ -342,38 +343,38 @@ enforces them.
 | --- | --- | --- | --- |
 | Card size and free space |  | Size and free space of the SD card, where pictures, sessions and the star catalog live. |  |
 | Format card… |  | Erases the whole card and formats it. Everything on it is lost, so copy what you need first. |  |
-| Folder check |  | What the Link found and repaired in the card's folders when it started. |  |
-| Star catalog (plate solving) | Star catalog (plate solving) | The star catalog is what plate solving matches its pictures against. It lives on the SD card. The Link builds the catalog itself from the original Tycho-2 files at CDS (about 160 MB of mobile data, roughly 10-20 minutes; it pauses while the mount moves or a session or plate solve runs and picks up where it stopped). It starts only when you tap Build (here or on the “catalog missing” banner); after a restart tap it again and it carries on from the last finished file. Or upload a stars.bin made on a PC with firmware/link/tools/make_catalog.py, or copy it with a card reader. |  |
+| Folder check |  | What Iris found and repaired in the card's folders when it started. |  |
+| Star catalog (plate solving) | Star catalog (plate solving) | The star catalog is what plate solving matches its pictures against. It lives on the SD card. Iris builds the catalog itself from the original Tycho-2 files at CDS (about 160 MB of mobile data, roughly 10-20 minutes; it pauses while the mount moves or a session or plate solve runs and picks up where it stopped). It starts only when you tap Build (here or on the “catalog missing” banner); after a restart tap it again and it carries on from the last finished file. Or upload a stars.bin made on a PC with firmware/iris/tools/make_catalog.py, or copy it with a card reader. |  |
 | Catalog on the card | Star catalog (plate solving) | How many stars the catalog holds, down to which magnitude (smaller number = brighter), and its size. |  |
 | Tycho IDs for the star chart: on the card. | Star catalog (plate solving) | stars.ids gives every star of the star chart its Tycho-2 number (TYC 1234-5678-1). Plate solving does not need it. |  |
-| Object catalog (search) | Object catalog (search) | Galaxies, nebulae and clusters with their common names (OpenNGC) for Point's search. The Link builds objects.bin itself from OpenNGC over a joined hotspot (about 4 MB of mobile data); nothing of it ships with the firmware. |  |
-| Catalog file (stars.bin, stars.ids or objects.bin) | Object catalog (search) | A stars.bin and stars.ids made on a PC with firmware/link/tools/make_catalog.py, or an objects.bin from make_objects.py. The Link tells them apart. | file |
-| Upload to the card | Object catalog (search) | Sends the chosen file to the Link's card in small pieces. The old one stays until the new one is complete and checked. |  |
-| Build from Tycho-2 | Object catalog (search) | The Link downloads Tycho-2 from CDS over the joined hotspot (about 160 MB) and writes stars.bin itself. |  |
-| Build from OpenNGC | Object catalog (search) | The Link downloads OpenNGC over the joined hotspot and writes objects.bin to the card. |  |
+| Object catalog (search) | Object catalog (search) | Galaxies, nebulae and clusters with their common names (OpenNGC) for Point's search. Iris builds objects.bin itself from OpenNGC over a joined hotspot (about 4 MB of mobile data); nothing of it ships with the firmware. |  |
+| Catalog file (stars.bin, stars.ids or objects.bin) | Object catalog (search) | A stars.bin and stars.ids made on a PC with firmware/iris/tools/make_catalog.py, or an objects.bin from make_objects.py. Iris tells them apart. | file |
+| Upload to the card | Object catalog (search) | Sends the chosen file to Iris's card in small pieces. The old one stays until the new one is complete and checked. |  |
+| Build from Tycho-2 | Object catalog (search) | Iris downloads Tycho-2 from CDS over the joined hotspot (about 160 MB) and writes stars.bin itself. |  |
+| Build from OpenNGC | Object catalog (search) | Iris downloads OpenNGC over the joined hotspot and writes objects.bin to the card. |  |
 | Cancel the build | Object catalog (search) | Stops the build and deletes what it downloaded. |  |
-| Files on the card | Files on the card | The settings backups and Drive firmware the Link keeps on the card. View shows a picture; Download saves the file to the phone; Delete removes it from the card for good. |  |
+| Files on the card | Files on the card | The settings backups and Motus firmware images that Iris keeps on the card. View shows a picture; Download saves the file to the phone; Delete removes it from the card for good. |  |
 
 ### Settings > Update
 
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
-| This Link / latest release |  | The OAFE Link firmware you run now, and the newest release found on GitHub. |  |
-| Update channel |  | Stable gets the tested releases. Beta also gets test versions (pre-releases) before they become stable. The Drive's update follows the same channel. Going back to Stable never installs an older version on its own. |  |
-| Check for update |  | Asks GitHub for the newest release. The Link needs internet through a hotspot. |  |
-| Update all to |  | Updates the Drive and this Link to the channel's latest release in one go: both files are downloaded and checked first, then the Drive is updated (every setting saved to the card first, the mount cannot move meanwhile), then the Link restarts once the mount stands still. A part already on that release is skipped; if a step fails, the Link stays as it was. |  |
-| Install |  | Downloads the new release, checks its signature and installs it. The Link restarts when the mount stands still. |  |
-| updOlder |  | Installs the latest stable release although this Link runs a newer beta. Asks first. |  |
+| This Iris / latest release |  | The OAC Iris firmware you run now, and the newest release found on GitHub. |  |
+| Update channel |  | Stable gets the tested releases. Beta also gets test versions (pre-releases) before they become stable. Motus's update follows the same channel. Going back to Stable never installs an older version on its own. |  |
+| Check for update |  | Asks GitHub for the newest release. Iris needs internet through a hotspot. |  |
+| Update all to |  | Updates Motus and this Iris to the channel's latest release in one go: both files are downloaded and checked first, then Motus is updated (every setting saved to the card first, the mount cannot move meanwhile), then Iris restarts once the mount stands still. A part already on that release is skipped; if a step fails, Iris stays as it was. |  |
+| Install |  | Downloads the new release, checks its signature and installs it. Iris restarts when the mount stands still. |  |
+| updOlder |  | Installs the latest stable release although this Iris runs a newer beta. Asks first. |  |
 | Update from files (offline) | Update from files (offline) | For updating without internet: choose the two release files from a computer, then Upload. |  |
-| OAFE Link firmware (bridge-firmware.bin), page included | Update from files (offline) | The OAFE Link firmware file from the release: bridge-firmware.bin. | file |
-| Its signature (bridge-firmware.bin.sig) | Update from files (offline) | The signature file that goes with it, bridge-firmware.bin.sig. The Link refuses files that are not signed. | file |
-| OAFE Drive | OAFE Drive | OAFE Drive, the firmware of the controller board. The Link updates it: the board restarts into its loader, takes the signed release and restarts. Custom builds and a board without the loader are updated with the installer. |  |
-| Check for update | OAFE Drive | Asks GitHub whether the latest release has a newer OAFE Drive. The Link needs internet through a hotspot. |  |
-| Install on the Drive | OAFE Drive | Saves every Drive setting to the card, then installs the firmware and compares the settings afterwards. The mount cannot move meanwhile. |  |
-| OAFE Link firmware (bridge-firmware.bin), page included | OAFE Drive | Without internet: choose the release's robin-<board>-firmware.bin and its .sig, save them to the card, then install from the card. | file |
-| Its signature (bridge-firmware.bin.sig) | OAFE Drive | Without internet: choose the release's robin-<board>-firmware.bin and its .sig, save them to the card, then install from the card. | file |
-| Restore Drive settings | Restore Drive settings | Writes a settings backup from the card back to the Drive. Backups are saved to /OAFE/BACKUP before every Drive update. |  |
-| Backup | Restore Drive settings | Writes a settings backup from the card back to the Drive. Backups are saved to /OAFE/BACKUP before every Drive update. | choice |
-| Restore | Restore Drive settings | Writes a settings backup from the card back to the Drive. Backups are saved to /OAFE/BACKUP before every Drive update. |  |
-| Phone icon | Phone icon | This is a bookmark with an icon, not an installed app: the Link serves plain HTTP. |  |
+| OAC Iris firmware (iris-firmware.bin), page included | Update from files (offline) | The OAC Iris firmware file from the release: iris-firmware.bin. | file |
+| Its signature (iris-firmware.bin.sig) | Update from files (offline) | The signature file that goes with it, iris-firmware.bin.sig. Iris refuses files that are not signed. | file |
+| OAC Motus | OAC Motus | OAC Motus, the firmware of the controller board. Iris updates it: the board restarts into its loader, takes the signed release and restarts. Custom builds and a board without the loader are updated with the installer. |  |
+| Check for update | OAC Motus | Asks GitHub whether the latest release has a newer OAC Motus. Iris needs internet through a hotspot. |  |
+| Install on Motus | OAC Motus | Saves every Motus setting to the card, then installs the firmware and compares the settings afterwards. The mount cannot move meanwhile. |  |
+| OAC Iris firmware (iris-firmware.bin), page included | OAC Motus | Without internet: choose the release's motus-<board>-firmware.bin and its .sig, save them to the card, then install from the card. | file |
+| Its signature (iris-firmware.bin.sig) | OAC Motus | Without internet: choose the release's motus-<board>-firmware.bin and its .sig, save them to the card, then install from the card. | file |
+| Restore Motus settings | Restore Motus settings | Writes a settings backup from the card back to Motus. Backups are saved to /OAC/BACKUP before every Motus update. |  |
+| Backup | Restore Motus settings | Writes a settings backup from the card back to Motus. Backups are saved to /OAC/BACKUP before every Motus update. | choice |
+| Restore | Restore Motus settings | Writes a settings backup from the card back to Motus. Backups are saved to /OAC/BACKUP before every Motus update. |  |
+| Phone icon | Phone icon | This is a bookmark with an icon, not an installed app: Iris serves plain HTTP. |  |
 <!-- /generated:web-fields -->

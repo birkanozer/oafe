@@ -24,9 +24,9 @@ corrects every GoTo, so the first frame after a GoTo already holds the target. W
 
 - **It loads by itself.** Every good plate solve taken while the mount tracks and stays still (Solve and sync, the Frame view,
   Centre on target) adds one point: where the mount thought it pointed against where the solve says it did.
-  The Link fits the six errors below from these points and sends the result to the Drive. There is nothing to start, and
+  OAC Iris (the camera module) fits the six errors below from these points and sends the result to OAC Motus (the mount controller). There is nothing to start, and
   no setup step. It refits as points arrive.
-- **The Drive applies it to every GoTo**, whoever sends it: the phone, Stellarium, the LCD's Point GO and Centre's
+- **Motus applies it to every GoTo**, whoever sends it: the phone, Stellarium, the LCD's Point GO and Centre's
   offset move. The mount goes to the target minus the error, so it lands on the target. The positions the phone, the LCD and
   Stellarium show are corrected the same way, so they read the target after a corrected GoTo. When the model loads or is
   cleared, the shown position jumps by the amount of the error: nothing moves.
@@ -41,16 +41,16 @@ corrects every GoTo, so the first frame after a GoTo already holds the target. W
     **before and after** the model in minutes of arc, and the **camera position** it belongs to.
   - When the points cover only one pier side, a **Corrects** line says so ("the home side only", or "the flipped side
     only"): the model is applied on that side and the other side is not corrected yet. It joins once points are taken there.
-  - **Turn off** stops applying it (it keeps collecting; Off lasts until the Link restarts), **Turn on** applies it again,
+  - **Turn off** stops applying it (it keeps collecting; Off lasts until Iris restarts), **Turn on** applies it again,
     **Clear** throws away the points and the model (it asks first). Only the phone that controls the mount can press them;
     a phone that only watches sees the card read-only.
 - **How many points it needs.** It starts with the two index offsets from 3 points. The two polar errors join from 6
   points spread over several hours of hour angle and 20 degrees of declination. Cone and non-perpendicularity join from
   10 points that cover both pier sides, or at least 40 degrees of declination. Points close together (within 2 degrees on
   the same pier side) replace each other, so many Centre rounds on one target do not weigh more than one. If the points
-  cannot separate the errors, or the fit would not beat the raw error, the card says there is no fit and the Drive keeps
+  cannot separate the errors, or the fit would not beat the raw error, the card says there is no fit and Motus keeps
   what it had.
-- **It is held in RAM only.** A restart of the Link or the Drive starts without a model, on purpose: each night's polar
+- **It is held in RAM only.** A restart of Iris or Motus starts without a model, on purpose: each night's polar
   alignment and home change the mount's geometry.
 
 ## What clears it
@@ -63,7 +63,7 @@ and starts the points again:
 - any move of the AZ or ALT motors, including Adjust's AZ and ALT moves, the automatic alignment and the guider's polar
   nudge (they turn the polar axis, which is what MA and ME measure);
 - a change of steps per degree or of the motor directions, and a factory reset;
-- a reset of the Drive or a restart of the Link;
+- a reset of Motus or a restart of Iris;
 - a change of the camera position (below);
 - **Clear** on the phone.
 
@@ -163,5 +163,5 @@ uses). The pictures are made by `tools/pointing_diagrams/diagrams.py`.
 
 - It never moves the mount by itself and it is never needed for tracking.
 - It does not correct drift while tracking (polar alignment and the guider do), the gear's periodic error, flexure or the
-  backlash of the DEC axis (the Drive has its own backlash setting).
+  backlash of the DEC axis (Motus has its own backlash setting).
 - It ignores points above 85 degrees of declination, where a small error moves the target a long way.

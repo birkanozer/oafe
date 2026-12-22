@@ -1,12 +1,12 @@
-// The reach model of firmware/link/tools/reach_estimate.py (the reference; its docstring explains it) for the Pages
+// The reach model of firmware/iris/tools/reach_estimate.py (the reference; its docstring explains it) for the Pages
 // calculator: which objects an eyepiece x Barlow can show from a site, the frames each needs, and the Moon's light.
 // Change both together: tools/tests/test_pages_reach.py runs both on the same inputs. Every constant is an assumption
 // until a plate-solved sky session measures the zero point and e-/ADU. The page-only helpers at the end (lists, the
 // eyepiece x Barlow table, the stored rig, the best night, the months of the year, the session planner) have no Python
 // twin; the same test runs them.
 
-// Fixed by the model (reach_estimate.py's constants). exp and maxFrames are the Link's longest frame and most frames
-// (kSessionExpMax, kSessionCountMax in firmware/link/src/core/Session.hpp); throughput, noise and exp are the OV5640
+// Fixed by the model (reach_estimate.py's constants). exp and maxFrames are Iris's longest frame and most frames
+// (kSessionExpMax, kSessionCountMax in firmware/iris/src/core/Session.hpp); throughput, noise and exp are the OV5640
 // defaults a rig's camera profile replaces (tp, noise, exp, bin). ext: V-band extinction (mag per airmass) of the Moon
 // model, Krisciunas & Schaefer's Mauna Kea value (a hazier site scatters more moonlight).
 export const K = {
@@ -16,7 +16,7 @@ export const K = {
 // Camera profiles, one row per camera (add a camera here, nothing else): the lens in front of it (afocal, behind the
 // eyepiece: focal length and entrance pupil), pixel size and count, read noise (e- per pixel per frame), the share of
 // the light that reaches the sensor (tp: optics x QE x colour filter, an estimate until the sky calibration), bits
-// per pixel, longest frame (s) and the binning the Link shoots with. ov5640 = reach_estimate.py's constants.
+// per pixel, longest frame (s) and the binning Iris shoots with. ov5640 = reach_estimate.py's constants.
 export const CAMERAS = {
   ov5640: { camFl: 3.6, pupil: 1.4, pixUm: 1.4, w: 2556, h: 1920, noise: K.noise, tp: K.throughput, bits: 8, exp: K.exp, bin: 2 },
 };
@@ -30,7 +30,7 @@ export const DEFAULTS = {
 // Site sky presets: Bortle class 1-9 -> SQM (mag/arcsec2), the middle of each class's range in the usual
 // Bortle-to-SQM tables (approximate: the Bortle scale is judged by eye, SQM is measured).
 export const BORTLE = [21.9, 21.7, 21.5, 21.1, 20.5, 19.8, 18.9, 18.3, 17.5];
-// A measured sky from the Link page's link ("?sky=20.4", mag/arcsec2; "&floor=1": a lower bound, "at least this
+// A measured sky from Iris page's link ("?sky=20.4", mag/arcsec2; "&floor=1": a lower bound, "at least this
 // dark"): {sky, floor} for a plain number inside the sky field's range (rig.js, 16 to 22.5), else null. A lower bound
 // over 22.5 fills 22.5 (still true: at least that dark); any other out-of-range value (a city centre under 16) is ignored.
 export function skyOfQuery(search) {
@@ -258,7 +258,7 @@ export function parseList(s, lo, hi, max = 8) {
   return v.length <= max && v.every((x) => x >= lo && x <= hi) ? v : null;
 }
 
-// The table's Barlow column: "none" (1) always first, as on the Link, then each other factor once.
+// The table's Barlow column: "none" (1) always first, as on Iris, then each other factor once.
 export const barlowSet = (bs) => [1, ...new Set(bs.filter((b) => b !== 1))];
 
 // Every eyepiece x Barlow: { o, eye } (eye = the rig's { f, afov, name } entry).
@@ -267,7 +267,7 @@ export const combos = (p) => p.eyepieces.flatMap((eye) => barlowSet(p.barlows).m
 // The camera profile a set of camera numbers is (its CAMERAS id), else "custom".
 export const camOf = (v) => Object.keys(CAMERAS).find((id) => CAM_KEYS.every((k) => +v[k] === CAMERAS[id][k])) || "custom";
 
-// A stored rig (localStorage "oafe-calc") in today's form. Before 2026-12-12 the eyepieces were one list of focal
+// A stored rig (localStorage "oac-calc") in today's form. Before 2026-12-12 the eyepieces were one list of focal
 // lengths sharing one apparent field and the Barlow list held 1 for "none": such an eyepiece gets that shared field
 // (else 52 deg) marked assumed, and the camera numbers it lacks are the OV5640's.
 export function migrate(v) {

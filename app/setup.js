@@ -5,7 +5,7 @@ import { $, S, on, emit, ask, el, fillGrid, fmtDeg } from "./ui.js";
 import { pad } from "./astro.js";
 
 // The location hop (pages/loc.html, design section 8). Only messages from this origin, from the window we opened, count.
-const HOP_URL = "https://birkanozer.github.io/oafe/loc.html";
+const HOP_URL = "https://birkanozer.github.io/openastrocam/loc.html";
 const HOP_ORIGIN = "https://birkanozer.github.io";
 let hopWin = null, pending = null; // pending: {lat, lon, alt, acc, src} waiting for the user's Apply
 let sub = "setup";
@@ -23,7 +23,7 @@ for (const b of $("setTabs").children) b.onclick = () => showSub(b.dataset.sub);
 // ---- Setup ----
 function phoneAlt() {
   try {
-    const v = parseFloat(localStorage.getItem("oae-alt"));
+    const v = parseFloat(localStorage.getItem("oac-alt"));
     return isNaN(v) ? null : v;
   } catch (e) {
     return null;
@@ -61,13 +61,13 @@ function dm(v, w) {
   let a = Math.round(Math.abs(v) * 60);
   return pad(Math.floor(a / 60), w) + "*" + pad(a % 60);
 }
-// The site to the Drive (lon east-positive): true when both halves were taken.
+// The site to Motus (lon east-positive): true when both halves were taken.
 async function sendSite(lat, lon) {
   const a = await send(":St" + (lat < 0 ? "-" : "+") + dm(lat, 2) + "#");
   const b = await send(":Sg" + (lon > 0 ? "-" : "+") + dm(lon, 3) + "#");
   return a === "1" && b === "1";
 }
-// One tap from the "Set the site first" banner (the LCD's one-click SET SITE): the Drive's own stored site, read by
+// One tap from the "Set the site first" banner (the LCD's one-click SET SITE): Motus's own stored site, read by
 // :Gt/:Gg, sent back so it counts since this boot.
 export async function confirmSite() {
   const s = S.site;
@@ -79,9 +79,9 @@ async function applySite(p) {
   const ok = await sendSite(p.lat, p.lon);
   $("suMsg").textContent = ok ? t("suApplied") : t("refused");
   try {
-    if (!ok) return emit("siteChanged"); // the Drive kept its old site: keep its elevation too
-    if (p.alt != null) localStorage.setItem("oae-alt", String(p.alt));
-    else localStorage.removeItem("oae-alt"); // never keep another site's elevation
+    if (!ok) return emit("siteChanged"); // Motus kept its old site: keep its elevation too
+    if (p.alt != null) localStorage.setItem("oac-alt", String(p.alt));
+    else localStorage.removeItem("oac-alt"); // never keep another site's elevation
   } catch (e) { /* not kept */ }
   emit("siteChanged");
 }
@@ -128,7 +128,7 @@ function parseCoord(text, hemis) {
 // "Use phone location": open the hop in a window (it posts the fix back), or in this tab when popups are blocked (it
 // comes back with #loc=). Opened synchronously in the click, without noopener, so window.opener reaches us.
 // A fresh nonce per request, kept in localStorage (the #loc= return may land in another tab) and used once.
-const NONCE = "oae-loc-nonce";
+const NONCE = "oac-loc-nonce";
 function takeNonce(n) {
   let want = null;
   try {
@@ -141,13 +141,13 @@ $("suLoc").onclick = () => {
   const n = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
   try { localStorage.setItem(NONCE, n); } catch (e) { /* the reply will be refused */ }
   const url = HOP_URL + "?r=" + encodeURIComponent(location.origin + location.pathname) + "&n=" + n;
-  hopWin = window.open(url, "oae-loc");
+  hopWin = window.open(url, "oac-loc");
   if (!hopWin) location.href = url;
 };
 addEventListener("message", (ev) => {
   if (ev.origin !== HOP_ORIGIN || !hopWin || ev.source !== hopWin) return;
   const d = ev.data;
-  if (!d || d.type !== "oae-loc" || !takeNonce(d.nonce)) return;
+  if (!d || d.type !== "oac-loc" || !takeNonce(d.nonce)) return;
   offer({ lat: +d.lat, lon: +d.lon, alt: d.alt == null ? null : +d.alt, acc: d.acc == null ? null : +d.acc });
 });
 // Back from the hop in this tab: #loc=<lat>,<lon>,<alt>,<acc>,<time>,<nonce>. Taken before the router (this module's
@@ -235,7 +235,7 @@ function drvText(r) {
   return f.length === 5 ? (t("drvRes")[+f[0]] ?? f[0]) + " (" + t("drvLine", f[1], f[2], f[3], f[4]) + ")" : "-";
 }
 function renderDrv() {
-  const none = drv && drv.every(([, r]) => r === ""), down = drv && drv.every(([, r]) => r === null); // "" = a v0.19 Drive (no :XCD)
+  const none = drv && drv.every(([, r]) => r === ""), down = drv && drv.every(([, r]) => r === null); // "" = a v0.19 Motus (no :XCD)
   $("drvMsg").textContent = none ? t("drvNone") : down ? t("noReply") : "";
   fillGrid($("drvGrid"), drv && !none && !down ? drv.map(([name, r]) => [name, drvText(r)]) : []); // a failed row shows "-"
 }

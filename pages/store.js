@@ -1,6 +1,6 @@
 // The compare page's optional storage (m17): images and their records go to this browser's IndexedDB only while the
 // "Keep on this device" switch is on; files are stored unchanged. Nothing here sends anything anywhere.
-const DB = "oafe-cmp", KEEP = "oafe-cmp-keep", HAS = "oafe-cmp-has"; // HAS: a database was made (no indexedDB.databases)
+const DB = "oac-cmp", KEEP = "oac-cmp-keep", HAS = "oac-cmp-has"; // HAS: a database was made (no indexedDB.databases)
 
 export const keep = () => { try { return localStorage.getItem(KEEP) === "1"; } catch (e) { return false; } };
 export const setKeep = (on) => { try { localStorage.setItem(KEEP, on ? "1" : "0"); } catch (e) { /* not kept */ } };

@@ -64,7 +64,7 @@ const say = (text) => {
 };
 const fits = () => panels.filter((p) => p.kind === "fits");
 const linkedTo = (p) => ($("linked").checked && ref && p.kind === "fits" && p.cls === ref.cls ? ref : p);
-const viewKey = "oafe-cmp-sort"; // the only thing kept: the sort choice
+const viewKey = "oac-cmp-sort"; // the only thing kept: the sort choice
 try { $("sort").value = localStorage.getItem(viewKey) || "group"; } catch (e) { /* blocked */ }
 if (!$("sort").value) $("sort").value = "group";
 const stretchOf = (p) => { const o = linkedTo(p); return o.s || o.auto; };
@@ -187,7 +187,7 @@ async function keepRecord(p) {
 const rekeep = (p) => { clearTimeout(p.rekeep); p.rekeep = setTimeout(() => keepRecord(p), 600); };
 
 // The target class select and, for a file without the m18 optics cards, the rig form (aperture, telescope focal length
-// and camera lens from the calculator's stored rig, the pixel scale from the file, the OV5640 for a Link file without
+// and camera lens from the calculator's stored rig, the pixel scale from the file, the OV5640 for an Iris file without
 // INSTRUME). old: the kept record of a reopened file, whose class and typed values come back.
 function setupRecord(p, old = null) {
   const q = (c) => p.el.querySelector(c), rig = myRig();
@@ -199,9 +199,9 @@ function setupRecord(p, old = null) {
   form.hidden = hasCard(p, "TELFOCAL");
   if (form.hidden) return;
   const card = (k) => (p.cards ?? p.fields).find((c) => c.key.toUpperCase() === k)?.value;
-  const link = String(card("SWCREATE") ?? card("Software") ?? "").startsWith("OAFE Link");
+  const iris = String(card("SWCREATE") ?? card("Software") ?? "").startsWith("OAC Iris");
   const pre = { aperture: card("APTDIA") ?? rig.d, telFocal: rig.fl, camLens: rig.camFl, scale: card("PIXSCALE"),
-    camera: card("INSTRUME") ?? (link ? "OAFE OV5640" : undefined) };
+    camera: card("INSTRUME") ?? (iris ? "OAC OV5640" : undefined) };
   for (const k of old?.typed ?? []) if (TYPED.includes(k)) pre[k] = old.rig[k];
   form.querySelectorAll(".r-camPos option[value]:not([value=''])").forEach((o) => { o.textContent = t("lblPos")[o.value]; });
   const read = () => {
@@ -216,12 +216,12 @@ function setupRecord(p, old = null) {
   form.oninput = () => { read(); rekeep(p); };
 }
 $("lat").oninput = () => {
-  try { store.keep() ? localStorage.setItem("oafe-cmp-lat", $("lat").value) : localStorage.removeItem("oafe-cmp-lat"); } catch (e) { /* not kept */ }
+  try { store.keep() ? localStorage.setItem("oac-cmp-lat", $("lat").value) : localStorage.removeItem("oac-cmp-lat"); } catch (e) { /* not kept */ }
   panels.forEach(rekeep);
   if (mode === "bench") drawBench();
 };
-const forgetLat = () => { try { localStorage.removeItem("oafe-cmp-lat"); } catch (e) { /* blocked */ } };
-try { if (store.keep()) $("lat").value = localStorage.getItem("oafe-cmp-lat") ?? ""; } catch (e) { /* blocked */ }
+const forgetLat = () => { try { localStorage.removeItem("oac-cmp-lat"); } catch (e) { /* blocked */ } };
+try { if (store.keep()) $("lat").value = localStorage.getItem("oac-cmp-lat") ?? ""; } catch (e) { /* blocked */ }
 
 // The Stored data panel: the place and size, each kept image with Delete, Delete all.
 async function drawStored() {
@@ -317,7 +317,7 @@ $("keep").onchange = async () => {
   }
   store.setKeep(true);
   await store.askPersist();
-  try { if ($("lat").value) localStorage.setItem("oafe-cmp-lat", $("lat").value); } catch (e) { /* not kept */ }
+  try { if ($("lat").value) localStorage.setItem("oac-cmp-lat", $("lat").value); } catch (e) { /* not kept */ }
   // the open images: their files while the page still has them, and their records
   for (const p of panels) {
     if (!p.fileId && p.file) p.fileId = await keepFile(p.file);
@@ -366,7 +366,7 @@ const partText = (x) => {
   const v = t(x.key, x.text);
   return typeof v === "string" ? v : v[x.text] ?? x.text; // lblPos is a map (eyepiece, finder, prime)
 };
-// The label line: target, exposure x gain, frames, optics, temperature, sky, Link version, file, then size and state.
+// The label line: target, exposure x gain, frames, optics, temperature, sky, Iris version, file, then size and state.
 function labelText(p) {
   const parts = labelOf(p).parts.map(partText);
   parts.push(t("cmpSize", p.w, p.h));

@@ -1,20 +1,20 @@
 # Hardware
 
-What OAFE runs on, how the parts connect and the rules that keep them alive. The pin-by-pin source for the Robin E3 is
-[docs/wiring.md](https://github.com/birkanozer/oafe/blob/dev/docs/wiring.md) in the repository; this page has
+What OAC runs on, how the parts connect and the rules that keep them alive. The pin-by-pin source for the Robin E3 is
+[docs/wiring.md](https://github.com/birkanozer/openastrocam/blob/dev/docs/wiring.md) in the repository; this page has
 what you need to build one.
 
 ## Parts list
 
-| Part | Qty | What OAFE uses | Notes |
+| Part | Qty | What OAC uses | Notes |
 | --- | --- | --- | --- |
 | Mount | 1 | OpenAstroExplorer (OAE) | Mechanical design by OpenAstroTech (CC BY-NC 4.0), not part of this project. |
 | Controller | 1 | MKS Robin E3 v1.1 (STM32F103RC, 4 onboard TMC2209) | Other boards: [Supported Boards](Supported-Boards). |
-| Flasher | 1 | ST-Link V2 (or clone) | For the controller, over SWD. Only needed to install or update the Drive firmware. |
+| Flasher | 1 | ST-Link V2 (or clone) | For the controller, over SWD. Only needed to install or update OAC Motus (the mount controller). |
 | RA and DEC motors | 2 | The OAE's NEMA 17 steppers | On the X (RA) and Y (DEC) driver sockets. |
 | AZ and ALT motors | 2 | 28BYJ-48, modded to bipolar | On the Z (AZ) and E (ALT) sockets. Optional. |
 | Focus motor | 1 + 1 | Stock 5 V 28BYJ-48 on a ULN2003 board | Inside the camera module, driven by the ESP32. Optional. |
-| Link and camera | 1 | ESP32-S3 WROOM CAM (Freenove layout, 16 MB flash, 8 MB PSRAM) with an OV5640 | Serves the phone page and does all camera work. |
+| OAC Iris (the camera module) | 1 | ESP32-S3 WROOM CAM (Freenove layout, 16 MB flash, 8 MB PSRAM) with an OV5640 | Serves the phone page and does all camera work. |
 | microSD card | 1 | Any, FAT32 | In the ESP32 board: photos, sessions, star catalog. |
 | Onboard screen | 1 | Stock Ender-3 LCD (ENH12864Z-1, 128x64, knob, buzzer) | Optional. Runs the mount without a phone. |
 | Power | 1 | 12 to 24 V supply, for example a USB-PD trigger (ZY12PDN) giving 15 V from a power bank | |
@@ -45,7 +45,7 @@ what you need to build one.
 
 *The whole rig. Each part has its own picture below; click a picture for the sharp (SVG) version.*
 
-The Drive owns all motion, limits and settings. The OAFE Link (ESP32) serves the phone page over WiFi, shares the Drive
+Motus owns all motion, limits and settings. Iris (ESP32) serves the phone page over WiFi, shares Motus
 between the phone, Stellarium and its own checks, and does everything with the camera. The phone does the sky maths
 and the user interface.
 
@@ -54,7 +54,7 @@ and the user interface.
 [![Robin E3 connections: supply and fuse, link cable breakout with 220 Ω resistors, supply sense plug, LCD, four motors](images/wiring-robin-e3.png)](images/wiring-robin-e3.svg)
 
 *Pins are drawn by name, not in their order on the board. Not yet checked on our board (marked ⚠ in
-[docs/wiring.md](https://github.com/birkanozer/oafe/blob/dev/docs/wiring.md)): the motor plug order, the Z socket's
+[docs/wiring.md](https://github.com/birkanozer/openastrocam/blob/dev/docs/wiring.md)): the motor plug order, the Z socket's
 STEP/DIR/EN pins and the J24 pin order; wiring.md does not say which pin of the NeoPixel header carries PA2.
 Take the cable's GND from the Power in − terminal. The NeoPixel header and J24 carry 5 V next to PA2 / PA3:
 meter the pin first and wire only the signal pin, never the 5 V one.*
@@ -88,7 +88,7 @@ driver does not answer, so a 5 V motor on a 12 to 24 V board is safe. The exampl
 [![Focus motor: ESP32 GPIO1, 14, 21, 47 to ULN2003 IN1 to IN4, power from the Mini-360](images/wiring-focus.png)](images/wiring-focus.svg)
 
 The focus 28BYJ-48 plugs into the ULN2003 board inside the camera module; the ESP32 drives it on GPIO1, 14, 21 and 47
-(IN1 to IN4). If it turns the wrong way, set `OAFE_FOCUS_INVERT 1` in the Link config. A fallback on the Drive
+(IN1 to IN4). If it turns the wrong way, set `OAC_FOCUS_INVERT 1` in the Iris config. A fallback on Motus
 itself (ULN group B: PA7, PC4, PC5, PC10) still exists but is off in the example config.
 
 ### Home: no sensor
@@ -108,10 +108,10 @@ knob turns the wrong way, flip `ENCODER_INVERT`.
 ST-Link on the SWD header J1: SWDIO (PA13), SWCLK (PA14) and GND only. Leave the ST-Link's 3V3 pin unconnected (it would
 power the board's 3.3 V rail and hide a missing supply). Firmware goes to `0x08000000`.
 
-## The Drive to ESP32 link cable: not USB
+## The Motus to ESP32 link cable: not USB
 
-The Drive and the camera module are joined by an ordinary USB-C cable between two USB-C breakout boards. It carries the
-Drive's serial port and **15 V on VBUS** (the camera module makes its own 5.1 V from it). **It is not USB.**
+Motus and the camera module are joined by an ordinary USB-C cable between two USB-C breakout boards. It carries
+Motus's serial port and **15 V on VBUS** (the camera module makes its own 5.1 V from it). **It is not USB.**
 
 [![Link cable: Robin E3 pins, two USB-C breakouts and their contacts, camera module pins](images/wiring-link-cable.png)](images/wiring-link-cable.svg)
 
@@ -121,7 +121,7 @@ cable (a charge-only one has no D+/D-). Meter the NeoPixel header and J24 first:
 | Cable line | USB-C contacts | controller end | Camera module end |
 | --- | --- | --- | --- |
 | VBUS | A4, A9, B4, B9 | 15 V from the fused PD-trigger output | Mini-360 IN+ (never the ESP32's 5 V pin) |
-| GND | A1, A12, B1, B12 | The Drive's Power in − terminal | Mini-360 IN-, the module's ground |
+| GND | A1, A12, B1, B12 | Motus's Power in − terminal | Mini-360 IN-, the module's ground |
 | D+ | A6, B6 | PA2 (USART2 TX) through 220 Ω | GPIO41 (RX) |
 | D- | A7, B7 | PA3 (USART2 RX) through 220 Ω | GPIO42 (TX) |
 
@@ -134,7 +134,7 @@ cable (a charge-only one has no D+/D-). Meter the NeoPixel header and J24 first:
   else fits. The label is then a second line of defence.
 - The 220 Ω resistors on the data lines limit damage on those lines from a wrong plug; they do not make 15 V on VBUS
   safe.
-- **Power the Drive off** before connecting or disconnecting the cable.
+- **Power Motus off** before connecting or disconnecting the cable.
 
 ## Camera module power
 
@@ -150,7 +150,7 @@ cable (a charge-only one has no D+/D-). Meter the NeoPixel header and J24 first:
   10 µF X7R ceramic (16 V or more, 0805 or 1206) across its output. Without a 10 µF ceramic, use 2 x 1 µF X7R in
   parallel, 4 x 1 µF, or one 1-2.2 µF polyester film at 63 V. For the 100 µF, avoid plain tantalum and 6.3 V parts. Avoid Y5V / Z5U and 6.3 V / 10 V ceramics: they keep only
   a fraction of their value at 5 V.
-- One ground path: the module's ground reaches the Drive only through the cable. Do not tie it to the telescope or the
+- One ground path: the module's ground reaches Motus only through the cable. Do not tie it to the telescope or the
   mount.
 - Use 22 AWG for the 15 V tap and keep it short, after the 3 A fuse.
 
@@ -158,8 +158,8 @@ cable (a charge-only one has no D+/D-). Meter the NeoPixel header and J24 first:
 
 *Optional, not bench-tested: the values are estimates and the rig runs without it.*
 
-A power bank can drop its output for a moment when a second device is plugged into it, and the Drive then resets
-(home, clock and tracking are runtime only) and so does the Link. A diode and a capacitor on the 15 V rail ride through
+A power bank can drop its output for a moment when a second device is plugged into it, and Motus then resets
+(home, clock and tracking are runtime only) and so does Iris. A diode and a capacitor on the 15 V rail ride through
 a short dropout.
 
 [![Power hold-up: PD trigger, D1, C1, 3 A fuse and loads; C2 at the Mini-360 input in the camera module](images/wiring-power-holdup.png)](images/wiring-power-holdup.svg)
@@ -172,8 +172,8 @@ and the link-cable tap). The fuse stays after C1 so a short downstream still blo
 - **C1**: 2200-4700 µF low-ESR electrolytic, 105 °C. Voltage: 25 V on a fixed 15 V rail, 35 V when the bank can offer
   20 V, 50 V when the Robin E3 runs from 24 V. 2 x 2200 µF or 4 x 1000 µF give the same total and are easier to fit.
   Avoid ceramic, tantalum and a bare supercap; a hybrid polymer of 330-470 µF covers only about 10-20 ms.
-- **Hold time** from 15 V down to about 7 V (where the Mini-360 drops out; the Robin E3's own regulator may reset earlier, so these are upper bounds for the Drive): t ≈ 88 x C[F] / P[W]. At about 4.5 W (Link and camera): 2200 µF about
-  40 ms, 4700 µF about 90 ms, 2 x 4700 µF about 180 ms; roughly half with the Drive tracking (estimate).
+- **Hold time** from 15 V down to about 7 V (where the Mini-360 drops out; the Robin E3's own regulator may reset earlier, so these are upper bounds for Motus): t ≈ 88 x C[F] / P[W]. At about 4.5 W (Iris and camera): 2200 µF about
+  40 ms, 4700 µF about 90 ms, 2 x 4700 µF about 180 ms; roughly half with Motus tracking (estimate).
 - A **USB-PD renegotiation** (0.3-1 s, VBUS to 0 V) is not covered by capacitors: that needs a small battery or
   supercap UPS, or a separate bank.
 - **Inrush**: a large C1 can trip the bank's over-current protection when power comes back. Fit one capacitor first; if
@@ -190,13 +190,13 @@ and the link-cable tap). The fuse stays after C1 so a short downstream still blo
 
 ## Safety
 
-- **Flash the Drive only with the board on its 12/24 V supply**, and never wire the ST-Link's 3V3 pin. An ST-Link alone
+- **Flash Motus only with the board on its 12/24 V supply**, and never wire the ST-Link's 3V3 pin. An ST-Link alone
   back-powers it at about 2 V.
   Flashing overwrites the board's factory image (about 31 KB at `0x08000000`, probably the MKS bootloader, so SD-card
   updates stop working); read the factory flash out first if you want to go back to it.
 - **Unplug the link cable before connecting the ESP32's own USB-C port** to a computer.
-- **Power the Drive off before connecting or disconnecting** the link cable or the supply-sense plug.
-- **Change the default WiFi password** (`OAFE-Link` / `oafe12345`): anyone on the WiFi can drive the mount.
+- **Power Motus off before connecting or disconnecting** the link cable or the supply-sense plug.
+- **Change the default WiFi password** (`OAC-Iris` / `oac12345`): anyone on the WiFi can drive the mount.
 - **Keep a hand on STOP** during GoTos and any first test. Any STOP (phone, Stellarium, a click on the LCD) halts
   every motor.
 - Try homing, limits and the first GoTos with the mount **unloaded**.
@@ -208,14 +208,14 @@ and the link-cable tap). The fuse stays after C1 so a short downstream still blo
 
   [![Supply sense plug: R_top at the fuse tap, R_bot in the J8 plug](images/wiring-supply-sense.png)](images/wiring-supply-sense.svg)
 - **USB on the Robin E3** (mini-B, CH340, 19200 baud): LX200 for ASCOM, Stellarium desktop or debugging.
-- **USB console on the Link** with the link cable connected (a home PC that triggers updates): only with the
+- **USB console on Iris** with the link cable connected (a home PC that triggers updates): only with the
   camera module's Mini-360 disconnected first. Read the warnings in [Advanced Usage](Advanced-Usage).
 
 ## Camera temperature sensor (optional, not bench-tested)
 
-Optional: dark signal grows about 9 % per °C, so the Link can pick the master dark by the camera's temperature
+Optional: dark signal grows about 9 % per °C, so Iris can pick the master dark by the camera's temperature
 instead of one fixed one ([Dark frames](Camera-and-Imaging#dark-frames)). On by default (Settings > Camera
-switches it Off). With no NTC fitted it shows no reading and darks stay `notemp`: the Link probes GPIO2 with the
+switches it Off). With no NTC fitted it shows no reading and darks stay `notemp`: Iris probes GPIO2 with the
 chip's internal pull-down first (a floating pin, or one with only an LED, reads near 0 V: "no sensor"), and a reading
 counts only after 30 s of steady values (15 in a row within 2 °C). Not bench-tested.
 
@@ -233,6 +233,6 @@ counts only after 30 s of steady values (15 in a row within 2 °C). Not bench-te
   others; ADC2 does not work with WiFi on).
 - **IO2 LED.** Some Freenove-style boards have a blue LED on IO2. It pulls the reading on cold nights and, with no NTC
   fitted, would make a plausible but wrong temperature: the pull-down probe and the 30 s steadiness check keep that out
-  of the darks, but lift the LED's resistor if yours has one and you fit an NTC ([docs/wiring.md](https://github.com/birkanozer/oafe/blob/dev/docs/wiring.md)).
+  of the darks, but lift the LED's resistor if yours has one and you fit an NTC ([docs/wiring.md](https://github.com/birkanozer/openastrocam/blob/dev/docs/wiring.md)).
 - **Divider resistor.** A 5 % part shifts every reading by about ±1 °C (1 %: ±0.2 °C): enter its measured value in
   Settings > Camera.

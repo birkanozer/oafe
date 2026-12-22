@@ -7,8 +7,8 @@
 - [Onboarding](Onboarding)
 
 **Use**
-- [Drive LCD Guide](Drive-LCD-Guide)
-- [Link and Phone Guide](Link-and-Phone-Guide)
+- [Motus LCD Guide](Motus-LCD-Guide)
+- [Iris and Phone Guide](Iris-and-Phone-Guide)
 - [Camera and Imaging](Camera-and-Imaging)
 - [Pointing Model](Pointing-Model)
 - [Images and Sessions](Images-and-Sessions)

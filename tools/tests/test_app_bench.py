@@ -35,7 +35,7 @@ const site = { lat: 41, lonEast: 29 }, id = "BENCH-NPS1_10s_x2_n10_2026122021300
 out.alt = { exact: K.altOf(id, "exact", site), lat: K.altOf(id, "lat", site), fuzzy: K.altOf(id, "fuzzy", site),
   off: K.altOf(id, "off", site), nosite: K.altOf(id, "exact", null), noid: K.altOf("x", "exact", site) };
 const meas = { stars: 42, fwhmPx: 3.14159265, fwhmArcsec: 7.123456789, bg: -1.5, noise: 2, snr: 33.3, limit: { adus: 0.0123456789, mag: 12.3456789 } };
-const cards = [{ key: "SKYMAG", value: 20.41 }, { key: "SKYMETH", value: "oafe-sky 1" }];
+const cards = [{ key: "SKYMAG", value: 20.41 }, { key: "SKYMETH", value: "oac-sky 1" }];
 out.res = { band: K.resultOf(meas, cards, 45), off: K.resultOf(meas, cards, null),
   nomag: K.resultOf({ ...meas, limit: { adus: 0.5, mag: null } }, [], 45), none: K.resultOf({ stars: 0, fwhmPx: null, fwhmArcsec: null, bg: NaN, noise: null, snr: null, limit: null }, null, 45) };
 out.lim = [K.limitOf(out.res.band), K.limitOf(out.res.off), K.limitOf(out.res.nomag), K.limitOf(null)];
@@ -124,7 +124,7 @@ class BenchKit(unittest.TestCase):
         self.assertEqual(r["none"], {"stars": 0, "fwhm": None, "fwhmpx": None, "bg": None, "noise": None, "snr": None, "lim": None,
                                      "limmag": None, "sqm": None, "limz": None, "sqmz": None, "am": 1.41})
         self.assertLess(len(json.dumps({"result": {"night": "2026-12-20", "id": "BENCH-NPS1_10s_x2_n10_20261220213000",
-                                                   "meas": b}}, separators=(",", ":"))), 512)  # the Link's body cap
+                                                   "meas": b}}, separators=(",", ":"))), 512)  # Iris's body cap
 
     def test_limit_and_flags(self):
         band, off, nomag, none = self.o["lim"]

@@ -1,4 +1,4 @@
-// LCD screen renderer for the wiki: runs the real core::UiController (firmware/drive/src/core/ui) on the host with U8g2's
+// LCD screen renderer for the wiki: runs the real core::UiController (firmware/motus/src/core/ui) on the host with U8g2's
 // own full-frame ST7920 buffer in memory, drives it with knob inputs like the unit tests' UiHarness, and writes each
 // screen as a 128x64 PBM (png.py scales it to the wiki PNGs). Also prints the settings table for the Field Reference.
 //
@@ -34,7 +34,7 @@ using namespace core;
 
 namespace {
 
-// core::Canvas on U8g2's C API: the same calls as firmware/drive/src/adapters/U8g2Canvas.cpp.
+// core::Canvas on U8g2's C API: the same calls as firmware/motus/src/adapters/U8g2Canvas.cpp.
 struct MemCanvas : Canvas
 {
     u8g2_t u;
@@ -86,7 +86,7 @@ struct MemCanvas : Canvas
     }
 };
 
-// A mount as the snapshot reports it: tracking, clock and site set (Istanbul), RA/DEC/AZ/ALT/Focus fitted, the bridge
+// A mount as the snapshot reports it: tracking, clock and site set (Istanbul), RA/DEC/AZ/ALT/Focus fitted, Iris
 // on its own access point with one phone, supply sense on a 15 V power bank.
 MountSnapshot base()
 {
@@ -125,8 +125,8 @@ MountSnapshot base()
     m.net.mode = 2;
     m.net.clients = 1;
     m.net.ip[0] = 192, m.net.ip[1] = 168, m.net.ip[2] = 4, m.net.ip[3] = 1;
-    strcpy(m.net.ssid, "OAFE-Link");
-    m.net.channel = 0;  // the Link reports its channel (Stable) and two saved networks (:XNC, :XNS)
+    strcpy(m.net.ssid, "OAC-Iris");
+    m.net.channel = 0;  // Iris reports its channel (Stable) and two saved networks (:XNC, :XNS)
     m.net.tag = 42;
     m.net.nets = 2;
     strcpy(m.net.net[0], "Phone Hotspot");
@@ -135,7 +135,7 @@ MountSnapshot base()
 }
 
 // Drives the controller like unit_tests/test_core/ui/UiHarness.hpp, with real time between inputs (the 500 ms click
-// ignore and the 600 ms GO arm), and keeps the bridge status fresh.
+// ignore and the 600 ms GO arm), and keeps Iris's status fresh.
 struct Ui
 {
     MemCanvas c;
@@ -144,7 +144,7 @@ struct Ui
     uint32_t t = 1000;
     explicit Ui(bool linkUp = true)
     {
-        m.net.seen = linkUp;  // the first tick latches "Link seen": the Connecting scene starts without it
+        m.net.seen = linkUp;  // the first tick latches "Iris seen": the Connecting scene starts without it
         tick();
     }
     void tick(uint32_t dt = 0)
@@ -274,7 +274,7 @@ const std::vector<Scene> &scenes()
         {"motor-ra-limits", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), toSettings(u, 7), u.click(), u.click(), u.turn(12); }},
         {"system", [](Ui &u) {
              u.ui.setFirmware("0.16.0", "MKS Robin E3", true);
-             u.m.net.seen = true;  // the Link is up: no Connecting step after the splash
+             u.m.net.seen = true;  // Iris is up: no Connecting step after the splash
              u.m.state = MountState::Idle, u.tick(UiController::kSplashMs + 10), toSettings(u, 8), u.click();
          }},
         {"splash", [](Ui &u) { u.ui.setFirmware("0.16.0", "MKS Robin E3", true), u.tick(); }},

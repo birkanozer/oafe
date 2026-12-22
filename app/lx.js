@@ -1,10 +1,10 @@
 import { pid } from "./pid.js";
 
-// The LX200 link: WebSocket /ws on the page's own origin, through the bridge's arbiter to the Robin.
-// The socket carries raw reply bytes, so the page frames them itself by the command's reply shape (the bridge's
+// The LX200 link: WebSocket /ws on the page's own origin, through Iris's arbiter to Motus.
+// The socket carries raw reply bytes, so the page frames them itself by the command's reply shape (Iris's
 // core/ReplyShape.cpp, docs/lx200-extensions.md): one reply-bearing command in flight, replies in order. Replies come
-// as text frames; binary frames are the Link's status pushes (push.js), which come only after the page asked for them.
-const REPLY_MS = 10000; // longer than the bridge's own wait (3 s reply cap after a queue of other clients' commands)
+// as text frames; binary frames are Iris's status pushes (push.js), which come only after the page asked for them.
+const REPLY_MS = 10000; // longer than Iris's own wait (3 s reply cap after a queue of other clients' commands)
 
 const listeners = new Set();
 export const link = { up: false };
@@ -25,7 +25,7 @@ export function shapeOf(cmd) {
 const isMotion = (cmd) => /^:(M|h[FPU]|F[+-]|XC[MR])/.test(cmd);
 
 let sock = null, buf = "", timer = 0, backoff = 500, fast = 0;
-// Stops that must reach the bridge: written at once and again first on every open socket, until the reply to a command
+// Stops that must reach Iris: written at once and again first on every open socket, until the reply to a command
 // written after them proves they went out (a dead socket the browser still thinks open takes writes without error).
 // Each is written once per socket: on the socket that took it, it is only re-probed (a late rewrite could stop a later run).
 const owed = new Map(); // cmd -> {sock: the socket it was written on}
@@ -62,7 +62,7 @@ export function send(cmd) {
   return p;
 }
 
-// STOP class: written at once, ahead of the page's own queue, whose motion commands are dropped (as the bridge does).
+// STOP class: written at once, ahead of the page's own queue, whose motion commands are dropped (as Iris does).
 // With the link down it is latched and goes out first on the reconnect. False: not written now.
 export function stop(cmd = ":Q#") {
   actedAt = Date.now(); // a pushed state read before the STOP no longer repaints the words
@@ -90,7 +90,7 @@ function flushOwed() {
   }
   prove(sock, fresh);
 }
-// The reply to a command written after them proves they went out; no reply (a silent Robin) asks again on that socket.
+// The reply to a command written after them proves they went out; no reply (a silent Motus) asks again on that socket.
 function prove(s, list) {
   send(":XU#").then((r) => {
     if (sock !== s || !link.up) return; // a new socket rewrites them
@@ -126,7 +126,7 @@ function pump() {
     else {
       inflight = c;
       clearTimeout(timer);
-      // The bridge gives up a reply the Robin never sends and drains its late bytes, so dropping it here keeps the
+      // Iris gives up a reply Motus never sends and drains its late bytes, so dropping it here keeps the
       // framing. ponytail: a reply later than REPLY_MS (a long queue of dead commands) would be read as the next one's.
       timer = setTimeout(() => finish(null, 0), REPLY_MS);
     }
@@ -169,7 +169,7 @@ function drop() {
 
 export function connect() {
   try {
-    sock = new WebSocket("ws://" + location.host + "/ws?id=" + pid); // the id: the Link's prime rule (pid.js)
+    sock = new WebSocket("ws://" + location.host + "/ws?id=" + pid); // the id: Iris's prime rule (pid.js)
   } catch (e) {
     return retry();
   }
@@ -186,9 +186,9 @@ export function connect() {
   sock.onclose = () => {
     const was = link.up;
     link.up = false;
-    // A STOP not yet proven sent (the Link closed this socket, e.g. control moved to another phone): the same :Q# over
+    // A STOP not yet proven sent (Iris closed this socket, e.g. control moved to another phone): the same :Q# over
     // HTTP at once, not only at the reconnect.
-    if (owed.has(":Q#")) fetch("/api/stop", { method: "POST", headers: { "Content-Type": "application/json", "X-OAFE-Id": pid }, body: '{"stop":true}' }).catch(() => {});
+    if (owed.has(":Q#")) fetch("/api/stop", { method: "POST", headers: { "Content-Type": "application/json", "X-OAC-Id": pid }, body: '{"stop":true}' }).catch(() => {});
     if (holdStops) holdStops.forEach((c) => owed.set(c, { sock: null }));
     drop();
     if (was) notify();
@@ -197,7 +197,7 @@ export function connect() {
   sock.onerror = () => sock.close();
 }
 function retry() {
-  // A stop owed: a few quick tries, then the normal backoff (a bridge that stays down is not hammered).
+  // A stop owed: a few quick tries, then the normal backoff (an Iris that stays down is not hammered).
   if (owed.size && fast < 5) {
     fast++;
     return void setTimeout(connect, 100);

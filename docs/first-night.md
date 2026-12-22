@@ -6,18 +6,18 @@ bench checks: [bench-test.md](bench-test.md).
 
 ## Before leaving
 
-- [ ] Put a stars.bin you built on the card as `OAFE/CATALOG/stars.bin` (card reader, Settings > SD card > Star
-      catalog upload, or the Link's own Tycho-2 build over a hotspot). Put the card in the Link.
+- [ ] Put a stars.bin you built on the card as `OAC/CATALOG/stars.bin` (card reader, Settings > SD card > Star
+      catalog upload, or OAC Iris (the camera module)'s own Tycho-2 build over a hotspot). Put the card in Iris.
 - [ ] Charge the power bank (15 V PD) and the phone.
-- [ ] Phone hotspot with **mobile data** saved in the Link (Settings > Network): needed for the catalog build and the
-      GitHub update check. Everything else works on `OAFE-Link` alone.
-- [ ] Link is on the beta you are testing (Settings > Update shows its version).
+- [ ] Phone hotspot with **mobile data** saved in Iris (Settings > Network): needed for the catalog build and the
+      GitHub update check. Everything else works on `OAC-Iris` alone.
+- [ ] Iris is on the beta you are testing (Settings > Update shows its version).
 
 ## Set-up
 
-- [ ] Power the Drive and the Link (cable: 15 V, not USB; power the Drive off before plugging it).
-- [ ] Phone on `OAFE-Link` (Own WiFi Auto: ~20 s after power-up with a hotspot saved, and none while the Link is on
-      that hotspot: put the phone on the hotspot then), open `http://oafe.local` (or `http://192.168.4.1`).
+- [ ] Power OAC Motus (the mount controller) and Iris (cable: 15 V, not USB; power Motus off before plugging it).
+- [ ] Phone on `OAC-Iris` (Own WiFi Auto: ~20 s after power-up with a hotspot saved, and none while Iris is on
+      that hotspot: put the phone on the hotspot then), open `http://oac.local` (or `http://192.168.4.1`).
 - [ ] Settings > Setup: time (automatic from the phone) and site (GPS hop or typed).
 - [ ] Align the mount to the OAE marks by eye (RA counterweight down, DEC along the polar axis) and set home (LCD
       Adjust > Set home all, or the phone's Adjust > Set home for all). The automatic alignment (below) refines it: ALT/AZ with the
@@ -80,7 +80,7 @@ bench checks: [bench-test.md](bench-test.md).
 
 ## Save and report
 
-- [ ] `session.txt` of each session (SD card, `OAFE/NIGHTS/<night>/RAWS/<run>/`, or Images), the stacks if they
+- [ ] `session.txt` of each session (SD card, `OAC/NIGHTS/<night>/RAWS/<run>/`, or Images), the stacks if they
       look wrong.
 - [ ] Solve results (time, scale, rotation, fit error, stars used) and the polar error before and after.
 - [ ] The guiding RMS and the calibration numbers (angle, px/s, scale).
@@ -89,6 +89,6 @@ bench checks: [bench-test.md](bench-test.md).
 ## Safety
 
 - STOP is on every page of the phone and on every screen of the LCD: use it first, then think.
-- The LCD's own STOP is seen by the Link within about 1 s: guiding and a solve end then.
+- The LCD's own STOP is seen by Iris within about 1 s: guiding and a solve end then.
 - Keep a hand on STOP for the first guiding run; the mount slews fast.
 - Never plug the link cable into a computer, phone or charger (15 V on VBUS).

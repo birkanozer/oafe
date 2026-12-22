@@ -13,8 +13,8 @@ on:
       - "pages/**"
       - ".github/workflows/pages.yml"
       - "tools/make_pages_ngc.py"
-      - "firmware/link/tools/reach_estimate.py"
-      - "firmware/link/tools/make_objects.py"
+      - "firmware/iris/tools/reach_estimate.py"
+      - "firmware/iris/tools/make_objects.py"
   workflow_dispatch:
 
 permissions: {}

@@ -1,5 +1,5 @@
 """pages/measure.js (the compare page's star measures: stars, FWHM, background, noise, limit at SNR 5) on synthetic,
-seeded images, its parity with the Link's photometry (firmware/link/src/core/Photometry.cpp) and the Worker's `measure`
+seeded images, its parity with Iris's photometry (firmware/iris/src/core/Photometry.cpp) and the Worker's `measure`
 call. Needs node (skipped without). No real image is used."""
 import json
 import math
@@ -86,7 +86,7 @@ out.dBad = out.d.some(bad);
     monoW: M.w, monoNaN: Array.from(M.data).filter(Number.isNaN).length, monoCell: M.cell, planes: Array.from(P.data) };
 }
 
-// The Link's photometry simulator, ported from firmware/link/test/test_core/test_photometry.cpp (Rng, Sim, field,
+// Iris's photometry simulator, ported from firmware/iris/test/test_core/test_photometry.cpp (Rng, Sim, field,
 // render, setup): same inputs and seeds; parity is at the native tests' tolerance, not bit for bit (float vs double).
 class Rng {
   constructor(s) { this.s = s >>> 0; }
@@ -144,7 +144,7 @@ function setup(s, stars) {
   const cat = stars.map((t) => ({ x: t.x + (rj.uni() * 2 - 1) * s.jitter, y: t.y + (rj.uni() * 2 - 1) * s.jitter, m: t.vt }));
   return { lum: { w: s.w, h: s.h, data: lum }, mosaic: { w: W, h: 2 * s.h, data: mosaic }, cat, stars };
 }
-// The zero point from the known VT as the Link fits it (its median; the Link then takes a clipped mean)
+// The zero point from the known VT as Iris fits it (its median; Iris then takes a clipped mean)
 function zpOf(run, s) {
   const p = photometry(run.lum, run.cat);
   const y = p.stars.map((m) => run.stars[m.i].vt + 2.5 * Math.log10(m.flux / s.t)).sort((a, b) => a - b);
@@ -162,7 +162,7 @@ out.parity = {};
   stars.push(...field(r, 40, 10.5, 12, 0, 0, SIM.w, SIM.h));
   out.parity.forced = zpOf(setup(SIM, stars), SIM);
 }
-{ // test_saturated_and_edge_dropped; then the same frame through measure() (a Link frame: few faint stars, the
+{ // test_saturated_and_edge_dropped; then the same frame through measure() (an Iris frame: few faint stars, the
   // bright ones saturated) and with only two faint stars left
   const r = new Rng(4), stars = field(r, 14, 10.5, 11.5, 0, 0, SIM.w, SIM.h, 20);
   stars.push(...field(r, 10, 7, 8, 0, 0, SIM.w, SIM.h, 20));
@@ -170,14 +170,14 @@ out.parity = {};
   const run = setup(SIM, stars);
   out.parity.sat = zpOf(run, SIM);
   const opt = { bayer: true, scale: SIM.scale / 2, satLevel: 250 - SIM.bias - SIM.dark, zp: SIM.zp, exp: SIM.t };
-  out.link = measure(run.mosaic, opt);
-  out.linkBad = bad(out.link);
+  out.iris = measure(run.mosaic, opt);
+  out.irisBad = bad(out.iris);
   const few = setup(SIM, [...stars.slice(0, 2), ...stars.slice(14, 24)]);
-  out.linkFew = measure(few.mosaic, opt);
-  out.linkFewBad = bad(out.linkFew);
+  out.irisFew = measure(few.mosaic, opt);
+  out.irisFewBad = bad(out.irisFew);
 }
 
-// speed: a 1280x948 Link stack (mosaic) with 300 stars
+// speed: a 1280x948 Iris stack (mosaic) with 300 stars
 {
   const stars = [];
   for (let k = 0; k < 300; k++) stars.push({ x: 20 + rnd() * 1240, y: 20 + rnd() * 908, flux: 600 * 10 ** rnd() }); // SNR ~16..160, none saturated
@@ -189,7 +189,7 @@ out.parity = {};
 process.stdout.write(JSON.stringify(out));
 """
 
-# The Worker's measure call on Link FITS written here (a stack with the sky cards, one without SKYMETH).
+# The Worker's measure call on Iris FITS written here (a stack with the sky cards, one without SKYMETH).
 WORKER = r"""
 const sent = [];
 globalThis.postMessage = (m) => sent.push(m);
@@ -202,7 +202,7 @@ const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(s
   t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
 const card = (k, v) => (k.padEnd(8) + "= " + (typeof v === "string" ? ("'" + v + "'").padEnd(20) : String(v).padStart(20))).padEnd(80);
-function fits(extra, link = true) {
+function fits(extra, iris = true) {
   const w = 400, h = 300, n = w * h, d = new Float32Array(n);
   for (let i = 0; i < n; i++) d[i] = 10 + 1.5 * gauss();
   for (let j = 0; j < 5; j++) for (let i = 0; i < 7; i++) { // 35 stars, FWHM ~4 px
@@ -211,8 +211,8 @@ function fits(extra, link = true) {
       d[y * w + x] += f / 4 * Math.exp(-((x - sx) ** 2 + (y - sy) ** 2) / (2 * 1.7 ** 2)) / (2 * Math.PI * 1.7 ** 2) * 4;
   }
   const cards = [card("SIMPLE", "T"), card("BITPIX", -32), card("NAXIS", 2), card("NAXIS1", w), card("NAXIS2", h),
-    card("EXPTIME", 10), card("BAYERPAT", "GRBG"), card("ROWORDER", "TOP-DOWN"), card("OAFEBIAS", 16), card("PIXSCALE", 2.5),
-    card("STACKCNT", 8), card("SITELAT", 41.5), ...extra, ...(link ? [card("SWCREATE", "OAFE Link 0.22.0")] : []), "END".padEnd(80)].join("");
+    card("EXPTIME", 10), card("BAYERPAT", "GRBG"), card("ROWORDER", "TOP-DOWN"), card("OACBIAS", 16), card("PIXSCALE", 2.5),
+    card("STACKCNT", 8), card("SITELAT", 41.5), ...extra, ...(iris ? [card("SWCREATE", "OAC Iris 0.22.0")] : []), "END".padEnd(80)].join("");
   const head = cards.padEnd(Math.ceil(cards.length / 2880) * 2880), body = Math.ceil(4 * n / 2880) * 2880;
   const buf = new ArrayBuffer(head.length + body), u8 = new Uint8Array(buf), dv = new DataView(buf);
   for (let i = 0; i < head.length; i++) u8[i] = head.charCodeAt(i);
@@ -222,7 +222,7 @@ function fits(extra, link = true) {
 let id = 0;
 const call = async (msg) => { await W.handle({ id: ++id, ...msg }); return sent.at(-1); };
 const out = {};
-const a = await call({ op: "add", buf: fits([card("SKYZP", 15.5), card("SKYMETH", "oafe-sky 1")]), maxPixels: 1e9 });
+const a = await call({ op: "add", buf: fits([card("SKYZP", 15.5), card("SKYMETH", "oac-sky 1")]), maxPixels: 1e9 });
 const b = await call({ op: "add", buf: fits([card("SKYZP", 15.5)]), maxPixels: 1e9 });
 out.withZp = await call({ op: "measure", img: a.img });
 out.noMeth = await call({ op: "measure", img: b.img });
@@ -232,22 +232,22 @@ out.mono = await call({ op: "measure", img: a.img });
 // measureFile against the code the Worker held inline before (the reference copy, kept here verbatim).
 function inline(cards, image, bayerOpt, max) {
   const num = (k) => { const v = cards.find((c) => c.key === k)?.value; return typeof v === "number" ? v : null; };
-  const u = unitOf(cards), bias = num("BITPIX") === -32 ? Math.max(0, num("OAFEBIAS") ?? 0) : 0;
+  const u = unitOf(cards), bias = num("BITPIX") === -32 ? Math.max(0, num("OACBIAS") ?? 0) : 0;
   const bayer = weight(image, cards, bayerOpt) === 2;
   return measure(image, {
     bayer, unit: u.scale, scale: num("PIXSCALE"), exp: num("EXPTIME"),
     satLevel: u.unit === "adu" ? 250 - bias : 0.98 * max,
-    zp: bayer && String(cards.find((c) => c.key === "SKYMETH")?.value ?? "").trim() === "oafe-sky 1" ? num("SKYZP") : null,
+    zp: bayer && String(cards.find((c) => c.key === "SKYMETH")?.value ?? "").trim() === "oac-sky 1" ? num("SKYZP") : null,
   });
 }
 out.parity = [];
-for (const [name, buf, link] of [["zp", fits([card("SKYZP", 15.5), card("SKYMETH", "oafe-sky 1")]), true], ["plain", fits([card("SKYZP", 15.5)], false), false]]) {
+for (const [name, buf, iris] of [["zp", fits([card("SKYZP", 15.5), card("SKYMETH", "oac-sky 1")]), true], ["plain", fits([card("SKYZP", 15.5)], false), false]]) {
   const { cards, image } = parseFits(buf);
   for (const bayer of ["auto", "mono", "RGGB"]) {
     const prep = prepare(image, cards, { bayer, flip: false }), max = stats(prep).max;
-    out.parity.push({ name, bayer, link,
+    out.parity.push({ name, bayer, iris,
       given: [inline(cards, image, bayer, max), measureFile(cards, image, { bayer, max })],
-      own: [inline(cards, image, bayer, link ? 0 : max), measureFile(cards, image, { bayer })] });
+      own: [inline(cards, image, bayer, iris ? 0 : max), measureFile(cards, image, { bayer })] });
   }
 }
 process.stdout.write(JSON.stringify(out));
@@ -327,8 +327,8 @@ class Measure(unittest.TestCase):
         self.assertEqual((L["monoW"], L["monoNaN"], L["monoCell"]), (5, 8, 1))  # 6x 9 and 250 at the level, 1 NaN
         self.assertEqual(L["planes"], [111, 222])  # an RGB cube: the planes summed
 
-    def test_parity_with_link_photometry(self):
-        # firmware/link/test/test_core/test_photometry.cpp: zp 15.5 within 0.05 (Moffat beta 3), 0.08 (beta 2)
+    def test_parity_with_iris_photometry(self):
+        # firmware/iris/test/test_core/test_photometry.cpp: zp 15.5 within 0.05 (Moffat beta 3), 0.08 (beta 2)
         p = self.j["parity"]
         self.assertAlmostEqual(p["zp"]["zp"], 15.5, delta=0.05, msg=p["zp"])
         self.assertGreaterEqual(p["zp"]["n"], 15)
@@ -338,9 +338,9 @@ class Measure(unittest.TestCase):
         self.assertAlmostEqual(p["sat"]["zp"], 15.5, delta=0.05, msg=p["sat"])  # test_saturated_and_edge_dropped
         self.assertLessEqual(p["sat"]["n"], 14)
 
-    def test_link_frame_saturated_few_faint(self):
+    def test_iris_frame_saturated_few_faint(self):
         # Review focus 1: saturated bright stars skipped, a limit or null with a reason, never NaN
-        for k in ("link", "linkFew"):
+        for k in ("iris", "irisFew"):
             m = self.j[k]
             self.assertFalse(self.j[k + "Bad"], m)
             self.assertLessEqual(m["stars"], 14, m)
@@ -349,10 +349,10 @@ class Measure(unittest.TestCase):
             else:
                 self.assertIsNone(m["reason"])
                 self.assertGreater(m["limit"]["adus"], 0)
-        self.assertIsNotNone(self.j["link"]["limit"], self.j["link"])
-        self.assertTrue(self.j["link"]["undersampled"])  # FWHM 0.8 cells: under 2 cells (a Gaussian on them reads ~2.4 px)
-        self.assertIsNone(self.j["linkFew"]["limit"])
-        self.assertLessEqual(self.j["linkFew"]["stars"], 2)
+        self.assertIsNotNone(self.j["iris"]["limit"], self.j["iris"])
+        self.assertTrue(self.j["iris"]["undersampled"])  # FWHM 0.8 cells: under 2 cells (a Gaussian on them reads ~2.4 px)
+        self.assertIsNone(self.j["irisFew"]["limit"])
+        self.assertLessEqual(self.j["irisFew"]["stars"], 2)
 
     def test_speed(self):
         s = self.j["speed"]
@@ -376,7 +376,7 @@ class WorkerMeasure(unittest.TestCase):
         self.assertAlmostEqual(m["bg"], 10, delta=0.3)  # mean ADU / 255 read back as ADU, per stored pixel
         self.assertAlmostEqual(m["fwhmArcsec"], m["fwhmPx"] * 2.5, places=6)
         self.assertAlmostEqual(m["limit"]["mag"], 15.5 - 2.5 * math.log10(m["limit"]["adus"]), places=6)
-        self.assertIsNone(b["meas"]["limit"]["mag"])  # SKYZP without SKYMETH = oafe-sky 1: no magnitude
+        self.assertIsNone(b["meas"]["limit"]["mag"])  # SKYZP without SKYMETH = oac-sky 1: no magnitude
         self.assertEqual((self.j["noImg"]["ok"], self.j["noImg"]["error"]), (False, "noimg"))
         self.assertIsNone(self.j["mono"]["meas"]["limit"]["mag"])  # shown as mono: SKYZP (per 2x2 cell) does not apply
 
@@ -385,11 +385,11 @@ class WorkerMeasure(unittest.TestCase):
         for p in self.j["parity"]:
             a, b = p["given"]
             self.assertEqual(a, b, p["name"] + p["bayer"])
-            if p["link"] and p["bayer"] == "auto":
+            if p["iris"] and p["bayer"] == "auto":
                 self.assertGreater(a["stars"], 0)  # the field is not measured empty
-            if not p["link"] and p["bayer"] == "mono":  # the max is the prepared image's: equal on a mono read only
+            if not p["iris"] and p["bayer"] == "mono":  # the max is the prepared image's: equal on a mono read only
                 self.assertEqual(p["own"][0], p["own"][1])
-            if p["link"]:  # an ADU file ignores max
+            if p["iris"]:  # an ADU file ignores max
                 self.assertEqual(*p["own"])
 
 

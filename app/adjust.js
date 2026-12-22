@@ -1,7 +1,7 @@
 // Adjust: sub-tabs Step (exact moves), Hold (press to move) and Align (the automatic alignment, solve.js: emit "adsub"),
 // one speed bar for Step and Hold, Go home and Set home.
-// Step: axis tabs, the LCD's angle step lists (:XCI) moved by :XCM at the bar's rate (a v0.19 Drive: its :XCA step lists
-// and :MX), the position from home (:GX#, :XGAA#), Set home for the axis (:XHP<id>#) and the bridge focuser's rows (taps
+// Step: axis tabs, the LCD's angle step lists (:XCI) moved by :XCM at the bar's rate (a v0.19 Motus: its :XCA step lists
+// and :MX), the position from home (:GX#, :XGAA#), Set home for the axis (:XHP<id>#) and Iris focuser's rows (taps
 // and Go: /api/focus; autofocus). Hold: the 3x3 pad (RA/DEC: :Me/:Mw/:Mn/:Ms released with the matching :Qe/:Qw/:Qn/:Qs
 // so tracking keeps running; AZ/ALT: the :XCR hold run released with :XSQ) and the focuser (:F+#/:F-# released with
 // :FQ#), one button held at a time (the page's one held-run slot: release, pointer cancel, a page change, hide, blur,
@@ -21,7 +21,7 @@ const RATE_KEYS = ["rGuide", "rCenter", "rFind", "rMax"];
 const STEP_HELP = ["help_adStep0", "help_adStep1", "help_adStep2", "help_adStep3", "help_adStep4"]; // by axis id
 let want = 0, axis = 0, sel = {}, focus = null, focusPoll = 0, af = null, afPoll = 0;
 let sub = "step", rate = 1; // the sub-tab; the speed bar (0..3 Guide, Centre, Find, Max), shared by every move
-let ang = [], angles = false, loaded = false; // :XCI per axis id; the Drive answers :XCI (v0.20); the lists were read
+let ang = [], angles = false, loaded = false; // :XCI per axis id; Motus answers :XCI (v0.20); the lists were read
 let pos = {}, lockSeen = null; // steps from home by axis id (:GX#, :XGAA#); whether :XU had its lock field last time
 
 // :XCA<id># -> {letter, fitted, spd, def, sizes}
@@ -32,7 +32,7 @@ function parseXca(s) {
 async function loadLists() {
   const steps = [], a = [];
   for (const id of [0, 1, 2, 3, 4]) steps[id] = parseXca(await send(":XCA" + id + "#"));
-  for (const id of [0, 1, 2, 3, 4]) a[id] = parseXci(await send(":XCI" + id + "#")); // a v0.19 Drive: "#"
+  for (const id of [0, 1, 2, 3, 4]) a[id] = parseXci(await send(":XCI" + id + "#")); // a v0.19 Motus: "#"
   S.steps = steps;
   ang = a;
   angles = a.some(Boolean);
@@ -40,7 +40,7 @@ async function loadLists() {
   renderAll();
 }
 on("linkUp", loadLists);
-// A Drive update ends without the socket dropping: the lock field (v0.20) coming or going reads the lists again.
+// A Motus update ends without the socket dropping: the lock field (v0.20) coming or going reads the lists again.
 on("xu", () => {
   const has = !!(S.xu && S.xu.lock);
   if (lockSeen !== null && has !== lockSeen && link.up) loadLists();
@@ -48,8 +48,8 @@ on("xu", () => {
   renderAll();
 });
 
-const bridgeFocus = () => axis === 3 && focus;
-// The Link focuser's own run (Go to, tap moves; not autofocus, a job with its Cancel): the mount bar offers STOP for it
+const irisFocus = () => axis === 3 && focus;
+// Iris focuser's own run (Go to, tap moves; not autofocus, a job with its Cancel): the mount bar offers STOP for it
 // on every page, so it is watched (push, else a poll) until it ends wherever the page is.
 export const focusMoving = () => !!focus && !!focus.moving && !(af && af.state === "running");
 const fitted = (id) => (id === 3 && focus) || (S.steps[id] && S.steps[id].fitted);
@@ -105,17 +105,17 @@ function renderAdjust() {
   const nm = NAMES[axis];
   $("adMinus").textContent = nm + " −";
   $("adPlus").textContent = nm + " +";
-  const canMove = link.up && (bridgeFocus() ? !focus.moving : L.axis(axis) && !L.moving());
+  const canMove = link.up && (irisFocus() ? !focus.moving : L.axis(axis) && !L.moving());
   $("adMinus").disabled = $("adPlus").disabled = !canMove || !l;
-  $("adLock").textContent = !link.up ? t("connDown") : sub === "step" && !bridgeFocus() && S.xu && !L.axis(axis) ? t("adLocked") :
-    loaded && !angles ? t("adOldDrive") : "";
+  $("adLock").textContent = !link.up ? t("connDown") : sub === "step" && !irisFocus() && S.xu && !L.axis(axis) ? t("adLocked") :
+    loaded && !angles ? t("adOldMotus") : "";
   $("adPosRow").hidden = axis === 3;
   $("adPos").textContent = posText(axis);
-  $("adHomeAx").hidden = axis === 3; // Focus: its Set zero row (the Link reports the zero as the Focus home)
+  $("adHomeAx").hidden = axis === 3; // Focus: its Set zero row (Iris reports the zero as the Focus home)
   $("adHomeAx").textContent = t("adHomeAx", nm);
   $("adHomeAx").disabled = !link.up || !L.idle() || !L.axis(axis);
-  $("adFocus").hidden = !bridgeFocus();
-  if (bridgeFocus()) renderFocus();
+  $("adFocus").hidden = !irisFocus();
+  if (irisFocus()) renderFocus();
   // Hold: the readout (RA, DEC, ALT, AZ from home) and the focuser row
   fill($("adRead"), "r", () => [0, 1, 4, 2].map((id) => el("span", null, el("b", null, NAMES[id]), el("span", { "data-id": id }, "-"))));
   for (const v of $("adRead").querySelectorAll("[data-id]")) v.textContent = posText(+v.dataset.id);
@@ -146,13 +146,13 @@ async function step(sg) {
   if (!l) return;
   const s = l.sizes[selIdx(l)];
   say("");
-  if (l.angle) { // v0.20: by the angle at the bar's rate (Focus: the Link answers :XCM3)
+  if (l.angle) { // v0.20: by the angle at the bar's rate (Focus: Iris answers :XCM3)
     const r = await send(stepCmd(axis, s, sg, rate));
     if (axis === 3) loadFocus();
-    if (r !== "1") say(r === "" ? "adOldDrive" : "refused");
+    if (r !== "1") say(r === "" ? "adOldMotus" : "refused");
     return;
   }
-  if (bridgeFocus()) {
+  if (irisFocus()) {
     const r = await postJson("/api/focus", { move: sg * s });
     if (!r.j.ok) say("fail", r.j.error ?? r.status);
     return loadFocus();
@@ -168,7 +168,7 @@ $("adPlus").onclick = () => step(1);
 // ---- position from home: the LCD's Pos (:GX# RA/DEC steps, :XGAA# AZ|ALT steps), on this page only, one poll at a time ----
 let posBusy = false;
 async function pollPos() {
-  // Not while a run is held: a poll would queue beside the run's commands (its :XSQ2#/:XSQ4# is STOP class at the Link and
+  // Not while a run is held: a poll would queue beside the run's commands (its :XSQ2#/:XSQ4# is STOP class at Iris and
   // goes first anyway).
   if (posBusy || held || S.page !== "adjust" || document.hidden || !link.up) return;
   posBusy = true;
@@ -196,7 +196,7 @@ export function mountSpeed(box) {
 // ---- hold-to-move: the 3x3 pad (Adjust > Hold) and the focuser ----
 let held = null; // {btn, plan: axes.js holdPlan}
 const pads = []; // {axes, lock, btns: [{b, id, sg}], mid}
-// RA/DEC jog on any v0.20 or older Drive; AZ/ALT only with the v0.20 hold run.
+// RA/DEC jog on any v0.20 or older Motus; AZ/ALT only with the v0.20 hold run.
 const canHold = (id) => link.up && !L.moving() && L.axis(id) && (id < 2 || angles);
 // A pad in box. axes: the ones it offers (the others grey in place); lock(): true while the host page wants it still.
 export function mountPad(box, opts = {}) {
@@ -236,21 +236,21 @@ export function renderPads() {
 }
 function startHold(btn, id, sg) {
   if (watching()) return; // a watching phone holds nothing: its release (:Qe#...) would stop the controlling phone's move
-  // m15: while the Drive's LCD moves (the banner), the pad starts nothing, so its release sends no :Qe# that would cut the
-  // LCD's GoTo. The focuser (id 3) is the Link's motor and stays.
+  // m15: while Motus's LCD moves (the banner), the pad starts nothing, so its release sends no :Qe# that would cut the
+  // LCD's GoTo. The focuser (id 3) is Iris's motor and stays.
   if (id !== 3 && S.xu && S.xu.lcd) return;
   const plan = holdPlan(id, sg, rate), h = { btn, plan };
   held = h;
   holdActive(plan.stops);
   for (const c of plan.start) {
     const r = send(c);
-    // :XCR "0" refused (at the limit, not fitted, driver), "" a v0.19 Drive: nothing runs, the slot frees. No reply (null)
+    // :XCR "0" refused (at the limit, not fitted, driver), "" a v0.19 Motus: nothing runs, the slot frees. No reply (null)
     // with the link up: it may run, so the slot stays until the release sends :XSQ.
     if (c.startsWith(":XCR")) r.then((x) => {
       if (x === "1" || x === null || held !== h) return; // this press's reply only (not a newer press of the same square)
       held = null;
       holdActive(null);
-      say(x === "" ? "adOldDrive" : "refused");
+      say(x === "" ? "adOldMotus" : "refused");
       renderAll();
     });
   }
@@ -298,7 +298,7 @@ onLink((up) => {
   renderAll();
 });
 
-// ---- focuser (bridge: GET/POST /api/focus) ----
+// ---- focuser (Iris: GET/POST /api/focus) ----
 async function loadFocus() {
   showFocus(await getJson("/api/focus"));
 }
@@ -335,7 +335,7 @@ $("fcBacklash").onchange = async (e) => {
   say(r.j.ok ? "" : "fail", r.j.error ?? r.status);
   loadFocus();
 };
-// The focuser in mm (v0.20): stored on the Link, which hands the LCD its half steps per mm.
+// The focuser in mm (v0.20): stored on Iris, which hands the LCD its half steps per mm.
 for (const [id, k, int] of [["fcTurn", "turnSteps", true], ["fcGear", "gear", false], ["fcMmTurn", "mmTurn", false]]) {
   $(id).onchange = async (e) => {
     const n = int ? parseInt(e.target.value, 10) : parseFloat(e.target.value);
@@ -352,15 +352,15 @@ $("fcZero").onclick = async () => {
   loadFocus();
 };
 
-// ---- autofocus (bridge: /api/focus/auto) ----
-// One block (#afBox) for Adjust's Focus section and the Camera page's card (eyepiece, with a Link focuser): moved to the
+// ---- autofocus (Iris: /api/focus/auto) ----
+// One block (#afBox) for Adjust's Focus section and the Camera page's card (eyepiece, with an Iris focuser): moved to the
 // page shown, so its ids stay single.
 function placeAf() {
   const home = S.page === "camera" ? $("camAf") : $("adAf");
   if ($("afBox").parentNode !== home) home.append($("afBox"));
   camAfShown();
 }
-// The Camera page's card: with a Link focuser, at the eyepiece only (the finder's focus is fixed).
+// The Camera page's card: with an Iris focuser, at the eyepiece only (the finder's focus is fixed).
 function camAfShown() {
   $("camAf").hidden = !focus || (getOptics() || {}).position === "finder";
 }
@@ -368,7 +368,7 @@ on("optics", camAfShown);
 const afSay = (s) => ($("afMsg").textContent = s);
 $("afForm").onsubmit = async (e) => {
   e.preventDefault();
-  // Range and step from Align > Camera and focus settings; empty = Auto (the Link: from the focal ratio).
+  // Range and step from Align > Camera and focus settings; empty = Auto (Iris: from the focal ratio).
   const body = { start: true }, rs = $("alAfRange").value.trim(), ss = $("alAfStep").value.trim();
   if (rs !== "") body.range = +rs;
   if (ss !== "") body.step = +ss;
@@ -386,7 +386,7 @@ $("afStop").onclick = async () => {
   await postJson("/api/focus/auto", { stop: true });
   loadAf();
 };
-// Bridge codes for the autofocus (POST errors and the run's error) -> text.
+// Iris codes for the autofocus (POST errors and the run's error) -> text.
 const AF_ERR = { invalid: "afInvalid", busy: "afBusy", off: "afOff", nocam: "afNocam", stopped: "afStopped",
   interrupted: "afInterrupted", nostar: "afNostar", saturated: "afSaturated", nominimum: "afNominimum", frame: "afFrame" };
 const afErr = (code) => (AF_ERR[code] ? t(AF_ERR[code]) : t("fail", code));
@@ -395,14 +395,14 @@ async function loadAf() {
   try {
     const r = await fetchApi("/api/focus/auto", { cache: "no-store" });
     const j = await r.json().catch(() => null);
-    af = r.ok ? j : j && j.error === "off" ? { state: "off" } : null; // 503 off: focus is off on the bridge
+    af = r.ok ? j : j && j.error === "off" ? { state: "off" } : null; // 503 off: focus is off on Iris
   } catch (e) {
     af = null;
   }
   renderAf();
   if (af && af.state === "running" && ["adjust", "camera"].includes(S.page) && !pushed("af")) afPoll = setTimeout(loadAf, 1000);
 }
-// The Link's pushes while the Adjust page is open: the GET bodies (503 "off" bodies included).
+// Iris's pushes while the Adjust page is open: the GET bodies (503 "off" bodies included).
 on("push:focus", showFocus);
 on("push:af", (j) => {
   af = j && j.error === "off" ? { state: "off" } : j && typeof j.state === "string" ? j : null;
@@ -443,8 +443,8 @@ function renderAf() {
 
 // ---- Home ----
 const clears = (k) => t(k) + (S.xu && S.xu.synced ? " " + t("clearsSync") : "");
-// Set home for all, as the LCD's Set home all (also the Align page's Home card). v0.20 Drive: every axis (Focus
-// included, its counter kept), "1"/"0"; an older Drive answers "" to it: RA/DEC and AZ/ALT as before.
+// Set home for all, as the LCD's Set home all (also the Align page's Home card). v0.20 Motus: every axis (Focus
+// included, its counter kept), "1"/"0"; an older Motus answers "" to it: RA/DEC and AZ/ALT as before.
 export async function setHomeAll(sayKey) {
   if (!(await ask(clears("askHomeAll"), t("adHomeAll")))) return;
   if (!L.idle()) return sayKey("homeStopFirst"); // tracking or moving: :XHPA# would answer 0 (the LCD's rule)
@@ -460,8 +460,8 @@ $("adHomeAx").onclick = async () => {
   const q = t("askHomeAx", nm) + (id < 2 && S.xu && S.xu.synced ? " " + t("clearsSync") : ""); // RA/DEC drop a Sync
   if (!(await ask(q, t("adHomeAx", nm)))) return;
   if (!L.idle()) return say("homeStopFirst");
-  const r = await send(":XHP" + id + "#"); // "1" set, "0" refused, "" a v0.19 Drive (no per-axis home)
-  say(r === "1" ? "done2" : r === "" ? "adOldDrive" : "refused");
+  const r = await send(":XHP" + id + "#"); // "1" set, "0" refused, "" a v0.19 Motus (no per-axis home)
+  say(r === "1" ? "done2" : r === "" ? "adOldMotus" : "refused");
 };
 $("adGoHome").onclick = async () => {
   if (lockText(true)) return void ($("adMsg").textContent = lockText(true)); // :hP# would do nothing (v0.20)
@@ -477,7 +477,7 @@ on("page", (p) => {
   if (p === "camera") loadFocus().then(loadAf);
   clearInterval(focusPoll);
   focusPoll = setInterval(() => {
-    if (!document.hidden && (p === "adjust" ? bridgeFocus() || sub === "hold" : focusMoving()) && !pushed("focus")) loadFocus();
+    if (!document.hidden && (p === "adjust" ? irisFocus() || sub === "hold" : focusMoving()) && !pushed("focus")) loadFocus();
   }, 1000);
   if (p !== "adjust") return;
   say("");

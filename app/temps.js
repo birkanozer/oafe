@@ -1,5 +1,5 @@
 // Settings › Camera: the Temperatures card (GET /api/temps: the chip and the camera sensor, the last 6 h by time, one-minute means, a power-off is a gap) and the
-// link to today's CSV on the card (OAFE/LOGS, UTC days). Read while the tab is open, every 60 s, never while hidden.
+// link to today's CSV on the card (OAC/LOGS, UTC days). Read while the tab is open, every 60 s, never while hidden.
 import { t, getLang } from "./text.js";
 import { $, S, on, el, getJson } from "./ui.js";
 import { tempChart, f1 } from "./tempchart.js";
@@ -17,11 +17,11 @@ function render() {
     p.insertAdjacentHTML("afterbegin", swatch(s.key));
     return p;
   }));
-  $("tmpMsg").textContent = !d ? t("noBridge") : !(d.now > 0) ? t("tmpNoClock") : c ? "" : t("tmpNone");
-  // The Link's file of this UTC day (the date of its newest sample); TEMP_NODATE with no clock.
+  $("tmpMsg").textContent = !d ? t("noIris") : !(d.now > 0) ? t("tmpNoClock") : c ? "" : t("tmpNone");
+  // Iris's file of this UTC day (the date of its newest sample); TEMP_NODATE with no clock.
   const name = "TEMP_" + (d && d.now > 0 ? new Date((d.now - 1) * 1000).toISOString().slice(0, 10).replaceAll("-", "") : "NODATE") + ".csv";
   $("tmpLog").hidden = !d;
-  $("tmpLog").href = "/api/cam/file?path=" + encodeURIComponent("OAFE/LOGS/" + name);
+  $("tmpLog").href = "/api/cam/file?path=" + encodeURIComponent("OAC/LOGS/" + name);
   $("tmpLog").setAttribute("download", name);
 }
 async function load() {

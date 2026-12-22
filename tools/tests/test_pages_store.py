@@ -20,7 +20,7 @@ let refuse = false, writes = 0, created = false;
 const tick = (fn) => setTimeout(fn, 0);
 const request = (fn) => { const r = {}; tick(() => { try { r.result = fn(); r.onsuccess?.(); } catch (e) { r.error = e; r.onerror?.(); } }); return r; };
 const idb = {
-  databases: async () => (created ? [{ name: "oafe-cmp" }] : []),
+  databases: async () => (created ? [{ name: "oac-cmp" }] : []),
   open() {
     const r = {};
     tick(() => {

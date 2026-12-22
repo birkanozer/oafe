@@ -1,4 +1,4 @@
-"""pages/reach.js (the Pages calculator's model) against firmware/link/tools/reach_estimate.py (the reference) on the
+"""pages/reach.js (the Pages calculator's model) against firmware/iris/tools/reach_estimate.py (the reference) on the
 same made-up objects, rigs, sites and Moon geometries; reach.js's page-only helpers (lists, the eyepiece x Barlow
 table, the stored rig, the session planner); and tools/make_pages_ngc.py's rows. Needs node for the JS half (skipped
 without). Every object below is made up (no OpenNGC row is copied)."""
@@ -14,7 +14,7 @@ import tempfile
 import unittest
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-sys.path.insert(0, os.path.join(ROOT, "firmware", "link", "tools"))
+sys.path.insert(0, os.path.join(ROOT, "firmware", "iris", "tools"))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import reach_estimate as R  # noqa: E402
 import make_pages_ngc  # noqa: E402
@@ -304,7 +304,7 @@ class PageHelpers(unittest.TestCase):
                                            None, None, None])
 
     def test_barlow_column(self):
-        # "none" always first (as on the Link), each other factor once: one Barlow gives none + it, not it alone
+        # "none" always first (as on Iris), each other factor once: one Barlow gives none + it, not it alone
         self.assertEqual(self.j["sets"], [[1], [1, 2], [1], [1, 2, 0.5]])
 
     def test_table(self):
@@ -318,7 +318,7 @@ class PageHelpers(unittest.TestCase):
         self.assertEqual([(r[0], r[1], r[2]) for r in t["dup"]], [(10, 52, 1), (10, 52, 2), (10, 82, 1), (10, 82, 2)])
         self.assertLess(t["dup"][1][3], t["dup"][3][3])
 
-    def test_sky_query(self):  # the Link page's "?sky=<sqm>": a plain number inside the field's range, else ignored
+    def test_sky_query(self):  # Iris page's "?sky=<sqm>": a plain number inside the field's range, else ignored
         m = {"sky": 20.4, "floor": False}
         self.assertEqual(self.j["skyq"][:11], [m, m, m] + [None] * 8)
         # "&floor=1": a lower bound; over the field's 22.5 it fills 22.5 (still true), under 16 it is ignored as well
@@ -361,7 +361,7 @@ class PageHelpers(unittest.TestCase):
 
 class Limits(unittest.TestCase):
     def test_exp_and_count_are_the_links(self):
-        hpp = open(os.path.join(ROOT, "firmware", "link", "src", "core", "Session.hpp"), encoding="utf-8").read()
+        hpp = open(os.path.join(ROOT, "firmware", "iris", "src", "core", "Session.hpp"), encoding="utf-8").read()
         js = open(os.path.join(ROOT, "pages", "reach.js"), encoding="utf-8").read()
         link = float(re.search(r"kSessionExpMax\s*=\s*([0-9.]+)", hpp).group(1))
         self.assertEqual(float(re.search(r"\bexp:\s*([0-9.]+)", js).group(1)), link)

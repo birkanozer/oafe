@@ -1,5 +1,5 @@
 """pages/fits.js and pages/exif.js (the compare page's FITS and JPEG EXIF readers) on synthetic files made here in the
-shapes firmware/link/src/core/Fits.cpp and Exif.cpp write. Needs node (skipped without). No real image is used."""
+shapes firmware/iris/src/core/Fits.cpp and Exif.cpp write. Needs node (skipped without). No real image is used."""
 import json
 import os
 import shutil
@@ -93,7 +93,7 @@ def jpeg(comment, e="<", gps=False):
           rat(e, 0x920A, 6000, 10), (0x9286, 7, len(cm), cm), long_(e, 0xA002, 1280), long_(e, 0xA003, 948)]
     g = [(0, 1, 4, bytes([2, 3, 0, 0])), ascii_(1, "N"), (2, 5, 3, struct.pack(e + "6I", 41, 1, 0, 1, 0, 100))]
     i0 = [ascii_(0x010E, "M31, stack of 20"), ascii_(0x010F, "76/700"), ascii_(0x0110, "25 mm x2"), short(e, 0x0112, 1),
-          ascii_(0x0131, "OAFE Link 0.22.0"), ascii_(0x0132, "2026:11:29 21:03:04"), long_(e, 0x8769, 0)]
+          ascii_(0x0131, "OAC Iris 0.22.0"), ascii_(0x0132, "2026:11:29 21:03:04"), long_(e, 0x8769, 0)]
     if gps:
         i0.append(long_(e, 0x8825, 0))
     s0, s1 = ifd_size(i0), ifd_size(ex)
@@ -111,7 +111,7 @@ def jpeg(comment, e="<", gps=False):
 
 COMMENT = "IMAGETYP=LIGHT EXPTIME=10 GAIN=4 STACKCNT=20 BAYERPAT=GRBG OBJCTRA=05 35 17.3 OBJCTDEC=-05 23 28"
 EXPECT_EXIF = [("ImageDescription", "M31, stack of 20"), ("Make", "76/700"), ("Model", "25 mm x2"),
-               ("Software", "OAFE Link 0.22.0"), ("DateTime", "2026:11:29 21:03:04"), ("ExposureTime", 10),
+               ("Software", "OAC Iris 0.22.0"), ("DateTime", "2026:11:29 21:03:04"), ("ExposureTime", 10),
                ("ISOSpeedRatings", 400), ("DateTimeOriginal", "2026:11:29 21:03:04"), ("FocalLength", 600),
                ("PixelXDimension", 1280), ("PixelYDimension", 948), ("IMAGETYP", "LIGHT"), ("EXPTIME", 10),
                ("GAIN", 4), ("STACKCNT", 20), ("BAYERPAT", "GRBG"), ("OBJCTRA", "05 35 17.3"),
@@ -155,7 +155,7 @@ class ReadersTest(unittest.TestCase):
     def test_link_frame_cards(self):
         cards = image_cards(16, 2, 2, [
             num("BZERO", "32768.", "unsigned 16-bit"), num("DATAMAX", 65280, "8-bit sensor ADU << 8"),
-            num("EXPTIME", "10.", "s"), txt("SWCREATE", "OAFE Link 0.22.0-beta.7"), txt("BAYERPAT", "GRBG", "CFA pattern"),
+            num("EXPTIME", "10.", "s"), txt("SWCREATE", "OAC Iris 0.22.0-beta.7"), txt("BAYERPAT", "GRBG", "CFA pattern"),
             txt("ROWORDER", "TOP-DOWN"), raw("HISTORY dark subtracted, k 1.02"), raw("COMMENT optics: 25 mm x2")])
         r = self.run_js("fits", fits(cards, struct.pack(">4h", 0, 1, 2, 3)))
         keys = [c["key"] for c in r["cards"]]
@@ -163,7 +163,7 @@ class ReadersTest(unittest.TestCase):
                                 "BAYERPAT", "ROWORDER", "HISTORY", "COMMENT"])
         by = {c["key"]: c for c in r["cards"]}
         self.assertIs(by["SIMPLE"]["value"], True)
-        self.assertEqual(by["SWCREATE"]["value"], "OAFE Link 0.22.0-beta.7")
+        self.assertEqual(by["SWCREATE"]["value"], "OAC Iris 0.22.0-beta.7")
         self.assertEqual(by["BAYERPAT"]["value"], "GRBG")
         self.assertEqual(by["BAYERPAT"]["comment"], "CFA pattern")
         self.assertEqual(by["DATAMAX"]["value"], 65280)
@@ -231,10 +231,10 @@ class ReadersTest(unittest.TestCase):
         self.assertFalse([k for k in got if k.startswith("GPS") or k.startswith("SITE")])
 
     def test_exif_values_with_spaces(self):  # a value runs to the next KEY=; a site value never reaches the table
-        c = ("IMAGETYP=LIGHT OBJCTRA=12 30 00 OBJCTDEC=-05 23 28 SKYMAG=20.41 SKYFLAG=moon,floor SKYMETH=oafe-sky 1"
+        c = ("IMAGETYP=LIGHT OBJCTRA=12 30 00 OBJCTDEC=-05 23 28 SKYMAG=20.41 SKYFLAG=moon,floor SKYMETH=oac-sky 1"
              " SITELAT=41.5 SKYALT=43 TELFOCAL=700,SITELONG=29.0 SKYALTB=40 EYEPFL=25")
         got = {f["key"]: f["value"] for f in self.run_js("jpeg", jpeg(c))["fields"]}
-        self.assertEqual((got["OBJCTRA"], got["OBJCTDEC"], got["SKYMETH"]), ("12 30 00", "-05 23 28", "oafe-sky 1"))
+        self.assertEqual((got["OBJCTRA"], got["OBJCTDEC"], got["SKYMETH"]), ("12 30 00", "-05 23 28", "oac-sky 1"))
         self.assertEqual((got["SKYMAG"], got["SKYFLAG"], got["TELFOCAL"], got["EYEPFL"]), (20.41, "moon,floor", 700, 25))
         self.assertFalse([k for k in got if k.startswith("SITE")])
         self.assertFalse([v for v in got.values() if "41.5" in str(v) or "29.0" in str(v)])

@@ -3,7 +3,7 @@
 One picture per corrected error (index offsets, cone, non-perpendicular axes, polar error in altitude and in azimuth)
 and one for a base that is not level. Each shows the mechanism and, over a grid of the sky, the shift of a GoTo as
 arrows (both pier sides where the term flips), then the corrected state. The arrows come from `delta` below, a Python
-twin of firmware/common/oafe_pointing (written in the sec/tan form of its header, not copied from the C++);
+twin of firmware/common/oac_pointing (written in the sec/tan form of its header, not copied from the C++);
 tools/tests/test_pointing_diagrams.py checks the twin against vectors printed from the C++ and the committed SVGs
 against fresh output.
 With --png each SVG is also rendered with a headless Chrome/Edge (BROWSER=<path>, default google-chrome) into a PNG
@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "docs" / "wiki" / "images"
 
-# ---- The twin of firmware/common/oafe_pointing (hour angle H and declination d in degrees, terms in arcseconds) ----
+# ---- The twin of firmware/common/oac_pointing (hour angle H and declination d in degrees, terms in arcseconds) ----
 IH, ID, CH, NP, MA, ME = range(6)  # the :XPT index order
 MAX_SHIFT, POLE_CLAMP = 2.0, 85.0
 

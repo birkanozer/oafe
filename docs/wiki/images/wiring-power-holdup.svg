@@ -86,13 +86,13 @@
 <circle cx="610" cy="146.0" r="5" fill="#d62828" stroke="#000"/>
 <circle cx="610" cy="206.0" r="5" fill="#1b1b1b" stroke="#000"/>
 <text x="865.0" y="302.0" font-size="15" fill="#263238" text-anchor="middle" font-weight="bold">USB-C breakout A</text>
-<text x="865.0" y="318.0" font-size="11" fill="#263238" text-anchor="middle" font-weight="normal">link cable, Drive end</text>
+<text x="865.0" y="318.0" font-size="11" fill="#263238" text-anchor="middle" font-weight="normal">link cable, Motus end</text>
 <text x="810.0" y="347.0" font-size="12" fill="#263238" text-anchor="start" font-weight="normal">VBUS</text>
 <text x="810.0" y="381.0" font-size="12" fill="#263238" text-anchor="start" font-weight="normal">GND</text>
 <circle cx="750" cy="146.0" r="5" fill="#d62828" stroke="#000"/>
 <circle cx="720" cy="206.0" r="5" fill="#1b1b1b" stroke="#000"/>
-<text x="20.0" y="270.0" font-size="12" fill="#333" text-anchor="start" font-weight="normal">Hold time 15 V → 7 V: t ≈ 88 × C(F) ÷ P(W). At 4.5 W (Link + camera): 2200 µF ≈ 40 ms, 4700 µF ≈ 90 ms,</text>
-<text x="20.0" y="288.0" font-size="12" fill="#333" text-anchor="start" font-weight="normal">2 × 4700 µF ≈ 180 ms. About half with the Drive tracking (estimates).</text>
+<text x="20.0" y="270.0" font-size="12" fill="#333" text-anchor="start" font-weight="normal">Hold time 15 V → 7 V: t ≈ 88 × C(F) ÷ P(W). At 4.5 W (Iris + camera): 2200 µF ≈ 40 ms, 4700 µF ≈ 90 ms,</text>
+<text x="20.0" y="288.0" font-size="12" fill="#333" text-anchor="start" font-weight="normal">2 × 4700 µF ≈ 180 ms. About half with Motus tracking (estimates).</text>
 <text x="20.0" y="340.0" font-size="14" fill="#111" text-anchor="start" font-weight="bold">Camera module: Mini-360 input, C2 (optional)</text>
 <text x="110.0" y="382.0" font-size="15" fill="#fff" text-anchor="middle" font-weight="bold">USB-C breakout B</text>
 <text x="110.0" y="398.0" font-size="11" fill="#fff" text-anchor="middle" font-weight="normal">link cable, camera end</text>

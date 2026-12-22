@@ -1,5 +1,5 @@
 """Synthetic files and a local server for the Compare page's wiki screenshots (docs/wiki/Compare-Images.md): writes a
-few made-up star-field FITS files (Link-style headers, a fake site in SITELAT/SITELONG to show it is hidden) and a JPEG
+few made-up star-field FITS files (Iris-style headers, a fake site in SITELAT/SITELONG to show it is hidden) and a JPEG
 (stars.jpg) into <outdir>, then serves pages/ on http://127.0.0.1:<port>/compare.html until Ctrl-C. Open the files in
 a browser, take the pictures, save them as docs/wiki/images/cmp-*.png (the desktop ones by hand).
 Usage: compare_shots.py <outdir> [port]. Stdlib only; nothing here is a real image.
@@ -62,12 +62,12 @@ def field(seed, noise, exp):
 
 def make_files(out):
     os.makedirs(out, exist_ok=True)
-    common = [card("SWCREATE", "OAFE Link 0.22.0", True), card("BAYERPAT", "RGGB", True), card("OBJECT", "M42", True),
+    common = [card("SWCREATE", "OAC Iris 0.22.0", True), card("BAYERPAT", "RGGB", True), card("OBJECT", "M42", True),
               card("GAIN", 2), card("SITELAT", 12.5), card("SITELONG", 34.5)]  # a made-up place
-    # made-up optics and sky cards (as the Link writes them) so the Measures and Benchmark views have rows and matches
+    # made-up optics and sky cards (as Iris writes them) so the Measures and Benchmark views have rows and matches
     common += [card("APTDIA", 80), card("TELFOCAL", 400), card("FOCALLEN", 400), card("PIXSCALE", 2.0),
-               card("INSTRUME", "OAFE camera", True), card("CAMPOS", "prime", True), card("SKYMAG", 20.8),
-               card("SKYZP", 24.1), card("SKYMETH", "oafe-sky 1", True), card("SKYALTB", 40)]
+               card("INSTRUME", "OAC camera", True), card("CAMPOS", "prime", True), card("SKYMAG", 20.8),
+               card("SKYZP", 24.1), card("SKYMETH", "oac-sky 1", True), card("SKYALTB", 40)]
     f10 = field(1, 0.025, 1.0)
     fits(os.path.join(out, "M42_10s_x2_001.fits"), 16, [int(v * 127) * 256 for v in f10],
          common + [card("EXPTIME", 10), card("IMAGETYP", "Light Frame", True)])
@@ -89,8 +89,8 @@ def phone(images):
     sys.path.insert(0, HERE)
     from cdp import WS
     port, cdp = 8791, 9335
-    files = tempfile.mkdtemp(prefix="oafe-cmp-files-")
-    prof = tempfile.mkdtemp(prefix="oafe-cmp-prof-")
+    files = tempfile.mkdtemp(prefix="oac-cmp-files-")
+    prof = tempfile.mkdtemp(prefix="oac-cmp-prof-")
     srv = server(port)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     proc = subprocess.Popen([os.environ.get("BROWSER", "google-chrome"), "--headless=new", "--disable-gpu", "--no-first-run",

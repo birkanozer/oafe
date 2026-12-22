@@ -1,9 +1,9 @@
 // Adjust > Align (#alSolve, adjust.js's third sub-tab): the automatic alignment. The readiness row (clock, site, home,
 // stars, camera, tracking), the optics advice, one button for the whole run, its stages as a list, an optional test on a bright star, Solve and sync here, and the Camera and focus
-// settings (empty = Auto: the Link chooses).
-// The run: autofocus (POST /api/focus/auto, the focus motor only) from here, then the Link's own automatic alignment job
+// settings (empty = Auto: Iris chooses).
+// The run: autofocus (POST /api/focus/auto, the focus motor only) from here, then Iris's own automatic alignment job
 // (POST /api/cam/solve {"polar":true,"auto":true,"align":true}: solve at home, turn RA, solve again, correct ALT/AZ until
-// under 3', Go home, DEC off the pole, solve, set the true home, Go home). Every mount move of the run is the Link's, so
+// under 3', Go home, DEC off the pole, solve, set the true home, Go home). Every mount move of the run is Iris's, so
 // hw/Solve's STOP rules hold (any client's STOP, the LCD's STOP, a client's move). Both jobs carry a lease: they stop when
 // this page stops reading their status (a phone that locks), and hiding the page (lock, app switch, close) stops them at once; another page of the app does not.
 import { t, getLang, errText } from "./text.js";
@@ -24,7 +24,7 @@ const shown = () => S.page === "adjust" && adjustSub() === "align"; // Adjust's 
 let st = null; // GET /api/cam/solve
 const status = () => st;
 let job = ""; // what this page runs now: "run", "test", "sync" ("" none)
-// The automatic run: m (stop mark), cur (the stage the page is in before the Link's job), linked (the Link's job
+// The automatic run: m (stop mark), cur (the stage the page is in before Iris's job), linked (Iris's job
 // started), af {state, text}, first {alt, az} (the first polar error), end "done"|"failed", at (failed stage), err.
 let run = null;
 let cat = null, cam = null, opt = null; // GET /api/catalog, /api/cam, /api/optics: the readiness row and the advice
@@ -37,7 +37,7 @@ const total = (a, z) => Math.hypot(a, z).toFixed(1) + "′";
 const sgn = (m) => (m >= 0 ? "+" : "−") + (Math.abs(m) / 60).toFixed(2) + "°";
 const AF_ERR = { nostar: "afNostar", saturated: "afSaturated", nominimum: "afNominimum", frame: "afFrame" };
 
-// The Camera and focus settings: an empty field is Auto (left out of the POST: the Link chooses), a typed one is sent.
+// The Camera and focus settings: an empty field is Auto (left out of the POST: Iris chooses), a typed one is sent.
 function camFields() {
   const out = {}, exp = $("slvExp").value.trim(), gain = $("slvGain").value.trim(), radius = +$("slvRadius").value;
   if (exp !== "") {
@@ -68,7 +68,7 @@ function afFields() {
 function readiness() {
   const xu = S.xu, lock = (xu && xu.lock) || "", s = S.site;
   const clock = L.clock() && lock !== "c";
-  // A v0.20 Drive says whether a site was set since this boot; the stored one is offered as one tap.
+  // A v0.20 Motus says whether a site was set since this boot; the stored one is offered as one tap.
   const site = !!s && (xu && xu.siteSet != null ? xu.siteSet : lock !== "s");
   const home = L.home() && lock !== "h";
   return [
@@ -87,7 +87,7 @@ async function startTracking() {
   msg = (await send(":MT1#")) === "1" ? "" : lockText() || t("refused");
   render();
 }
-// The Drive's stored site sent back (setup.js, as the banner's one tap): the Drive counts it as set since this boot.
+// Motus's stored site sent back (setup.js, as the banner's one tap): Motus counts it as set since this boot.
 async function useSite() {
   msg = (await confirmSite()) ? "" : t("refused");
   render();
@@ -140,7 +140,7 @@ function renderOptics() {
 }
 
 // ---- the stages ----
-// The Link's step -> stage row: 1 solve at home, 2 turn RA and solve again, 4 correct ALT/AZ, 5 the true home, 6 back
+// Iris's step -> stage row: 1 solve at home, 2 turn RA and solve again, 4 correct ALT/AZ, 5 the true home, 6 back
 // home (row 3, the polar error, is the first measurement's value).
 const AT = { none: 1, first: 1, moving: 2, second: 2, done: 4, failed: 4, refresh: 4, correcting: 4, homing: 5, decturn: 5, homesolve: 5, return: 6 };
 const NAMES = ["agAf", "agHome", "agTurn", "agPolar", "agCorrect", "agTrue", "agBack"];
@@ -149,12 +149,12 @@ function exposing() {
   if (st.state === "exposing") return st.exp ? t("agExposing", +st.exp.toFixed(2), st.gain) : t("slvExposing");
   return st.state === "solving" ? t("slvSolving") : "";
 }
-// Where the run is (or failed): the page's own stage until the Link's job started, then the Link's step.
+// Where the run is (or failed): the page's own stage until Iris's job started, then Iris's step.
 function curStage() {
   if (!run.linked || !st || !st.polar) return run.cur;
   return st.state === "failed" ? AT[st.polarAt || "none"] || 1 : AT[st.polar] || 1;
 }
-// [[mark, class, value]] per stage: from the run and the Link's status (a reload mid-run shows the Link's part).
+// [[mark, class, value]] per stage: from the run and Iris's status (a reload mid-run shows Iris's part).
 function stages() {
   const st = run && run.final ? run.final : status(); // the run's own end stays shown after another solve
   const out = NAMES.map(() => ["·", "", ""]);
@@ -189,17 +189,17 @@ function renderStages() {
     el("span", { class: "mk", "aria-hidden": "true" }, mk), el("span", { class: "name" }, t(NAMES[i])), el("span", { class: "val" }, val))));
 }
 
-// ---- the pointing model card (st.pm, firmware/link/src/core/Pointing.hpp pmBody) ----
+// ---- the pointing model card (st.pm, firmware/iris/src/core/Pointing.hpp pmBody) ----
 const PM_TERMS = { A: "IH, ID", B: "IH, ID, MA, ME", C: "IH, ID, CH, NP, MA, ME" };
 let pmNote = "";
 function renderPm() {
   const pm = st && st.pm;
-  $("pmCard").hidden = !pm; // a Link before the model
+  $("pmCard").hidden = !pm; // an Iris before the model
   if (!pm) return;
   const fit = pm.state === "fit", off = pm.state === "off", w = watching(), terms = PM_TERMS[pm.group] || "";
   $("pmState").textContent = off ? t("pmOffLine") : fit ? t(pm.on ? "pmOnLine" : "pmLoading")
     : pm.state === "collect" ? t("pmCollect", pm.points) : t(pm.why === "cap" ? "pmWhy_cap" : "pmWhy_worse");
-  $("pmStill").hidden = !pm.on || fit; // the Drive still corrects until the Link sends :XPC# between jobs
+  $("pmStill").hidden = !pm.on || fit; // Motus still corrects until Iris sends :XPC# between jobs
   const rows = [[t("pmPoints"), fit ? t("pmPointsVal", pm.points, pm.used) : pm.points],
     [t("pmPos"), t(pm.pos === "finder" ? "posFinderT" : "posEyepieceT")]];
   if (fit) rows.push([t("pmTerms"), terms, "help_pmTerms"], [t("pmRms"), pm.rms0.toFixed(1) + "′ → " + pm.rms1.toFixed(1) + "′", "help_pmRms"]);
@@ -222,7 +222,7 @@ $("pmClear").onclick = () => pmAct("clear");
 function render() {
   S.autoRun = !!job; // the docked bar offers STOP while a job of this page runs (app.js)
   if (!shown()) return;
-  // A Link job still going that no wait of this page reads (after a STOP, a reload mid-run): poll until it ends.
+  // An Iris job still going that no wait of this page reads (after a STOP, a reload mid-run): poll until it ends.
   clearTimeout(idleTimer);
   if (!job && busy()) idleTimer = setTimeout(load, 1500);
   const b = busy();
@@ -242,7 +242,7 @@ function render() {
     : job === "run" ? t("alRunning") : "";
   for (const id of ["slvExp", "alAfRange", "alAfStep"]) $(id).placeholder = t("auto");
   // The measured scale differs from the optics' by 1-30 % (more: likely solved with other optics): offer to correct
-  // the camera lens setting with it. The Link's guide calibration uses the same 30 % (core/Optics kOpticsScaleOfferMax):
+  // the camera lens setting with it. Iris's guide calibration uses the same 30 % (core/Optics kOpticsScaleOfferMax):
   // keep them in step.
   const o = getOptics(), dev = st && st.ra && o ? Math.abs(st.scale / o.scale - 1) : 0;
   $("slvUseScale").hidden = b || o?.mode !== "afocal" || !(dev > 0.01 && dev < 0.3);
@@ -258,12 +258,12 @@ function render() {
   fillGrid($("slvGrid"), rows);
 }
 
-// ---- the Link's status ----
+// ---- Iris's status ----
 async function load() {
   st = (await getJson("/api/cam/solve")) || st;
   render();
 }
-// Waits for the Link's job to end, reading GET every 1.5 s (with the job's "run" number that renews its lease; pushes and
+// Waits for Iris's job to end, reading GET every 1.5 s (with the job's "run" number that renews its lease; pushes and
 // other phones do not). The final status, or null after a STOP since mark m or once the page left the job.
 const leased = (url, r) => url + (r && r.j && r.j.run != null ? "?run=" + r.j.run : "");
 async function settle(m, r) {
@@ -277,14 +277,14 @@ async function settle(m, r) {
   }
 }
 const site = () => S.site && { lat: Math.round(S.site.lat * 1e4) / 1e4, lon: Math.round(S.site.lonEast * 1e4) / 1e4 };
-// A job POST; a STOP (or Cancel, or leaving) that landed while it was on its way may have reached the Link first, so the
+// A job POST; a STOP (or Cancel, or leaving) that landed while it was on its way may have reached Iris first, so the
 // job is stopped again once it is accepted.
 async function startJob(url, body, m) {
   const r = await postJson(url, body);
   if (r.status === 202 && (stopped(m) || !job)) postJson(url, { stop: true });
   return r;
 }
-// Every job this page started ends on the Link: the solve job (a mount move of it halts) and autofocus.
+// Every job this page started ends on Iris: the solve job (a mount move of it halts) and autofocus.
 function stopJobs() {
   postJson("/api/cam/solve", { stop: true });
   postJson("/api/focus/auto", { stop: true });
@@ -298,7 +298,7 @@ function fail(err) {
   run.err = err;
   job = "";
   render();
-  if (run.linked) // the Link's own end of its job (its STOP reason)
+  if (run.linked) // Iris's own end of its job (its STOP reason)
     setTimeout(async () => {
       await load();
       if (st && st.polar && !busy() && !run.final) run.final = st;
@@ -324,7 +324,7 @@ async function autofocus(m) {
     }
     if (a.state === "done") return (run.af = { state: "ok", text: t("agAfBest", a.best) }), true;
     // A STOP or another focus move ends the run; no star in the centre, a flat curve or a clipped star leave the focus
-    // where it was (the Link moves it back) and the run goes on: the solves tell whether it is good enough.
+    // where it was (Iris moves it back) and the run goes on: the solves tell whether it is good enough.
     if (a.error === "stopped" || a.error === "interrupted" || !AF_ERR[a.error]) return fail(a.error || "stopped"), false;
     run.af = { state: "skip", text: t("agAfKept", t(AF_ERR[a.error])) };
     return true;
@@ -340,7 +340,7 @@ async function startRun() {
   st = null;
   testMsg = "";
   render();
-  // The Link's interventions count before anything starts: the align POST sends it back ("since"), and the Link refuses
+  // Iris's interventions count before anything starts: the align POST sends it back ("since"), and Iris refuses
   // the run if a client stopped or moved the mount meanwhile (an LCD STOP shows as tracking off at its first gate).
   const s0 = await getJson("/api/cam/solve");
   if (!s0) return fail("network");
@@ -433,7 +433,7 @@ $("slvGo").onclick = async () => {
 $("slvUseScale").onclick = () => useMeasured(st.scale, $("slvAdvMsg")).then(render);
 
 // ---- STOP, hiding the page ----
-// The docked STOP ends every job of this page on the Link too (also when the WebSocket is down).
+// The docked STOP ends every job of this page on Iris too (also when the WebSocket is down).
 on("stop", () => { if (job || busy()) stopJobs(); });
 // A phone that locks or a page that is hidden must not leave the run going: its jobs stop now (the lease is the backstop
 // when this POST does not make it out).
@@ -460,7 +460,7 @@ on("xu", () => { if (shown()) render(); });
 on("site", render);
 on("prime", render);
 on("lang", render);
-// The Link's push while the Align tab is open: shown only (a job's own wait reads GET).
+// Iris's push while the Align tab is open: shown only (a job's own wait reads GET).
 on("push:solve", (b) => {
   if (job) return;
   st = b;
