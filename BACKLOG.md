@@ -222,8 +222,9 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [x] t05 tools, installer, signing, CI, `check_names.py` in the gate
 - [x] t06 README, docs, wiki, screens, CLAUDE.md files
 - [x] t07 review, full gate, squash
-- [ ] t08 switch-over: repo renamed and signing key moved 2026-12-22; open: Iris by USB, card backup and format, Motus over
-  ST-Link (user, in the last bench batch)
+- [ ] t08 switch-over. Done 2026-12-22: repo renamed, signing key moved, v0.24.0-beta.1 published, Iris switched over USB
+  (settings kept), card backed up and formatted, page, session, stack and object catalog checked over the network. Open, in
+  the last bench batch: Motus over ST-Link, LCD texts, GPS hop from a phone, the first update over WiFi with the next beta.
 - [x] t09 CLAUDE.md files shortened, decision log in `docs/DECISIONS.md`, module descriptions in `docs/iris-code-map.md`
 - Notes: user 2026-12-22, `plans/m28-project-name/`. No old name is kept, wire and disk formats included; no migration,
   except the Iris settings (NVS `oae` copied to `oac` by a custom build before the switch, user 2026-12-22).
@@ -281,6 +282,11 @@ file. Slices and their order: `docs/architecture.md` §8.
   select first, then the step size, then the move.
 
 ## Fixes
+- [ ] **Camera lost after an HTTPS session (2026-12-22, since v0.22.0 or earlier):** with a page connected while Iris checks
+  for updates (about 15 s after boot) or builds a catalog, the RAW DMA reserve does not come back and the camera stays
+  "not ready (reserve)" until a reboot. In work with m32 t04.
+- [ ] **Card folder message keeps the old language:** Settings > SD card, "This folder is empty" stays in the previous
+  language after a language change. (trivial)
 - [ ] (m29 spike, 2026-12-22) Unknown star colour is stored as -32767, but the reader takes only -32768 as unknown:
   `make_catalog.py` and `core/Tycho.cpp` clamp the marker, `core/Solve.cpp` then reads a colour of -32.767 mag (2 182 of
   2 008 703 stars). It reaches the sky meter's colour term. Fix: write -32768, and let the reader take both.
