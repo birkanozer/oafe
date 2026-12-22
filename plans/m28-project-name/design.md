@@ -19,8 +19,10 @@ docs, code, wire and disk formats. No behaviour changes.
   Pointing-Model) and the camera module's printed base (`module_base`).
 - N3 The whole codebase and the wiki change, code identifiers included.
 - N4 Signature domains, the NVS namespace and the catalog magics change too. No old name is kept or read: no migration,
-  no fallback (no field users). Both boards are reinstalled once by cable and the SD card is formatted at the end.
+  no fallback (no field users), except N6. Both boards are reinstalled once by cable and the SD card is formatted at the end.
 - N5 GitHub repo `birkanozer/openastrocam`.
+- N6 (user, 2026-12-22) The Iris settings are carried over: a custom build copies every NVS key from `oae` to `oac` and
+  reads it back, before the switch. The OAC firmware itself knows only `oac`.
 
 ## What does not change
 
@@ -94,8 +96,8 @@ This table is the spec. A name not covered here follows the same pattern; a new 
 
 - An OAFE board cannot update to OAC over WiFi: the loader and the old Link refuse the new signature domains, and the
   asset names differ. Later OAC to OAC updates work as today.
-- Iris starts with empty NVS: WiFi networks, controlling phone, optics and update channel are set again. The mount's own
-  settings survive: they live in a flash page the image does not cover (`docs/loader-protocol.md`), checked in t08.
+- Iris keeps its settings (N6). The phone has to take control again: its id belongs to the old address. The mount's own
+  settings survive too: they live in a flash page the image does not cover (`docs/loader-protocol.md`), checked in t08.
 - `http://oac.local` is a new origin, so the phone page's own settings start empty.
 - Old FITS and JPEG files open, but their OAFE-specific fields (mode, temperature, sky method) are not recognised. The
   compare page's kept images start empty.

@@ -42,8 +42,9 @@ Each step that touches GitHub, a board or the card is asked for separately, when
 4. Push `dev`, tag the next beta (v0.24.0-beta.1 unless `dev` has moved on), sign, publish.
 5. Motus: with the board on its 12/24 V supply, write `motus-robin_e3-full.bin` over ST-Link. Check the mount settings
    are still there. `backup/robin_e3_factory_full.bin` is not touched.
-6. Iris: write `iris-firmware.bin` over USB with a full erase, so nothing of the old NVS stays. Set WiFi, optics and
-   channel again.
+6. Iris: run the NVS copy build once more (settings may have changed since the first copy; `copyNvs()`, kept in
+   `nvs-copy.hpp` here, called first in `setup()`) and check its line says 0 failed. Then write `iris-firmware.bin` over USB **without** erasing
+   the flash. Check WiFi, optics and channel, then remove the old `oae` namespace.
 7. Format the SD card from the phone page. This deletes everything on it, so it is confirmed again at that moment.
    Rebuild the catalogs and the master darks.
 8. Bench: page at `http://oac.local`, LCD "Connecting to Iris", GPS hop from the new Pages address, one shot whose

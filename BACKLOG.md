@@ -223,16 +223,23 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [ ] t06 README, docs, wiki, screens, CLAUDE.md files
 - [ ] t07 review, full gate, squash
 - [ ] t08 switch-over: repo rename, beta, both boards by cable, card format
-- Notes: user 2026-12-22, `plans/m28-project-name/`. No old name is kept, wire and disk formats included; no migration.
+- Notes: user 2026-12-22, `plans/m28-project-name/`. No old name is kept, wire and disk formats included; no migration,
+  except the Iris settings (NVS `oae` copied to `oac` by a custom build before the switch, user 2026-12-22).
   Trademark registers not checked. m26's image repo waits for this.
 
 ### m32-https — the phone page over HTTPS with a self-signed certificate · status: to design (phone side proven, board side to measure) · est. tbd
 - [x] t01 phone spike (2026-12-22, a PC server, iPhone, iOS browsers version 27.2): after a clicked-through certificate
   Safari and Brave both give a secure context, `wss`, wake lock, file share, geolocation (with the phone's own permission)
   and a cross-origin fetch; after closing and reopening Safari the warning did not come back. Android not tested.
-- [ ] t02 board spike, before the design (asks before the flash): internal RAM low mark, handshake time, STOP delay while
-  another phone's handshake runs (one httpd task serves all), download speed (~390 KB/s today) and live view rate over
-  TLS, with a camera session running
+- [ ] t02 board spike (2026-12-22, throwaway build on v0.22.0, page, `/ws` and `:81` over TLS, used from an iPhone over a
+  relay; the user: speed acceptable, one phone is the target). Still open: live view rate, a camera session running.
+  - Hardware AES cuts the page at ~32 KB (`esp-aes` finds no DMA RAM with the camera on); software AES works.
+  - Page 1.3 s (plain 0.35 s), page transfer 239 KB/s, handshake ~0.46 s, resumed ~45 ms (needs session tickets).
+  - A client that connects and stays silent blocks every request ~3.9 s (the handshake runs in the httpd task), STOP
+    included: the handshake must leave that task.
+  - With one phone internal RAM fell to 32 bytes free and some handshakes failed: must be fixed before this can ship.
+    From a PC the 4th open connection already failed.
+  - The key is made on each device at first boot and kept in NVS; the origin check stays strict (scheme, host, port).
 - Notes: user 2026-12-21; reverses the 2026-12-07 "no HTTPS" decision and D1. Gains: the screen stays on in long jobs,
   the location without the Pages hop, images into Photos through the share sheet (three Later items).
   - All or nothing per page: an HTTPS page may not open `ws://` or the plain `:81` live stream, so page, socket, stream
