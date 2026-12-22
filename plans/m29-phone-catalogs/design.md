@@ -1,6 +1,6 @@
 # m29: the phone page builds the catalogs
 
-Status: approach approved (user, 2026-12-22), proven on an iPhone; this text waits for the user's review. Starts after
+Status: approved (user, 2026-12-22), proven on an iPhone. Starts after
 m28 and m32. Names below are today's (Link = Iris after m28).
 
 ## Goal

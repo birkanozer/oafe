@@ -253,7 +253,7 @@ file. Slices and their order: `docs/architecture.md` §8.
     stay at or above 20 KB free in the worst case, or HTTPS does not ship.
   - Settled 2026-12-22: one fixed certificate per device, handshakes in their own task, the live view on the page's port.
 
-### m29-phone-catalogs — the phone page builds stars.bin, stars.ids and objects.bin and sends them to the Link · status: planned ([design](plans/m29-phone-catalogs/design.md), [plan](plans/m29-phone-catalogs/plan.md)), after m32 · est. 2-3 h + bench
+### m29-phone-catalogs — the phone page builds stars.bin, stars.ids and objects.bin and sends them to the Link · status: planned ([design](plans/m29-phone-catalogs/design.md), [plan](plans/m29-phone-catalogs/plan.md)), approved 2026-12-22, after m32 · est. 2-3 h + bench
 - [x] phone spike (2026-12-22): 149 MB, 2.0 million stars, about 1 to 2.5 min on an iPhone, files equal to the PC script's.
 - Notes: user 2026-12-21 (during the bench): building the catalogs on the ESP32 is too laborious. The phone page (the
   Link's web UI, not the Pages site: either way it needs internet) fetches both sources live, converts them to our
@@ -272,6 +272,10 @@ file. Slices and their order: `docs/architecture.md` §8.
     (e.g. by Dec band, only the needed columns, plus `I/259/suppl_1`); the CDS primary paths answered 404. This does
     not need m32: a plain-HTTP page may fetch an HTTPS source that sends CORS (only the reverse is blocked).
   - Settled 2026-12-22 in the design; a Gaia DR3 option stays on the Later list.
+
+### m33-lcd-adjust — the LCD's Adjust page: pick the axis, then the step size, then move · status: planned ([design](plans/m33-lcd-adjust/design.md), [plan](plans/m33-lcd-adjust/plan.md)), after m28 · est. 1-2 h + bench
+- Notes: bench 2026-12-21 (leaving the options lands on FOCUS and the next click enters them again); user 2026-12-22:
+  select first, then the step size, then the move.
 
 ## Fixes
 - [ ] (m29 spike, 2026-12-22) Unknown star colour is stored as -32767, but the reader takes only -32768 as unknown:
@@ -418,8 +422,6 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Later
 
-- (bench 2026-12-21) LCD Adjust page UX (milestone): after entering the hamburger menu and going back, the cursor
-  returns to the Focus axis and the next turn jumps back to the hamburger. Rework the Adjust page navigation.
 - (bench 2026-12-21) Keep the phone screen on during long jobs (user): a locked screen drops the page's socket (it
   ended the live view and the prime's control on the bench). The Screen Wake Lock API needs HTTPS and the Link is plain
   HTTP (D1), so use the muted looping inline video trick (as NoSleep.js), started from a tap, only while a session,
