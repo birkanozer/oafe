@@ -68,6 +68,8 @@ adjust-options-stop lcd-05-adjust-02-options-stop
 adjust-options      lcd-05-adjust-03-options
 adjust-options-2    lcd-05-adjust-04-options-page2
 adjust-sethome      lcd-05-adjust-05-sethome
+adjust-step         lcd-05-adjust-06-step
+adjust-move         lcd-05-adjust-07-move
 settings            lcd-06-settings-00
 settings-2          lcd-06-settings-01-page2
 setup               lcd-06-settings-02-setup

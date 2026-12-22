@@ -138,12 +138,13 @@ enum class TextId : uint8_t
     AxisFocus,
     PosRow,
     StepRow,
-    FootAdjust,
+    FootAxes,  // Adjust, Axes state
+    FootStep,  // Adjust, Step state
+    FootMove,  // Adjust, Move state
     MsgStopFirst,
     MsgPastLimit,  // a step refused by the AZ or ALT software limit
     AxisRow,  // format: %s = the axis name
     Options,  // the Adjust strip's options cell (header)
-    FootOptions,  // the strip's options cell (the menu sign)
     // Settings > Network
     NetworkRow,
     HdrNetwork,

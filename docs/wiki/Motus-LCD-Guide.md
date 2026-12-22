@@ -153,22 +153,31 @@ hold goes back. RA and Dec are **of date (JNow)**, as the phone shows them.
 | Header right | The selected axis. |
 | `Pos 1234` | The axis position in motor steps from its home. RA counts + east (the direction RA increases, as the phone's RA +), so it rises while RA + turns. |
 | `Step 2'` | One knob detent moves the axis this far: an angle (`5"`, `2'`, `1°`), Focus in mm of drawtube (`0.5 mm`). |
-| `RA DEC AZ ALT FOCUS ≡` | The axes in use, then the options cell `≡`; the selected one inverted. AZ and ALT show only when configured, FOCUS only while Iris reports its focus motor (or Motus drives its own). |
+| `RA DEC AZ ALT FOCUS ≡` | The axes in use, then the options cell `≡`. AZ and ALT show only when configured, FOCUS only while Iris reports its focus motor (or Motus drives its own). |
 
-**Turn** moves the selected axis by one step size per detent (the mount must not be busy with a GoTo, park or home). RA
+The page works in three states, and the footer says which. The inverted part is what the knob acts on.
+
+| State | Turn | Click | Hold | Footer |
+| --- | --- | --- | --- | --- |
+| **Axes** (the page opens here, on the axis you last selected): the strip's cell is inverted | Moves the cursor over the axes and the options cell, both ways, stopping at the ends. No motor moves. | On an axis: Step. On `≡`: the options. | Main menu | `click:pick hold:menu` |
+| **Step**: the `Step` line is inverted | Changes that axis's step size, stopping at the ends of its list. | Move | Axes | `click:move hold:axes` |
+| **Move**: the `Pos` line is inverted | Moves the axis, one step size per detent. | Step | Axes | `click:step hold:axes` |
+
+So it takes two clicks before the first move, and a touched knob never moves the mount when the page opens. Each axis keeps its
+own step size.
+
+In Move, **turn** moves the selected axis by one step size per detent (the mount must not be busy with a GoTo, park or home). RA
 and DEC moves of 2' or less run at the fine microstepping (the tracking / guide microsteps), so even 5" is a real move
 (about 40 steps instead of 1). Focus sizes in mm use Iris's focus settings (phone: Adjust > Focus > Advanced; 819.2
 half steps per mm until set). An RA step that would pass the RA ring end (Settings > Motors > RA Ring end) does not move (error beep); a step back inside
 always does. An AZ or ALT step whose target would pass that axis's **Limit** (Settings > Motors > AZ / ALT, default 5° each
 way from home) does not move either: error beep and "Past the limit" in the footer; a step back toward home always moves.
-**Click** picks the next axis; after the last axis comes the options cell `≡` (the footer then reads
-`click:open hold:menu`): it lists what the options hold, and a click opens them. **Hold** goes back to the menu. A click
-while a step move runs stops it and stays on Adjust. If Iris goes quiet while FOCUS is selected, the selection moves
-to `≡` (a turn moves nothing there).
+A click or a hold while a motor runs is STOP, in every state, and the page stays where it was. If Iris goes quiet while
+FOCUS is selected (in any state), the page returns to Axes with the cursor on `≡`.
 
-| ALT selected | Options cell |
-| --- | --- |
-| ![Adjust ALT](images/lcd-05-adjust-01-alt.png) | ![Options cell](images/lcd-05-adjust-02-options-stop.png) |
+| Axes, ALT | Axes, options cell | Step | Move |
+| --- | --- | --- | --- |
+| ![Adjust ALT](images/lcd-05-adjust-01-alt.png) | ![Options cell](images/lcd-05-adjust-02-options-stop.png) | ![Step](images/lcd-05-adjust-06-step.png) | ![Move](images/lcd-05-adjust-07-move.png) |
 
 ### Adjust options
 
@@ -178,12 +187,14 @@ to `≡` (a turn moves nothing there).
 
 | Row | What it does |
 | --- | --- |
-| **Axis: RA** | The axis the rows below act on; starts on the axis you last moved. Click picks the next one. |
-| **Step** | Step size of that axis per detent. RA and DEC: 5" 30" 2' 10' 1° 10°; AZ and ALT: 1" 10" 1' 10' 1° 2°; Focus: 0.1 0.5 1 2 5 mm. Default the third one (RA/DEC 2', AZ/ALT 1', Focus 1 mm). |
+| **Axis: RA** | The axis the rows below act on; starts on the axis you last selected. Click picks the next one. |
 | **Set RA home** (the Axis row's axis) | That axis's position now becomes its home (zero). Only while idle; asks first. |
 | **Set home all** | Every axis's position now becomes home. Home counts until the power goes off: set it again after every power-up (Track here, Point and Go home wait for it). AZ and ALT keep their counters meanwhile (their limits count from the last home); Iris's focus keeps its zero (set only by Set Focus home, or by the phone's Set zero). |
 | **Go home** | Moves every axis back to home. Locked until home is set on every axis since power-up (no clock or site needed). |
-| **Back** | Back to Adjust. |
+| **Back** | Back to Adjust (Axes, the cursor on `≡`); so does a hold, and so does Set home. |
+
+The step sizes (Step state): RA and DEC 5" 30" 2' 10' 1° 10°; AZ and ALT 1" 10" 1' 10' 1° 2°; Focus 0.1 0.5 1 2 5 mm. Default the third
+one (RA/DEC 2', AZ/ALT 1', Focus 1 mm).
 
 To sync on a star after centring it by hand, use Point > SYNC (or the phone's sync).
 

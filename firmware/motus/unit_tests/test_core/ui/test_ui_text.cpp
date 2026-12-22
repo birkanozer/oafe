@@ -28,7 +28,7 @@ struct Room
 const Room kRoomy[] = {
     {20,
      {I::FootMenu, I::FootStop, I::FootOk, I::FootSetTime, I::FootNextBack, I::FootCancel, I::FootEdit, I::FootCheck, I::FootSave,
-      I::FootAdjust, I::FootOptions, I::FootSkip, I::ConnectingIris, I::MsgStopFirst, I::MsgDateTimeFirst, I::MsgSiteFirst, I::MsgHomeFirst}},
+      I::FootAxes, I::FootStep, I::FootMove, I::FootSkip, I::ConnectingIris, I::MsgStopFirst, I::MsgDateTimeFirst, I::MsgSiteFirst, I::MsgHomeFirst}},
     {18, {I::RefBelow, I::RefSun, I::RefInvalid}},
     {17, {I::FaultRa, I::FaultDec, I::FaultDriver, I::FaultAlt, I::FaultMount}},
     {15,

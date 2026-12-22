@@ -225,8 +225,8 @@ class UiController
         Setup,  // under Settings
         ClearsSync,
         Settings,
-        Adjust,  // step moves per detent on the selected axis
-        AdjustOptions,  // axis, step size, set home (axis, all), go home
+        Adjust,  // the strip, the step size, the step moves: AdjState picks which
+        AdjustOptions,  // axis, set home (axis, all), go home
         SetHomeConfirm,
         Network,  // under Settings: what Iris reports; the knob picks the click bar: Own WiFi (click cycles it) or Saved networks
         Saved,  // under Network: Iris's saved networks (click: join one), Back
@@ -234,6 +234,14 @@ class UiController
         Motors,  // under Settings: RA, DEC, AZ, ALT
         MotorAxis,  // one motor's Motors rows: a click cycles a choice or edits a number (turn, click saves, hold cancels)
         System  // under Settings: the System rows (a click cycles them), then the firmware's version, board and build
+    };
+    // Adjust (m33): Axes = the knob walks the strip (axes, options cell), Step = it sets the axis's step size, Move = it
+    // moves the axis by one step size per detent. A click goes Axes > Step > Move > Step, a long press back to Axes.
+    enum class AdjState : uint8_t
+    {
+        Axes,
+        Step,
+        Move
     };
     enum class Edit : uint8_t
     {
@@ -306,7 +314,10 @@ class UiController
     void clickMenu(uint32_t nowMs);
     void openMenu();
     void openDateEditor();
-    void openAdjust();  // on the last axis, never on the options cell
+    void openAdjust();  // in Axes, on the axis last selected
+    void adjustAxes();  // back to Axes with the cursor on the options cell
+    void clickAdjust();
+    void holdAdjust();
     void wake();  // the saver's first input: the status screen
     void clickTick();  // click feedback, follows the Beep setting
 
@@ -327,10 +338,10 @@ class UiController
     void clickSetup(uint8_t row);
     void clickSettings(uint8_t row);
     void clickAdjustOptions(uint8_t row);
-    bool nextAxis(bool wrap);  // next fitted axis in display order; false at the end when not wrapping
+    bool nextAxis(int8_t dir);  // the next (+1) or previous (-1) fitted axis in display order; false, and no change, past the ends
     void homeText(char *out, size_t n, bool all) const;  // "Set DEC home" or "Set home all"
-    void turnAdjust(int8_t detents, uint32_t nowMs);
-    TextId optionLock(uint8_t row) const;  // Adjust options: Count = unlocked, else message id
+    void turnAdjust(int8_t detents, uint32_t nowMs);  // by state: walk the strip, set the size, move
+    TextId optionLock(uint8_t row) const;  // Adjust options (rows 1-3 here): Count = unlocked, else message id
     TextId setupLockText() const;  // the setup lock's message (date and time, site, home), Count = setup ready
     TextId driversLock() const;  // Drivers: Count = the check may start, else message id
     void clickMotorAxis(uint8_t row);
@@ -444,8 +455,9 @@ class UiController
     uint8_t _pendingN = 0;
     Screen _ret = Screen::Status;  // after ClearsSync
     uint8_t _axis = 0;  // Adjust: axis id, 0 RA, 1 DEC, 2 AZ, 3 Focus, 4 ALT; the Options rows' axis too (the Axis row sets it)
-    uint8_t _moved = 0;  // the axis last moved by a turn on Adjust: the Axis row starts there
-    bool _stop = false;  // Adjust: the strip's options cell (after the last fitted axis) is selected instead of an axis
+    uint8_t _picked = 0;  // the axis last selected (a click in Axes, or the Axis row): Adjust opens on it, the Axis row starts there
+    AdjState _adj = AdjState::Axes;
+    bool _cell = false;  // Adjust, Axes: the strip's options cell (after the last fitted axis) is selected instead of an axis
     uint8_t _stepSel[kAxes] = {kAngleDefaultSize, kAngleDefaultSize, kAngleDefaultSize, kAngleDefaultSize,
                                kAngleDefaultSize};  // Adjust: index into the axis's kAngleTable row, per axis id
     bool _stepLatch = false;  // own MoveAngle emitted, snapshot not moving yet (cleared on motion or after kStepLatchMs)

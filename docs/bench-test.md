@@ -59,10 +59,16 @@ together from the same release. The first-night order under the sky is in [first
     - [ ] The menu has six rows and scrolls to Status: Track here and Point tagged `(home)` before home is set; the
           fourth row reads Set home (opens Adjust), after Set home all it reads Go home (moves home); Status returns to
           the status screen. Moving: STOP on row 0, four rows over the STOP bar, a click stops.
-    - [ ] Adjust: the strip reads `RA DEC AZ ALT FOCUS ≡` (FOCUS only with Iris connected), nothing cut off; on `≡`
-          the footer reads `click:open hold:menu`, Step / Set home / Go home are listed and the `≡` cell is inverted
-          (three dark lines on light); a click opens the options (Step, Set home, Go home only). Unplug the link cable while
-          FOCUS is selected: within ~5 s FOCUS leaves the strip and the selection moves to `≡`.
+    - [ ] Adjust (m33): the strip reads `RA DEC AZ ALT FOCUS ≡` (FOCUS only with Iris connected), nothing cut off. The page
+          opens in Axes (footer `click:pick hold:menu`): a turn moves the inverted cell both ways, stops at both ends and
+          moves no motor; on `≡` (three dark lines on light) Set home / Go home are listed and a click opens the options
+          (Axis, Set home, Set home all, Go home, Back: no Step row). Click on an axis: Step (the `Step` line inverted,
+          footer `click:move hold:axes`): a turn changes the size, stops at the list ends, no motor moves. Click: Move
+          (`Pos` inverted, `click:step hold:axes`): a turn moves the axis one size per detent, both directions; click
+          goes back to Step, a change there shows on the next move. Hold in Step or Move: Axes; in Axes: the menu. STOP
+          (a click or a hold while it moves) in each of the three states stays in that state. Set home returns to Axes on
+          `≡`; reopening the page starts in Axes on the axis last selected. Unplug the link cable while FOCUS is selected,
+          in each state: within ~5 s FOCUS leaves the strip and the page is in Axes on `≡`.
     - [ ] Screen saver: from Settings, wait 2 min, turn the knob: the status screen, not Settings or the menu.
   - [ ] Park: PARKING screen; click: STOP works mid-park.
   - [ ] Setup screen shows the Polar alt row; Settings > Drivers shows its footer (since v0.11).
@@ -108,7 +114,7 @@ together from the same release. The first-night order under the sky is in [first
       says so. AZ/ALT are loud during the check (spreadCycle at 50 full steps/s): expected. Coil pairs and JST plugs
       already passed continuity.
 
-- [ ] Move by angle (v0.20): on the LCD's Adjust page RA and DEC at `5"`: each detent visibly moves the ring a little
+- [ ] Move by angle (v0.20): on the LCD's Adjust page (a click on the axis is Step: set `5"`; another click is Move) RA and DEC: each detent visibly moves the ring a little
       (about 40 fine steps), never nothing; 10 detents one way then 10 back return to the same mark; `2'` is still fine,
       `10'` runs at slew microsteps. Repeat from tracking (it resumes after each move, `:XU#` state 1) and from idle (stays
       idle). `:XCM0,5,0#` over TCP :4030 answers `1#`; `:GR#` changes by about 0.3 s of RA once the
@@ -168,7 +174,7 @@ together from the same release. The first-night order under the sky is in [first
   - [ ] With a second client holding `:XSY1#`, closing the first leaves DEC moving until the second closes.
   - [ ] A GoTo started from the LCD after `:XSM1#`, then the client closed: the GoTo goes on.
 - A move from idle ends idle (F1, since v0.19). Idle mount, tracking off:
-  - [ ] `:MXr1000#`, `:MXd-500#`, the LCD Adjust step moves, a phone pad hold and release of each direction: all end idle
+  - [ ] `:MXr1000#`, `:MXd-500#`, the LCD Adjust step moves (axis, Step, Move), a phone pad hold and release of each direction: all end idle
         (`:XU#`, LCD IDLE).
   - [ ] `:XSM1#`, `:XSX1.0#`, `:XSX0#`, `:XSM0#` stays idle; `:Q#` after a manual slew from idle stays idle.
   - [ ] The same with tracking on: each ends TRACKING.
@@ -180,7 +186,7 @@ together from the same release. The first-night order under the sky is in [first
     planned: `:MT0#` during a manual run armed from tracking restarts tracking at arrival; the `checkRALimit` stop does
     not clear the record.
 - Limits:
-  - [ ] `:MXr` past the RA ring end answers `0` and does not move; a step back inside moves; LCD Adjust RA at the limit
+  - [ ] `:MXr` past the RA ring end answers `0` and does not move; a step back inside moves; LCD Adjust RA at the limit (in Move)
         does nothing; a mid-range polar turn still works (since v0.18).
   - [ ] Change an RA limit (Settings > Motors > RA limits), power-cycle: kept; a GoTo past the new limit flips as
         expected. DEC limit rows follow `:XSDLU#`.

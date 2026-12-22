@@ -272,7 +272,11 @@ file. Slices and their order: `docs/architecture.md` §8.
     not need m32: a plain-HTTP page may fetch an HTTPS source that sends CORS (only the reverse is blocked).
   - Settled 2026-12-22 in the design; a Gaia DR3 option stays on the Later list.
 
-### m33-lcd-adjust — the LCD's Adjust page: pick the axis, then the step size, then move · status: planned ([design](plans/m33-lcd-adjust/design.md), [plan](plans/m33-lcd-adjust/plan.md)), after m28 · est. 1-2 h + bench
+### m33-lcd-adjust — the LCD's Adjust page: pick the axis, then the step size, then move · status: built and host-tested (t01-t03), bench (t04) pending ([design](plans/m33-lcd-adjust/design.md), [plan](plans/m33-lcd-adjust/plan.md)) · est. 1-2 h + bench
+- [x] t01 `UiController` states Axes, Step, Move; options without the Step row; native tests for every cell of the table
+- [x] t02 drawing (inverted line, strip cell) and three footers in five languages
+- [x] t03 docs: Motus LCD Guide, bench-test, architecture, LCD images
+- [ ] t04 bench (Motus flash, in the user's last batch)
 - Notes: bench 2026-12-21 (leaving the options lands on FOCUS and the next click enters them again); user 2026-12-22:
   select first, then the step size, then the move.
 

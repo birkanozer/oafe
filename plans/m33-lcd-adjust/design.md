@@ -13,7 +13,7 @@ enters the options again. Going back one axis takes a whole round, and the step 
 
 | State | Turn | Click | Hold | Footer |
 |---|---|---|---|---|
-| **Axes** (page opens here) | moves the cursor both ways over the fitted axes and the options cell, stops at the ends; no motor moves | axis: Step; options cell: the options | main menu | `click:select hold:menu` |
+| **Axes** (page opens here) | moves the cursor both ways over the fitted axes and the options cell, stops at the ends; no motor moves | axis: Step; options cell: the options | main menu | `click:pick hold:menu` |
 | **Step** | changes that axis's step size, stops at the ends of its list | Move | Axes | `click:move hold:axes` |
 | **Move** | moves the axis, one step size per detent | Step | Axes | `click:step hold:axes` |
 
@@ -26,7 +26,7 @@ enters the options again. Going back one axis takes a whole round, and the step 
 - After Set home the page returns to Axes, cursor on the options cell.
 - Every opening of the page (menu, SET HOME bar) starts in Axes, on the axis last selected. Step sizes are kept per axis,
   as today.
-- FOCUS disappears when the Link goes quiet: if it was selected, the page returns to Axes on the options cell.
+- FOCUS disappears when Iris goes quiet: if it was selected, the page returns to Axes on the options cell.
 - Cost: two clicks before the first move. Gain: a touched knob does not move the mount when the page opens.
 
 ## Not in this milestone

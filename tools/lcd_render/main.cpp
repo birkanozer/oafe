@@ -222,15 +222,17 @@ const std::vector<Scene> &scenes()
          }},
         // Adjust
         {"adjust", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), u.click(), u.turn(2), u.click(); }},
-        {"adjust-alt", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), u.click(), u.turn(2), u.click(), u.clicks(3); }},
-        {"adjust-options-stop", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), u.click(), u.turn(2), u.click(), u.clicks(5); }},
-        {"adjust-options", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), u.click(), u.turn(2), u.click(), u.clicks(6); }},
+        {"adjust-alt", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), u.click(), u.turn(2), u.click(), u.turn(3); }},
+        {"adjust-options-stop", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), u.click(), u.turn(2), u.click(), u.turn(5); }},
+        {"adjust-options", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), u.click(), u.turn(2), u.click(), u.turn(5), u.click(); }},
         {"adjust-options-2", [](Ui &u) {
-             u.m.state = MountState::Idle, u.tick(), u.click(), u.turn(2), u.click(), u.clicks(6), u.turn(5);
+             u.m.state = MountState::Idle, u.tick(), u.click(), u.turn(2), u.click(), u.turn(5), u.click(), u.turn(5);
          }},
         {"adjust-sethome", [](Ui &u) {
-             u.m.state = MountState::Idle, u.tick(), u.click(), u.turn(2), u.click(), u.clicks(6), u.turn(2), u.click();
+             u.m.state = MountState::Idle, u.tick(), u.click(), u.turn(2), u.click(), u.turn(5), u.click(), u.turn(1), u.click();
          }},
+        {"adjust-step", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), u.click(), u.turn(2), u.click(), u.click(); }},
+        {"adjust-move", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), u.click(), u.turn(2), u.click(), u.clicks(2); }},
         // Settings
         {"settings", [](Ui &u) { toSettings(u, 0); }},
         {"settings-2", [](Ui &u) { toSettings(u, 8); }},

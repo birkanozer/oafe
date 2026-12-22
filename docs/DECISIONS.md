@@ -246,3 +246,6 @@ gets an entry here, and a line there when a session could break it without knowi
   row ids and store slots, board names, "OAE" for the mount, upstream OAT names. `plans/archive/` and released
   `CHANGELOG.md` entries keep the old names. This replaces the 2026-11-30 and 2026-12-01 lists of names kept for
   compatibility. Map: `plans/m28-project-name/design.md`.
+- 2026-12-22 The LCD's Adjust page selects first and moves after (m33, user): Axes (the knob walks the strip, no motor), Step
+  (the knob sets the size), Move (the knob moves the axis); two clicks before the first move, so a touched knob never moves
+  the mount; the options lose their Step row. Spec: `plans/m33-lcd-adjust/design.md`.

@@ -302,10 +302,11 @@ void UiController::applyTurn(int8_t detents, int16_t extra, uint32_t nowMs)
 {
     _lastInputMs = nowMs;
     _inputSeen = true;
-    // Turning does nothing while moving, except on Adjust: it continues a step move (not while homing or parking, nor
-    // while the mount still decelerates after a STOP).
-    if (moving() && !(_screen == Screen::Adjust && _m.state != MountState::Homing && _m.state != MountState::Parking &&
-                      _transient != TextId::HdrStopped))
+    // Turning does nothing while moving, except on Adjust: Axes and Step still walk the strip and set the size (no motor),
+    // and Move continues a step move (not while homing or parking, nor while the mount still decelerates after a STOP).
+    if (moving() && !(_screen == Screen::Adjust &&
+                      (_adj != AdjState::Move || (_m.state != MountState::Homing && _m.state != MountState::Parking &&
+                                                  _transient != TextId::HdrStopped))))
         return;
     if (_saver)
         return wake();
@@ -329,8 +330,45 @@ void UiController::wake()
 
 void UiController::openAdjust()
 {
-    _stop = false;
+    _cell = false;
+    _axis = _picked;
+    _adj = AdjState::Axes;
     _screen = Screen::Adjust;
+}
+
+void UiController::adjustAxes()
+{
+    _cell = true;
+    _adj = AdjState::Axes;
+    _screen = Screen::Adjust;
+}
+
+// Axes: an axis goes to Step, the options cell opens the options on the axis last selected. Step goes to Move and Move
+// back to Step (STOP while moving is handled before this).
+void UiController::clickAdjust()
+{
+    if (_adj != AdjState::Axes)
+        _adj = _adj == AdjState::Step ? AdjState::Move : AdjState::Step;
+    else if (_cell)
+    {
+        _cell = false;
+        _axis = _picked;
+        _sel = 0;
+        _screen = Screen::AdjustOptions;
+    }
+    else
+    {
+        _picked = _axis;
+        _adj = AdjState::Step;
+    }
+}
+
+void UiController::holdAdjust()
+{
+    if (_adj == AdjState::Axes)
+        openMenu();
+    else
+        _adj = AdjState::Axes;
 }
 
 void UiController::openDateEditor()
@@ -406,17 +444,9 @@ void UiController::clickScreen(uint32_t nowMs)
             _haveTarget = true, _tgtRa = _ra, _tgtDec = _dec;  // the next Point opens on it
             _screen = Screen::Status;
             break;
-        case Screen::Adjust:  // next axis in display order (AZ, ALT and Focus only when counted), then the options cell
+        case Screen::Adjust:
             clickTick();
-            if (_stop)  // the cell opens the options on the axis last moved
-            {
-                _stop = false;
-                _axis = _moved;
-                _sel = 0;
-                _screen = Screen::AdjustOptions;
-            }
-            else
-                _stop = !nextAxis(false);
+            clickAdjust();
             break;
         case Screen::SetHomeConfirm:
             if (_m.state != MountState::Idle)  // the lock again at the click
@@ -427,8 +457,8 @@ void UiController::clickScreen(uint32_t nowMs)
             }
             clickTick();
             push(_homeAll ? UiAction::Kind::SetHomeAll : UiAction::Kind::SetHome, 0, _axis);
-            showTransient(TextId::HdrHomeSet, kSyncedMs, nowMs);
-            _screen = Screen::Adjust;
+            showMessage(TextId::HdrHomeSet, kMessageMs, nowMs);  // the header says OPTIONS on the cell: the footer bar
+            adjustAxes();
             break;
         case Screen::Refused:  // S9: back to the RA editor, values kept
             clickTick();
@@ -581,10 +611,12 @@ void UiController::holdScreen()
                 _sel = _motor;
             }
             break;
-        case Screen::AdjustOptions:  // on the Axis row axis
-            _screen = Screen::Adjust;
+        case Screen::AdjustOptions:  // Axes, on the options cell
+            adjustAxes();
             break;
         case Screen::Adjust:  // not moving here (moving is STOP)
+            holdAdjust();
+            break;
         case Screen::Settings:
         case Screen::PointConfirm:
         case Screen::Refused:
@@ -786,17 +818,18 @@ bool UiController::tick(uint32_t nowMs, const MountSnapshot &m)
         _decLimSeen[a] = v;
     }
     _decLimMirrored = true;
-    // Focus counts only while Iris reports it: an axis no longer counted falls back to RA (Adjust selects the options
-    // cell, where a turn moves nothing), and its Set home question goes back to the options.
+    // Focus counts only while Iris reports it: an axis no longer counted falls back to RA (Adjust returns to Axes on the
+    // options cell, where a turn moves nothing, whatever its state), and its Set home question goes back to the options.
     if (!axisFitted(m, _axis))
     {
         _axis = 0;
-        _stop |= _screen == Screen::Adjust;
+        if (_screen == Screen::Adjust)
+            adjustAxes();
         if (_screen == Screen::SetHomeConfirm && !_homeAll)
             _screen = Screen::AdjustOptions;
     }
-    if (!axisFitted(m, _moved))
-        _moved = 0;
+    if (!axisFitted(m, _picked))
+        _picked = 0;
     if (m.hasTarget)  // the adapter reports the target only while slewing: keep the last one
         _haveTarget = true, _tgtRa = m.targetRaSeconds, _tgtDec = m.targetDecArcSec;
     _row0 = row0Label();

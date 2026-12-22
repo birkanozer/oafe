@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+- **The LCD's Adjust page selects first, then moves.** It has three states: **Axes** (the page opens here, on the axis you
+  last selected; the knob walks the axis strip and the options cell `≡`, both ways, and moves no motor), **Step** (the knob
+  sets that axis's step size) and **Move** (the knob moves the axis, one step size per detent). A click goes Axes > Step >
+  Move > Step, a hold goes back to Axes, and a hold in Axes is the main menu. The selected line is inverted and the footer
+  says what a click and a hold do. It takes two clicks before the first move, but a touched knob no longer moves the mount
+  when the page opens, and going back one axis is one detent. STOP while a motor runs works in every state and keeps it.
+  The options lose their Step row (Axis, Set home, Set home all, Go home, Back); Set home, Back and a hold return to Axes
+  on `≡`. If Iris goes quiet while FOCUS is selected, the page returns to Axes on `≡`. Five LCD languages. Host-tested;
+  not run on the board yet.
+
 ## [v0.24.0-beta.1] - 2026-12-22
 
 **The project is now OpenAstroCam (OAC).** The camera module's firmware is **Iris** (was OAFE Link), the mount

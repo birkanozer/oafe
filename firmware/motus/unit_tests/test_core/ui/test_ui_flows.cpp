@@ -33,13 +33,78 @@ void clicks(Ui &u, int n)
         u.click();
 }
 
-// On Adjust: click on to the Options stop and open the options list (cursor on the Axis row).
+// The inverted line starting with `p` (Pos in Move, Step in Step).
+bool invLine(const Ui &u, const std::string &p)
+{
+    for (const auto &x : u.c.texts)
+        if (x.inverted && x.s.compare(0, p.size(), p) == 0)
+            return true;
+    return false;
+}
+
+// Adjust shows the Step or the Move state (a line inverted), not Axes (the strip's cell is).
+bool inStepOrMove(const Ui &u)
+{
+    return invLine(u, "Step") || invLine(u, "Pos") || invLine(u, "Adim") || invLine(u, "Konum");
+}
+
+// On Adjust, from any state: back to Axes, the cursor to the options cell (the strip stops there), open the options
+// list (cursor on the Axis row).
 void openOptions(Ui &u)
 {
     u.tick(400);  // a step move's latch would turn the click into a STOP
-    for (int i = 0; i < 6 && !u.drew("OPTIONS") && !u.drew("SECENEKLER"); ++i)
-        u.click();
+    for (int i = 0; i < 2 && inStepOrMove(u); ++i)
+        u.hold();
+    u.turn(9);
     u.click();
+}
+
+// Status -> Adjust, in Axes on the axis last selected (RA at first).
+void adjust(Ui &u)
+{
+    menu(u, 2);
+}
+
+// In Axes: the cursor on the n-th strip cell (0 RA, 1 DEC, ...; one past the last axis is the options cell).
+void cursorTo(Ui &u, int n)
+{
+    u.turn(-9);
+    if (n)
+        u.turn(static_cast<int8_t>(n));
+}
+
+// In Axes: select the n-th axis and go on to Move (its step size as it is).
+void moveOn(Ui &u, int n = 0)
+{
+    cursorTo(u, n);
+    u.click();  // Step
+    u.click();  // Move
+}
+
+// Status -> Adjust -> Move on RA.
+void adjustMove(Ui &u)
+{
+    adjust(u);
+    moveOn(u);
+}
+
+// In Axes: set the n-th axis's step size by index 0..4 into its list (default 2), ending in Move on that axis.
+void setStep(Ui &u, int idx, int n = 0)
+{
+    cursorTo(u, n);
+    u.click();  // Step
+    u.turn(-9);
+    if (idx)
+        u.turn(static_cast<int8_t>(idx));
+    u.click();  // Move
+}
+
+// Adjust options list with the cursor on `row` (0 Axis, 1 Set <AXIS> home, 2 Set home all, 3 Go home).
+void options(Ui &u, int row)
+{
+    openOptions(u);
+    if (row)
+        u.turn(static_cast<int8_t>(row));
 }
 
 // Status -> Settings -> Setup list.
@@ -2107,18 +2172,17 @@ int walk(Ui &u)
     menu(u, 2);
     for (int ax = 0; ax < 4; ++ax)
     {
-        for (int i = 0; i < 9; ++i)
-        {
-            u.turn(1);  // moves this axis: the options open on it
-            openOptions(u);
-            u.turn(1);
-            u.click();  // next size
-            u.hold();  // Adjust
-        }
-        u.click();  // next axis
+        cursorTo(u, ax);
+        u.click();  // Step
+        for (int i = 0; i < 6; ++i)
+            u.turn(1);  // every size
+        u.click();  // Move
+        u.turn(1);
+        u.tick(400);
+        u.hold();  // Axes
     }
     openOptions(u);
-    u.turn(2);
+    u.turn(1);
     u.click();  // Set <AXIS> home: confirm
     u.hold();
     u.state(MountState::Tracking);
@@ -2132,11 +2196,13 @@ int walk(Ui &u)
     openOptions(u);
     for (int i = 0; i < 4 && !u.drew("Axis: AZ") && !u.drew("Eksen: AZ"); ++i)
         u.click();
-    u.hold();  // Adjust on AZ
+    u.hold();  // Axes, on the options cell
+    moveOn(u, 2);  // AZ
     u.m.azFault = true;
     u.turn(1);  // refused: DRIVER FAULT
     u.m.azFault = false;
     u.tick(2100);
+    u.hold();  // Axes
     u.hold();  // menu
     u.hold();  // status
     menu(u, 2);
@@ -2219,8 +2285,8 @@ TEST(UiFlowsTest, AllScreensFit)
                           "BIG JUMP - CHECK", "SYNCED", "SETUP", "SETUP DATE", "SETUP TIME", "SETUP UTC", "SETUP LAT", "SETUP LON",
                           "Clears Sync. Sure?", "SETTINGS", "MIN ALT", "PARKING", "HOMING", "> park position",
                           "Set date+time first", "REBOOTED - SET TIME", "DEC DRIVER FAULT", "turn to wake", "click: STOP", "ADJUST", "FOCUS",
-                          "Set FOCUS home?", "Stop the mount first", "click:axis hold:menu", "DRIVER FAULT", "NETWORK", "OPTIONS",
-                          "click:open hold:menu", "Axis: AZ", "Go home", "Set home", "Status", "SET SITE", "SET HOME",
+                          "Set FOCUS home?", "Stop the mount first", "click:pick hold:menu", "click:move hold:axes", "click:step hold:axes", "DRIVER FAULT", "NETWORK", "OPTIONS",
+                          "Axis: AZ", "Go home", "Set home", "Status", "SET SITE", "SET HOME",
                           "Set the site first", "Set home first",
                           "Mode: No Iris", "Mode: Connecting", "Own WiFi: Off", "IP: 255.255.255.255", "Clients: 9  -127 dBm"})
         EXPECT_EQ(1u, u.c.seen.count(s)) << s;
@@ -2231,8 +2297,8 @@ TEST(UiFlowsTest, AllScreensFit)
     for (const char *s : {"HEDEF RA", "HEDEF DEC", "TIKLA = GIT", "TIKLA = ESITLE", "UFKUN ALTINDA", "GUNESE COK YAKIN", "GECERSIZ",
                           "BUYUK FARK-KONTROL", "ESITLENDI", "KURULUM BOYLAM", "Esitleme silinsin?", "AYARLAR", "MIN YUKS",
                           "PARK EDIYOR", "EVE GIDIYOR", "Once tarih/saat gir", "cevir: uyan", "tikla: DURDUR", "HAREKET", "ODAK",
-                          "ODAK evini ayarla?", "Once durdur", "tikla:eksen tut:menu", "SURUCU HATASI", "AG", "SECENEKLER",
-                          "tikla:ac tut:menu", "Eksen: AZ", "Eve git", "Evi ayarla", "Durum", "KONUM GIR", "EVI AYARLA",
+                          "ODAK evini ayarla?", "Once durdur", "tikla:sec tut:menu", "tikla:git tut:eksen", "tikla:adim tut:eksen", "SURUCU HATASI", "AG", "SECENEKLER",
+                          "Eksen: AZ", "Eve git", "Evi ayarla", "Durum", "KONUM GIR", "EVI AYARLA",
                           "Mod: Iris yok", "Mod: Baglaniyor", "Kendi WiFi: Otomatik", "Istemci: 9  -127 dBm"})
         EXPECT_EQ(1u, u.c.seen.count(s)) << s;
 
@@ -2355,32 +2421,6 @@ TEST(UiFlowsTest, GoRechecksTargetAtClick)
 
 namespace {
 
-// Status -> Adjust (RA, step 1000).
-void adjust(Ui &u)
-{
-    menu(u, 2);
-}
-
-// Adjust options list with the cursor on `row` (0 Axis, 1 Step, 2 Set <AXIS> home, 3 Set home all, 4 Go home).
-void options(Ui &u, int row)
-{
-    openOptions(u);
-    if (row)
-        u.turn(static_cast<int8_t>(row));
-}
-
-// Set a step size by index 0..4 into the axis's list (default 2), back on Adjust on that axis. `axisRow`: the Axis row text to
-// select first ("Axis: AZ"); without it the axis last moved.
-void setStep(Ui &u, int idx, const char *axisRow = nullptr)
-{
-    openOptions(u);
-    for (int i = 0; axisRow && i < 6 && !u.drew(axisRow); ++i)
-        u.click();
-    u.turn(1);  // Step
-    clicks(u, (idx - 2 + 6) % 6);  // RA, DEC, AZ, ALT: six sizes
-    u.hold();  // back to Adjust
-}
-
 bool contains(const Ui &u, const std::string &p)
 {
     for (const auto &x : u.c.texts)
@@ -2395,7 +2435,7 @@ TEST(UiFlowsTest, AdjustTurnEmitsMoveAngle)
 {
     Ui u;
     u.tick();
-    adjust(u);
+    adjustMove(u);
     EXPECT_TRUE(u.drew("ADJUST"));
     u.actions();
     u.turn(1);
@@ -2437,7 +2477,7 @@ TEST(UiFlowsTest, ARefusedAdjustStepShowsThePastLimitMessage)  // Motus refused 
 {
     Ui u;
     u.tick();
-    adjust(u);
+    adjustMove(u);
     u.turn(1);  // the step was queued, the STOP bar waits for the mount to move
     u.ui.moveRefused(u.t);
     u.tick();
@@ -2476,7 +2516,7 @@ TEST(UiFlowsTest, AdjustStopIsNeverDroppedUnderTurnFlood)
 {
     Ui u;
     u.tick();
-    adjust(u);
+    adjustMove(u);
     u.state(MountState::Slewing);
     u.actions();
     u.click();  // STOP
@@ -2487,27 +2527,45 @@ TEST(UiFlowsTest, AdjustStopIsNeverDroppedUnderTurnFlood)
     EXPECT_TRUE(Ui::has(u.actions(), Kind::Stop));
 }
 
-TEST(UiFlowsTest, AdjustClickCyclesAxes)
+// Axes: a turn walks the fitted axes and the options cell both ways, stops at the ends, and moves no motor.
+TEST(UiFlowsTest, AdjustTurnWalksTheStripInAxes)
 {
     Ui u;
     u.m.hasAz = u.m.hasFocus = true;
     u.tick();
     adjust(u);
     EXPECT_TRUE(u.inv("RA"));
+    u.actions();
+    u.turn(-1);  // the start end
+    EXPECT_TRUE(u.inv("RA"));
     for (const char *ax : {"DEC", "AZ", "FOCUS"})
     {
-        u.click();
+        u.turn(1);
         EXPECT_TRUE(u.inv(ax)) << ax;
     }
-    u.click();  // after the last fitted axis: the Options stop
+    u.turn(1);  // after the last fitted axis: the options cell
     EXPECT_TRUE(u.drew("OPTIONS"));
+    EXPECT_FALSE(u.inv("FOCUS"));
+    u.turn(5);  // the far end
+    EXPECT_TRUE(u.drew("OPTIONS"));
+    u.turn(-1);  // back onto the last axis
+    EXPECT_TRUE(u.inv("FOCUS"));
+    u.turn(-2);
+    EXPECT_TRUE(u.inv("DEC"));
+    u.turn(7);  // several detents in one tick stop at the cell
+    EXPECT_TRUE(u.drew("OPTIONS"));
+    u.turn(-127);
+    EXPECT_TRUE(u.inv("RA"));
+    const auto a = u.actions();
+    EXPECT_FALSE(Ui::has(a, Kind::MoveAngle));  // nothing moved, nothing but the page
+    EXPECT_TRUE(u.drew("click:pick hold:menu"));
     Ui v;
     v.tick();
     adjust(v);
-    v.click();
+    v.turn(1);
     EXPECT_TRUE(v.inv("DEC"));
     EXPECT_FALSE(v.drew("AZ"));
-    v.click();
+    v.turn(1);
     EXPECT_TRUE(v.drew("OPTIONS"));
 }
 
@@ -2540,16 +2598,24 @@ TEST(UiFlowsTest, AdjustStepListsPerAxisDefaultMiddle)
     for (int i = 0; i < 5; ++i)
     {
         const int ax = order[i];
+        moveOn(u, i);
         EXPECT_EQ(kLists[ax][2], oneDetent(u, ax)) << ax;  // every axis starts at the middle entry
-        for (int k = 3; k < 9; ++k)  // click on the step option cycles its sizes for this axis only, wrapping
+        for (int k = 3; k < kSizes[ax]; ++k)  // Step: a turn goes one size on for this axis only
         {
-            openOptions(u);  // on the axis just moved
+            u.click();  // Step
             u.turn(1);
-            u.click();
-            u.hold();
-            EXPECT_EQ(kLists[ax][k % kSizes[ax]], oneDetent(u, ax)) << ax << " " << k;
+            u.click();  // Move
+            EXPECT_EQ(kLists[ax][k], oneDetent(u, ax)) << ax << " " << k;
         }
-        u.click();  // next axis
+        u.click();  // Step: stops at the end of the list
+        u.turn(5);
+        u.click();
+        EXPECT_EQ(kLists[ax][kSizes[ax] - 1], oneDetent(u, ax)) << ax;
+        u.click();
+        u.turn(-9);  // and at the start
+        u.click();
+        EXPECT_EQ(kLists[ax][0], oneDetent(u, ax)) << ax;
+        u.hold();  // Axes
     }
 }
 
@@ -2560,22 +2626,26 @@ TEST(UiFlowsTest, AdjustStepSizeIsKeptPerAxis)
     u.tick();
     adjust(u);
     setStep(u, 4);  // RA 1 deg
-    u.click();  // DEC still 2'
-    EXPECT_EQ(120, oneDetent(u, 1));
-    u.click();  // AZ
-    setStep(u, 0, "Axis: AZ");  // 1"
-    EXPECT_EQ(1, oneDetent(u, 2));
-    openOptions(u);  // RA again through the Axis row: still 1 deg
-    while (!u.drew("Axis: RA"))
-        u.click();
     u.hold();
+    moveOn(u, 1);  // DEC still 2'
+    EXPECT_EQ(120, oneDetent(u, 1));
+    u.hold();
+    setStep(u, 0, 2);  // AZ 1"
+    EXPECT_EQ(1, oneDetent(u, 2));
+    u.hold();
+    moveOn(u, 0);  // RA again: still 1 deg
     EXPECT_EQ(3600, oneDetent(u, 0));
-    u.hold();  // leave Adjust (main menu, status) and come back: still kept
+    u.hold();  // leave Adjust (main menu, status) and come back: still kept, on the axis last selected
+    u.hold();
     u.hold();
     menu(u, 2);
+    EXPECT_TRUE(u.inv("RA"));
+    u.click();
+    EXPECT_TRUE(u.inv(("Step 1" + std::string(kDeg)).c_str()));
+    u.click();
     EXPECT_EQ(3600, oneDetent(u, 0));
-    u.click();
-    u.click();
+    u.hold();
+    moveOn(u, 2);
     EXPECT_EQ(1, oneDetent(u, 2));
 }
 
@@ -2585,9 +2655,7 @@ TEST(UiFlowsTest, AdjustLargestMoveFitsInt32)
     u.m.hasAz = true;
     u.tick();
     adjust(u);
-    u.click();
-    u.click();  // AZ
-    setStep(u, 5, "Axis: AZ");  // 2 deg
+    setStep(u, 5, 2);  // AZ, 2 deg
     u.actions();
     u.t += 10;
     u.ui.onTurn(127, u.t);
@@ -2610,11 +2678,12 @@ TEST(UiFlowsTest, AdjustOptionsStopOpensTheOptionsList)
     u.click();  // Adjust again
     openOptions(u);
     EXPECT_TRUE(starts(u, "Axis:"));
-    EXPECT_TRUE(starts(u, "Step"));
+    EXPECT_FALSE(starts(u, "Step"));  // the size is set in Axes now
     EXPECT_TRUE(u.drew("Set RA home"));
     EXPECT_TRUE(u.drew("Set home all"));
-    u.hold();  // long press returns to Adjust, not the main menu
+    u.hold();  // long press returns to Axes on the options cell, not the main menu
     EXPECT_TRUE(u.drew("ADJUST"));
+    EXPECT_TRUE(u.drew("OPTIONS"));
     EXPECT_FALSE(u.drew("MENU"));
     EXPECT_EQ(0, u.c.violations);
 }
@@ -2626,7 +2695,7 @@ TEST(UiFlowsTest, AdjustStepClickIsOneStopAction)
 {
     Ui u;
     u.tick();
-    adjust(u);
+    adjustMove(u);
     u.turn(1);  // an RA step: the 300 ms latch counts it as moving before the snapshot does
     u.actions();
     u.click();
@@ -2642,9 +2711,9 @@ TEST(UiFlowsTest, AdjustStepClickIsOneStopAction)
     u.state(MountState::Idle);
     u.tick(2100);
     u.actions();
-    u.click();  // the step is over: DEC
+    u.click();  // the step is over: Move goes to Step
     EXPECT_FALSE(Ui::has(u.actions(), Kind::Stop));
-    EXPECT_TRUE(u.inv("DEC"));
+    EXPECT_TRUE(invLine(u, "Step"));
 }
 
 // Bench 1B.3b: a DEC step with tracking on (a guide pulse no longer hides it: Mount::slewStatus) reads Slewing, so one
@@ -2655,7 +2724,7 @@ TEST(UiFlowsTest, AdjustDecStepWhileTrackingClickIsOneStop)
     Ui u;
     u.state(MountState::Tracking);
     adjust(u);
-    u.click();  // DEC
+    moveOn(u, 1);  // DEC
     u.tick(2100);
     u.turn(1);  // a DEC step from tracking
     u.state(MountState::Slewing);
@@ -2663,44 +2732,52 @@ TEST(UiFlowsTest, AdjustDecStepWhileTrackingClickIsOneStop)
     u.click();
     const auto a = u.actions();
     EXPECT_EQ(1, std::count(a.begin(), a.end(), Kind::Stop));
-    EXPECT_TRUE(u.inv("DEC"));
+    EXPECT_TRUE(invLine(u, "Pos"));  // still in Move, never an axis cycle
 }
 
+// STOP (a click or a hold) while moving, in each Adjust state: the page and the state stay, the next click is the state's own.
 TEST(UiFlowsTest, AdjustStopStaysOnAdjust)
 {
-    for (int hold = 0; hold < 2; ++hold)
-        for (MountState s : {MountState::Slewing, MountState::Jogging, MountState::Homing})
-        {
-            Ui u;
-            u.tick();
-            adjust(u);
-            u.click();  // DEC
-            u.state(s);
-            u.actions();
-            if (hold)
-                u.hold();
-            else
-                u.click();
-            const auto a = u.actions();
-            EXPECT_TRUE(Ui::has(a, Kind::Stop));
-            EXPECT_TRUE(Ui::has(a, Kind::BeepLong));
-            EXPECT_TRUE(u.drew("STOPPED"));  // the transient shows in the Adjust header
-            EXPECT_TRUE(contains(u, "Pos"));
-            EXPECT_TRUE(u.inv("DEC"));
-            u.state(MountState::Idle);
-            u.click();  // the next click is an axis click, not swallowed by the M2 ignore window
-            EXPECT_TRUE(u.drew("OPTIONS"));
-            u.tick(2100);
-            EXPECT_FALSE(u.drew("STOPPED"));
-            EXPECT_TRUE(u.drew("ADJUST"));
-        }
+    for (int st = 0; st < 3; ++st)  // Axes, Step, Move
+        for (int hold = 0; hold < 2; ++hold)
+            for (MountState s : {MountState::Slewing, MountState::Jogging, MountState::Homing})
+            {
+                Ui u;
+                u.tick();
+                adjust(u);
+                cursorTo(u, 1);  // DEC
+                for (int i = 0; i < st; ++i)
+                    u.click();
+                u.state(s);
+                u.actions();
+                if (hold)
+                    u.hold();
+                else
+                    u.click();
+                const auto a = u.actions();
+                EXPECT_TRUE(Ui::has(a, Kind::Stop)) << st;
+                EXPECT_TRUE(Ui::has(a, Kind::BeepLong)) << st;
+                EXPECT_FALSE(Ui::has(a, Kind::MoveAngle)) << st;  // no MoveAngle from Axes or Step
+                EXPECT_TRUE(u.drew("STOPPED")) << st;  // the transient shows in the Adjust header
+                EXPECT_TRUE(contains(u, "Pos")) << st;
+                EXPECT_EQ(st == 0, u.inv("DEC")) << st;
+                EXPECT_EQ(st == 1, invLine(u, "Step")) << st;
+                EXPECT_EQ(st == 2, invLine(u, "Pos")) << st;
+                u.state(MountState::Idle);
+                u.click();  // the next click is the state's own, not swallowed by the M2 ignore window
+                EXPECT_EQ(st != 1, invLine(u, "Step")) << st;  // Axes > Step, Step > Move, Move > Step
+                EXPECT_EQ(st == 1, invLine(u, "Pos")) << st;
+                u.tick(2100);
+                EXPECT_FALSE(u.drew("STOPPED")) << st;
+                EXPECT_TRUE(u.drew("ADJUST")) << st;
+            }
 }
 
 TEST(UiFlowsTest, AdjustTurnDuringStopDecelerationIsIgnored)
 {
     Ui u;
     u.tick();
-    adjust(u);
+    adjustMove(u);
     u.state(MountState::Slewing);
     u.click();  // STOP: stays on Adjust, STOPPED shows, the mount still decelerates
     u.actions();
@@ -2710,6 +2787,29 @@ TEST(UiFlowsTest, AdjustTurnDuringStopDecelerationIsIgnored)
     u.tick(2100);  // STOPPED is over: turning moves again
     u.turn(1);
     EXPECT_TRUE(Ui::has(u.actions(), Kind::MoveAngle));
+}
+
+// The deceleration guard after a STOP is for Move only: Axes and Step still walk and set the size, and move nothing.
+TEST(UiFlowsTest, AdjustTurnDuringStopDecelerationWorksInAxesAndStep)
+{
+    Ui u;
+    u.tick();
+    adjust(u);
+    u.state(MountState::Slewing);
+    u.click();  // STOP in Axes: STOPPED shows, the mount still decelerates
+    u.actions();
+    u.turn(1);
+    EXPECT_TRUE(u.inv("DEC"));
+    EXPECT_TRUE(u.actions().empty());
+    u.state(MountState::Idle);
+    u.tick(2100);
+    u.click();  // Step
+    u.state(MountState::Slewing);
+    u.click();  // STOP in Step
+    u.actions();
+    u.turn(1);
+    EXPECT_TRUE(invLine(u, "Step 10'"));
+    EXPECT_FALSE(Ui::has(u.actions(), Kind::MoveAngle));
 }
 
 TEST(UiFlowsTest, AdjustOtherTransientsKeepTheAdjustHeader)
@@ -2772,8 +2872,7 @@ TEST(UiFlowsTest, AdjustRefusesFailedDriver)
     u.m.azFault = true;
     u.tick();
     adjust(u);
-    u.click();
-    u.click();  // AZ
+    moveOn(u, 2);  // AZ
     u.actions();
     u.turn(1);
     const auto a = u.actions();
@@ -2788,7 +2887,7 @@ TEST(UiFlowsTest, AdjustRefusesFailedDriver)
     v.m.focusFault = true;
     v.tick();
     adjust(v);
-    clicks(v, 2);  // RA -> DEC -> Focus
+    moveOn(v, 2);  // RA, DEC, Focus
     v.actions();
     v.turn(-1);
     EXPECT_FALSE(Ui::has(v.actions(), Kind::MoveAngle));
@@ -2800,7 +2899,7 @@ TEST(UiFlowsTest, AdjustCyclesAltInDisplayOrder)
     struct Case
     {
         bool az, alt, focus;
-        std::vector<const char *> order;  // after RA, one click each; the Options stop ends it
+        std::vector<const char *> order;  // after RA, one detent each; the options cell ends it
     };
     const Case cases[] = {
         {true, true, true, {"DEC", "AZ", "ALT", "FOCUS", "OPTIONS"}},
@@ -2822,7 +2921,7 @@ TEST(UiFlowsTest, AdjustCyclesAltInDisplayOrder)
         EXPECT_EQ(k.alt, u.drew("ALT"));  // the strip lists ALT only when fitted
         for (const char *ax : k.order)
         {
-            u.click();
+            u.turn(1);
             EXPECT_TRUE(std::string(ax) == "OPTIONS" ? u.drew(ax) : u.inv(ax)) << ax;
         }
         EXPECT_EQ(0, u.c.violations);  // five axes fit the strip
@@ -2836,8 +2935,10 @@ TEST(UiFlowsTest, AdjustAltMovesAxis4AndItsFaultLocksOnlyAlt)
     u.m.altFault = true;
     u.tick();
     adjust(u);
-    clicks(u, 3);  // RA -> DEC -> AZ -> ALT
+    cursorTo(u, 3);  // RA, DEC, AZ, ALT
     ASSERT_TRUE(u.inv("ALT"));
+    u.click();
+    u.click();
     u.actions();
     u.turn(1);
     const auto refused = u.actions();
@@ -2845,8 +2946,8 @@ TEST(UiFlowsTest, AdjustAltMovesAxis4AndItsFaultLocksOnlyAlt)
     EXPECT_FALSE(Ui::has(refused, Kind::MoveAngle));
     EXPECT_TRUE(u.drew("ALT DRIVER FAULT"));
     u.tick(2100);
-    openOptions(u);  // the Axis row starts on RA (nothing moved yet)
-    u.hold();
+    u.hold();  // Axes
+    moveOn(u, 0);
     u.actions();
     u.turn(1);
     bool f;
@@ -2854,8 +2955,8 @@ TEST(UiFlowsTest, AdjustAltMovesAxis4AndItsFaultLocksOnlyAlt)
     EXPECT_TRUE(f);
     EXPECT_EQ(0, a.b);
     u.tick(400);  // past the step latch
-    clicks(u, 2);  // RA -> DEC -> AZ: still moves
-    ASSERT_TRUE(u.inv("AZ"));
+    u.hold();
+    moveOn(u, 2);  // AZ: still moves
     u.actions();
     u.turn(1);
     a = get(u, Kind::MoveAngle, f);
@@ -2863,8 +2964,8 @@ TEST(UiFlowsTest, AdjustAltMovesAxis4AndItsFaultLocksOnlyAlt)
     EXPECT_EQ(2, a.b);
     u.tick(400);
     u.m.altFault = false;  // a healthy ALT moves as axis 4
-    u.click();
-    ASSERT_TRUE(u.inv("ALT"));
+    u.hold();
+    moveOn(u, 3);
     u.actions();
     u.turn(-1);
     a = get(u, Kind::MoveAngle, f);
@@ -2881,7 +2982,7 @@ TEST(UiFlowsTest, AdjustShowsAltPositionAndDegrees)
     u.m.axisPos[4] = 4242;
     u.tick();
     adjust(u);
-    clicks(u, 2);  // RA -> DEC -> ALT
+    cursorTo(u, 2);  // RA, DEC, ALT
     ASSERT_TRUE(u.inv("ALT"));
     EXPECT_TRUE(contains(u, "4242"));
     EXPECT_TRUE(contains(u, "Step 1'"));  // the size as an angle (v0.20)
@@ -2893,7 +2994,7 @@ TEST(UiFlowsTest, SetHomeNeedsIdle)
     Ui u;  // tracking: locked
     u.tick();
     adjust(u);
-    options(u, 2);
+    options(u, 1);
     u.actions();
     u.click();
     EXPECT_TRUE(Ui::has(u.actions(), Kind::BeepError));
@@ -2904,7 +3005,7 @@ TEST(UiFlowsTest, SetHomeNeedsIdle)
     v.m.state = MountState::Idle;
     v.tick();
     adjust(v);
-    options(v, 2);
+    options(v, 1);
     v.click();
     EXPECT_TRUE(v.drew("Set RA home?"));
     v.actions();
@@ -2913,14 +3014,18 @@ TEST(UiFlowsTest, SetHomeNeedsIdle)
     const UiAction a = get(v, Kind::SetHome, f);
     EXPECT_TRUE(f);
     EXPECT_EQ(0, a.b);
-    EXPECT_TRUE(v.drew("HOME SET"));
-    EXPECT_FALSE(v.drew("ADJUST"));  // the header shows HOME SET
+    EXPECT_TRUE(v.drew("ADJUST"));  // back in Axes on the options cell
+    EXPECT_TRUE(v.drew("OPTIONS"));
+    EXPECT_TRUE(v.drew("HOME SET"));  // in the footer bar (the header has no room for it there)
+    v.tick(2100);
+    EXPECT_FALSE(v.drew("HOME SET"));
+    EXPECT_TRUE(v.drew("click:pick hold:menu"));
 
     Ui w;  // the confirm's long press goes back to the options
     w.m.state = MountState::Idle;
     w.tick();
     adjust(w);
-    options(w, 2);
+    options(w, 1);
     w.click();
     w.hold();
     EXPECT_TRUE(w.inv("Set RA home"));
@@ -2934,7 +3039,7 @@ TEST(UiFlowsTest, SetHomeAllRowConfirmAndLock)
     t.tick();
     toggleLang(t);
     adjust(t);
-    options(t, 3);
+    options(t, 2);
     EXPECT_TRUE(t.inv("Tumunu eve ayarla"));
     t.click();
     EXPECT_TRUE(t.drew("Tumunu eve ayarla?"));
@@ -2942,7 +3047,7 @@ TEST(UiFlowsTest, SetHomeAllRowConfirmAndLock)
     Ui u;  // tracking: locked
     u.tick();
     adjust(u);
-    options(u, 3);
+    options(u, 2);
     EXPECT_TRUE(u.inv("Set home all"));
     u.actions();
     u.click();
@@ -2954,7 +3059,7 @@ TEST(UiFlowsTest, SetHomeAllRowConfirmAndLock)
     v.m.state = MountState::Idle;
     v.tick();
     adjust(v);
-    options(v, 3);
+    options(v, 2);
     v.click();
     EXPECT_TRUE(v.drew("Set home all?"));
     v.actions();
@@ -2962,14 +3067,14 @@ TEST(UiFlowsTest, SetHomeAllRowConfirmAndLock)
     const auto a = v.actions();
     EXPECT_TRUE(Ui::has(a, Kind::SetHomeAll));
     EXPECT_FALSE(Ui::has(a, Kind::SetHome));
-    EXPECT_TRUE(v.drew("HOME SET"));
-    EXPECT_FALSE(v.drew("Set home all?"));  // back on Adjust
+    EXPECT_TRUE(v.drew("OPTIONS"));  // back in Axes on the options cell
+    EXPECT_FALSE(v.drew("Set home all?"));
 
     Ui w;  // the confirm's long press goes back to the options
     w.m.state = MountState::Idle;
     w.tick();
     adjust(w);
-    options(w, 3);
+    options(w, 2);
     w.click();
     w.actions();
     w.hold();
@@ -2980,7 +3085,7 @@ TEST(UiFlowsTest, SetHomeAllRowConfirmAndLock)
     x.m.state = MountState::Idle;
     x.tick();
     adjust(x);
-    options(x, 3);
+    options(x, 2);
     x.click();
     x.state(MountState::Tracking);
     x.actions();
@@ -2998,7 +3103,7 @@ TEST(UiFlowsTest, SetHomeAxisConfirmStillSetsTheAxis)
     u.m.state = MountState::Idle;
     u.tick();
     adjust(u);
-    options(u, 3);
+    options(u, 2);
     u.click();
     u.hold();
     u.turn(-1);
@@ -3019,7 +3124,7 @@ TEST(UiFlowsTest, GoHomeAllowedFromTracking)
         u.m.state = s;
         u.tick();
         adjust(u);
-        options(u, 4);
+        options(u, 3);
         u.actions();
         u.click();
         EXPECT_TRUE(Ui::has(u.actions(), Kind::GoHome));
@@ -3037,11 +3142,12 @@ TEST(UiFlowsTest, AdjustWorksWithoutDateTime)
     u.turn(2);
     u.click();
     EXPECT_TRUE(u.drew("ADJUST"));
+    moveOn(u);
     u.actions();
     u.turn(1);
     EXPECT_TRUE(Ui::has(u.actions(), Kind::MoveAngle));
     u.tick(400);  // the step move latch has expired
-    options(u, 2);
+    options(u, 1);
     u.click();
     u.click();
     EXPECT_TRUE(Ui::has(u.actions(), Kind::SetHome));
@@ -3058,7 +3164,7 @@ TEST(UiFlowsTest, AdjustShowsTheStepAsAnAngle)  // v0.20: the sizes are angles (
     adjust(u);
     EXPECT_TRUE(contains(u, "Step 2'"));
     EXPECT_TRUE(contains(u, "12345"));
-    clicks(u, 2);  // Focus
+    cursorTo(u, 2);  // Focus
     EXPECT_TRUE(u.inv("FOCUS"));
     EXPECT_TRUE(contains(u, "-77"));
     EXPECT_TRUE(contains(u, "Step 1 mm"));
@@ -3073,16 +3179,16 @@ TEST(UiFlowsTest, TurningWhileMovingOnlyWorksOnAdjust)
     u.state(MountState::Slewing);
     u.turn(1);
     EXPECT_TRUE(u.inv("STOP"));
-    Ui v;  // Adjust: turning continues a step move
+    Ui v;  // Adjust, Move: turning continues a step move
     v.tick();
-    adjust(v);
+    adjustMove(v);
     v.state(MountState::Slewing);
     v.actions();
     v.turn(1);
     EXPECT_TRUE(Ui::has(v.actions(), Kind::MoveAngle));
     Ui w;  // but not while homing
     w.tick();
-    adjust(w);
+    adjustMove(w);
     w.state(MountState::Homing);
     w.actions();
     w.turn(1);
@@ -3097,7 +3203,7 @@ TEST(UiFlowsTest, AdjustClickRightAfterAMoveIsNotIgnored)
     u.state(MountState::Slewing);
     u.state(MountState::Tracking);  // the step move ended
     u.click(100);
-    EXPECT_TRUE(u.inv("DEC"));
+    EXPECT_TRUE(invLine(u, "Step"));  // an Axes click, not ignored
 }
 
 TEST(UiFlowsTest, StepMoveEndDoesNotShowArrived)
@@ -3116,7 +3222,7 @@ TEST(UiFlowsTest, AdjustIgnoresKnobAcceleration)
 {
     Ui u;
     u.tick();
-    adjust(u);  // RA, step 2'
+    adjustMove(u);  // RA, step 2'
     u.actions();
     u.t += 10;
     u.ui.onTurn(2, u.t, true);  // fast detents: exactly detents * step
@@ -3141,7 +3247,7 @@ TEST(UiFlowsTest, ClickRightAfterStepMoveIsStop)
 {
     Ui u;
     u.tick();
-    adjust(u);
+    adjustMove(u);
     u.actions();
     u.t += 10;
     u.ui.onTurn(1, u.t);  // turn and click land in the same tick
@@ -3256,81 +3362,113 @@ void idleAllAxes(Ui &u)
 
 }  // namespace
 
-TEST(UiFlowsTest, AdjustLongPressOpensMainMenuOnEveryStop)
+// Hold: Axes (on an axis or on the options cell) is the main menu; Step and Move go back to Axes first.
+TEST(UiFlowsTest, AdjustLongPressByState)
 {
-    for (int stop = 0; stop < 4; ++stop)  // RA, DEC, AZ, the Options stop
+    for (int stop = 0; stop < 4; ++stop)  // RA, DEC, AZ, the options cell
     {
         Ui u;
         u.m.hasAz = true;
         u.tick();
         adjust(u);
-        clicks(u, stop);
+        cursorTo(u, stop);
         EXPECT_EQ(stop == 3, u.drew("OPTIONS")) << stop;
         u.hold();
         EXPECT_TRUE(u.drew("MENU")) << stop;
         EXPECT_TRUE(u.inv("Stop tracking")) << stop;  // opens at row 0
         EXPECT_FALSE(u.drew("Set home all")) << stop;
     }
+    Ui v;
+    v.tick();
+    adjust(v);
+    v.click();  // Step
+    v.hold();
+    EXPECT_TRUE(v.inv("RA"));  // Axes, not the menu
+    EXPECT_FALSE(v.drew("MENU"));
+    moveOn(v, 1);  // Move on DEC
+    v.hold();
+    EXPECT_TRUE(v.inv("DEC"));
+    EXPECT_FALSE(v.drew("MENU"));
+    v.hold();
+    EXPECT_TRUE(v.drew("MENU"));
 }
 
-TEST(UiFlowsTest, AdjustClickCyclesFittedAxesThenTheOptionsStop)
+// The table of m33: turn, click, hold and footer in each state.
+TEST(UiFlowsTest, AdjustStatesTurnClickHoldAndFooter)
 {
-    struct Case
-    {
-        bool az, alt, focus;
-        std::vector<const char *> order;  // after RA, one click each; the last is the stop
-    };
-    const Case cases[] = {{true, true, true, {"DEC", "AZ", "ALT", "FOCUS", "OPTIONS"}},
-                          {false, false, true, {"DEC", "FOCUS", "OPTIONS"}},
-                          {true, false, false, {"DEC", "AZ", "OPTIONS"}},
-                          {false, false, false, {"DEC", "OPTIONS"}}};
-    for (const Case &k : cases)
-    {
-        Ui u;
-        u.m.hasAz = k.az;
-        u.m.hasAlt = k.alt;
-        u.m.hasFocus = k.focus;
-        u.tick();
-        adjust(u);
-        for (const char *s : k.order)
-        {
-            u.click();
-            if (std::string(s) == "OPTIONS")
-            {
-                EXPECT_TRUE(u.drew("OPTIONS"));
-                EXPECT_TRUE(u.drew("ADJUST"));
-                EXPECT_TRUE(u.drew("click:open hold:menu"));
-                EXPECT_FALSE(contains(u, "Pos"));
-            }
-            else
-                EXPECT_TRUE(u.inv(s)) << s;
-        }
-        u.click();  // the stop opens the options
-        EXPECT_TRUE(u.drew("Axis: RA"));
-        EXPECT_EQ(0, u.c.violations);
-    }
-    Ui t;  // Turkish
+    Ui u;
+    u.m.hasAz = true;
+    u.tick();
+    adjust(u);
+    // Axes: the footer, the strip's cell inverted, the Pos and Step lines plain, a turn walks (no motor).
+    EXPECT_TRUE(u.drew("click:pick hold:menu"));
+    EXPECT_TRUE(u.inv("RA"));
+    EXPECT_FALSE(invLine(u, "Pos") || invLine(u, "Step"));
+    u.actions();
+    u.turn(1);
+    EXPECT_TRUE(u.inv("DEC"));
+    EXPECT_TRUE(u.actions().empty());
+    // click: Step. The Step line inverted, the strip plain, the footer; a turn sets the size, no MoveAngle.
+    u.click();
+    EXPECT_TRUE(u.drew("click:move hold:axes"));
+    EXPECT_TRUE(invLine(u, "Step 2'"));
+    EXPECT_FALSE(u.inv("DEC"));
+    EXPECT_TRUE(u.drew("DEC"));  // the header's axis
+    u.actions();
+    u.turn(1);
+    EXPECT_TRUE(invLine(u, "Step 10'"));
+    u.turn(-2);
+    EXPECT_TRUE(invLine(u, "Step 30\""));
+    u.turn(-9);
+    EXPECT_TRUE(invLine(u, "Step 5\""));  // stops at the start of the list
+    u.turn(9);
+    EXPECT_TRUE(invLine(u, "Step 10" + std::string(kDeg)));  // and at its end
+    EXPECT_TRUE(u.actions().empty());
+    u.turn(-9);
+    // click: Move. The Pos line inverted; a turn moves by one size per detent.
+    u.click();
+    EXPECT_TRUE(u.drew("click:step hold:axes"));
+    EXPECT_TRUE(invLine(u, "Pos"));
+    EXPECT_FALSE(invLine(u, "Step"));
+    u.actions();
+    u.turn(1);
+    bool f;
+    const UiAction a = get(u, Kind::MoveAngle, f);
+    ASSERT_TRUE(f);
+    EXPECT_EQ(5, a.a);
+    EXPECT_EQ(1, a.b);
+    u.tick(400);
+    // click: back to Step (the size is kept); hold: Axes, on the axis.
+    u.click();
+    EXPECT_TRUE(invLine(u, "Step 5\""));
+    u.click();
+    u.hold();
+    EXPECT_TRUE(u.drew("click:pick hold:menu"));
+    EXPECT_TRUE(u.inv("DEC"));
+    // The options cell opens the options on the axis last selected, whatever the cursor passed.
+    u.turn(9);
+    EXPECT_TRUE(u.drew("OPTIONS"));
+    u.click();
+    EXPECT_TRUE(u.inv("Axis: DEC"));
+    EXPECT_EQ(0, u.c.violations);
+}
+
+TEST(UiFlowsTest, AdjustStatesInTurkish)
+{
+    Ui t;
     t.tick();
     toggleLang(t);
     adjust(t);
-    clicks(t, 2);
+    EXPECT_TRUE(t.drew("tikla:sec tut:menu"));
+    t.turn(9);
     EXPECT_TRUE(t.drew("SECENEKLER"));
-    EXPECT_TRUE(t.drew("tikla:ac tut:menu"));
+    EXPECT_TRUE(t.drew("Evi ayarla"));
+    t.turn(-1);
+    t.click();
+    EXPECT_TRUE(t.drew("tikla:git tut:eksen"));
+    t.click();
+    EXPECT_TRUE(t.drew("tikla:adim tut:eksen"));
     EXPECT_EQ(0, t.c.violations);
-}
-
-TEST(UiFlowsTest, OptionsStopTurnDoesNothing)
-{
-    Ui u;
-    u.tick();
-    adjust(u);
-    clicks(u, 2);
-    ASSERT_TRUE(u.drew("OPTIONS"));
-    u.actions();
-    u.turn(1);
-    u.turn(-3);
-    EXPECT_TRUE(u.actions().empty());  // no move, no beep
-    EXPECT_TRUE(u.drew("OPTIONS"));
 }
 
 TEST(UiFlowsTest, OptionsRowsAndNoMainMenuRow)
@@ -3340,12 +3478,13 @@ TEST(UiFlowsTest, OptionsRowsAndNoMainMenuRow)
     adjust(u);
     openOptions(u);
     EXPECT_TRUE(u.inv("Axis: RA"));
-    const char *rows[] = {"Step", "Set RA home", "Set home all", "Go home", "Back"};
+    const char *rows[] = {"Set RA home", "Set home all", "Go home", "Back"};
     for (const char *r : rows)
     {
         u.turn(1);
         EXPECT_TRUE(contains(u, r)) << r;
     }
+    EXPECT_FALSE(contains(u, "Step"));
     EXPECT_TRUE(u.inv("Back"));
     EXPECT_FALSE(u.drew("Main menu"));
     u.turn(5);
@@ -3361,13 +3500,13 @@ TEST(UiFlowsTest, OptionsRowsAndNoMainMenuRow)
     EXPECT_FALSE(t.drew("Ana menu"));
 }
 
-TEST(UiFlowsTest, AxisRowStartsOnLastMovedAxisAndCyclesFittedAxes)
+TEST(UiFlowsTest, AxisRowStartsOnLastSelectedAxisAndCyclesFittedAxes)
 {
-    Ui u;  // nothing moved since boot: RA, whatever page the options were opened from
+    Ui u;  // nothing selected since boot: RA, wherever the cursor was
     u.m.hasAz = true;
     u.tick();
     adjust(u);
-    u.click();  // DEC page
+    u.turn(1);  // the cursor on DEC, not selected
     openOptions(u);
     EXPECT_TRUE(u.drew("Axis: RA"));
     u.click();
@@ -3377,19 +3516,26 @@ TEST(UiFlowsTest, AxisRowStartsOnLastMovedAxisAndCyclesFittedAxes)
     u.click();  // wraps over the fitted axes only: no ALT, FOCUS or Options
     EXPECT_TRUE(u.drew("Axis: RA"));
 
-    Ui w;  // the axis last moved by a turn, not the page the options open from
+    Ui w;  // the axis selected by a click in Axes (Step), not the cursor
     w.m.hasAz = true;
     w.tick();
     adjust(w);
-    w.click();
-    w.turn(1);  // DEC moved
-    w.tick(400);
-    w.click();  // AZ page, nothing moved there
+    cursorTo(w, 1);
+    w.click();  // DEC selected
+    w.hold();
+    w.turn(1);  // the cursor on AZ, not selected
     openOptions(w);
     EXPECT_TRUE(w.drew("Axis: DEC"));
+    w.click();  // the Axis row selects AZ: the page opens on it
+    w.hold();
+    EXPECT_TRUE(w.drew("OPTIONS"));
+    w.hold();  // menu
+    w.hold();  // status
+    menu(w, 2);
+    EXPECT_TRUE(w.inv("AZ"));
 }
 
-TEST(UiFlowsTest, StepSizeAndHomeRowFollowTheAxisRow)
+TEST(UiFlowsTest, HomeRowFollowsTheAxisRow)
 {
     for (const AxisCase &k : kAxisCases)
         for (int lang = 0; lang < 2; ++lang)
@@ -3404,7 +3550,7 @@ TEST(UiFlowsTest, StepSizeAndHomeRowFollowTheAxisRow)
             for (int i = 0; i < 6 && !u.drew(axisRow.c_str()); ++i)
                 u.click();
             ASSERT_TRUE(u.drew(axisRow.c_str())) << k.name;
-            u.turn(2);
+            u.turn(1);
             EXPECT_TRUE(u.inv(lang ? k.homeTr : k.home)) << k.name;
             EXPECT_EQ(0, u.c.violations) << k.name;
             u.click();  // confirm
@@ -3416,34 +3562,24 @@ TEST(UiFlowsTest, StepSizeAndHomeRowFollowTheAxisRow)
             const UiAction a = get(u, Kind::SetHome, f);
             ASSERT_TRUE(f) << k.name;
             EXPECT_EQ(k.id, a.b) << k.name;
-            EXPECT_TRUE(u.drew(lang ? "EV AYARLANDI" : "HOME SET")) << k.name;
-            EXPECT_TRUE(contains(u, lang ? "Konum" : "Pos")) << k.name;  // on the Adjust page...
-            EXPECT_TRUE(u.inv(lang ? k.trName : k.name)) << k.name;  // ...on the Axis row's axis
+            EXPECT_TRUE(u.drew(lang ? "HAREKET" : "ADJUST")) << k.name;  // Axes, on the options cell
+            EXPECT_TRUE(u.drew(lang ? "SECENEKLER" : "OPTIONS")) << k.name;
             u.tick(2100);
-            EXPECT_TRUE(u.drew(lang ? "HAREKET" : "ADJUST")) << k.name;
-            EXPECT_FALSE(u.drew(lang ? "EV AYARLANDI" : "HOME SET")) << k.name;
+            u.hold();  // the menu
+            u.hold();  // status
+            menu(u, 2);  // reopened on the Axis row's axis
+            EXPECT_TRUE(u.inv(lang ? k.trName : k.name)) << k.name;
         }
-    Ui u;  // the step size follows the Axis row: AZ gets its own list
-    u.m.hasAz = true;
-    u.tick();
-    adjust(u);
-    openOptions(u);
-    clicks(u, 2);  // Axis: AZ
-    u.turn(1);
-    u.click();  // AZ step: index 3 of its list
-    u.hold();  // Adjust on AZ
-    EXPECT_TRUE(u.inv("AZ"));
-    EXPECT_EQ(kLists[2][3], oneDetent(u, 2));
 }
 
-TEST(UiFlowsTest, HomeAllConfirmReturnsToAdjust)
+TEST(UiFlowsTest, HomeAllConfirmReturnsToAxesOnTheOptionsCell)
 {
     Ui u;
     idleAllAxes(u);
     adjust(u);
     openOptions(u);
     u.click();  // Axis: DEC
-    u.turn(3);
+    u.turn(2);
     EXPECT_TRUE(u.inv("Set home all"));
     u.click();
     EXPECT_TRUE(u.drew("Set home all?"));
@@ -3452,23 +3588,28 @@ TEST(UiFlowsTest, HomeAllConfirmReturnsToAdjust)
     const auto a = u.actions();
     EXPECT_TRUE(Ui::has(a, Kind::SetHomeAll));
     EXPECT_FALSE(Ui::has(a, Kind::SetHome));
+    EXPECT_TRUE(u.drew("OPTIONS"));
     EXPECT_TRUE(u.drew("HOME SET"));
-    EXPECT_TRUE(contains(u, "Pos"));
-    EXPECT_TRUE(u.inv("DEC"));
+    EXPECT_FALSE(contains(u, "Pos"));
     EXPECT_EQ(0, u.c.violations);
+    u.tick(2100);
+    EXPECT_FALSE(u.drew("HOME SET"));
+    EXPECT_TRUE(u.drew("click:pick hold:menu"));
+    u.turn(-1);  // the cell is a cursor position like any other: back onto the last axis
+    EXPECT_TRUE(u.inv("FOCUS"));
     Ui t;
     idleAllAxes(t);
     toggleLang(t);
     adjust(t);
     openOptions(t);
-    t.turn(3);
+    t.turn(2);
     t.click();
     EXPECT_TRUE(t.drew("Tumunu eve ayarla?"));
 }
 
 TEST(UiFlowsTest, HomeRowsLockedUnlessIdleAndRecheckedAtTheClick)
 {
-    for (int row : {2, 3})
+    for (int row : {1, 2})
     {
         Ui u;  // tracking: locked
         u.tick();
@@ -3498,7 +3639,7 @@ TEST(UiFlowsTest, HomeRowsLockedUnlessIdleAndRecheckedAtTheClick)
     }
 }
 
-TEST(UiFlowsTest, LeavingOptionsLandsOnTheAxisRowsAxis)
+TEST(UiFlowsTest, LeavingOptionsLandsInAxesOnTheOptionsCell)
 {
     for (int how = 0; how < 3; ++how)  // long press, Back row, home confirm
     {
@@ -3516,22 +3657,33 @@ TEST(UiFlowsTest, LeavingOptionsLandsOnTheAxisRowsAxis)
         }
         else
         {
-            u.turn(2);
+            u.turn(1);
             u.click();
             u.click();
         }
-        EXPECT_TRUE(u.inv("AZ")) << how;
-        EXPECT_TRUE(contains(u, "Pos")) << how;
-        EXPECT_FALSE(u.drew("OPTIONS")) << how;
+        EXPECT_TRUE(u.drew("OPTIONS")) << how;
+        EXPECT_EQ(how == 2, u.drew("HOME SET")) << how;  // Set home says so in the footer bar for 2 s
+        u.tick(2100);
+        EXPECT_TRUE(u.drew("click:pick hold:menu")) << how;
+        EXPECT_FALSE(contains(u, "Pos")) << how;
         u.actions();
         u.tick(400);
-        u.turn(1);  // the next turn moves AZ
+        u.turn(1);  // a turn moves nothing in Axes
+        u.turn(-1);  // back onto the last axis
+        EXPECT_FALSE(Ui::has(u.actions(), Kind::MoveAngle)) << how;
+        u.turn(-9);
+        u.turn(2);
+        EXPECT_TRUE(u.inv("AZ")) << how;
+        u.click();
+        u.click();
+        u.actions();
+        u.turn(1);  // the next turn in Move moves AZ
         bool f;
         const UiAction a = get(u, Kind::MoveAngle, f);
         ASSERT_TRUE(f) << how;
         EXPECT_EQ(2, a.b) << how;
     }
-    for (int row : {4})  // Go home still goes to Status
+    for (int row : {3})  // Go home still goes to Status
     {
         Ui u;
         idleAllAxes(u);
@@ -3546,36 +3698,10 @@ TEST(UiFlowsTest, LeavingOptionsLandsOnTheAxisRowsAxis)
     idleAllAxes(v);
     adjust(v);
     openOptions(v);
-    v.turn(2);
+    v.turn(1);
     v.click();
     v.hold();
     EXPECT_TRUE(v.inv("Set RA home"));
-}
-
-TEST(UiFlowsTest, OptionsStopHidesTheHomeSetTransient)
-{
-    for (int lang = 0; lang < 2; ++lang)
-    {
-        Ui u;
-        u.m.hasFocus = true;
-        u.m.state = MountState::Idle;
-        u.tick();
-        if (lang)
-            toggleLang(u);
-        adjust(u);
-        openOptions(u);
-        for (int i = 0; i < 4 && !u.drew(lang ? "Eksen: ODAK" : "Axis: FOCUS"); ++i)
-            u.click();
-        u.turn(2);
-        u.click();  // confirm
-        u.click();  // HOME SET on the Adjust page of the last fitted axis
-        EXPECT_TRUE(u.drew(lang ? "EV AYARLANDI" : "HOME SET"));
-        u.click();  // the Options stop, still within the transient
-        EXPECT_TRUE(u.drew(lang ? "SECENEKLER" : "OPTIONS"));
-        EXPECT_TRUE(u.drew(lang ? "HAREKET" : "ADJUST"));
-        EXPECT_FALSE(u.drew(lang ? "EV AYARLANDI" : "HOME SET"));
-        EXPECT_EQ(0, u.c.violations);
-    }
 }
 
 // ---------------- Settings > Drivers ----------------
@@ -3849,8 +3975,8 @@ TEST(UiFlowsTest, FocusStepThenClickStopsOnlyTheFocus)
     u.m.hasFocus = true;
     u.tick();
     adjust(u);
-    clicks(u, 2);  // RA -> DEC -> Focus
-    EXPECT_TRUE(u.inv("FOCUS"));
+    moveOn(u, 2);  // RA, DEC, Focus
+    EXPECT_TRUE(u.drew("FOCUS"));
     u.actions();
     u.turn(1);
     bool f;
@@ -3861,7 +3987,7 @@ TEST(UiFlowsTest, FocusStepThenClickStopsOnlyTheFocus)
     auto a = u.actions();
     EXPECT_TRUE(Ui::has(a, Kind::StopFocus));
     EXPECT_FALSE(Ui::has(a, Kind::Stop));
-    EXPECT_TRUE(u.inv("FOCUS"));  // still on Adjust, on Focus
+    EXPECT_TRUE(invLine(u, "Pos"));  // still on Adjust, in Move on Focus
     u.turn(1);  // another step follows
     get(u, Kind::MoveAngle, f);
     EXPECT_TRUE(f);
@@ -3892,7 +4018,7 @@ TEST(UiFlowsTest, AdjustOptionsSetupLocks)
     u.m.siteSet = false;
     u.m.homeSet = 0x1F & ~0x10;  // ALT home missing
     u.tick(10);
-    options(u, 4);  // Go home
+    options(u, 3);  // Go home
     u.actions();
     u.click(1000);
     auto a = u.actions();
@@ -3909,7 +4035,7 @@ TEST(UiFlowsTest, AdjustOptionsSetupLocks)
     adjust(s);
     s.m.homeSet = 0x0F;  // ALT missing
     s.tick(10);
-    options(s, 2);  // Set <AXIS> home: idle is all it needs
+    options(s, 1);  // Set <AXIS> home: idle is all it needs
     s.actions();
     s.click(1000);
     EXPECT_FALSE(Ui::has(s.actions(), Kind::BeepError));
@@ -4266,7 +4392,7 @@ TEST(UiFlowsTest, SetHomeBarOpensAdjust)
     EXPECT_TRUE(u.inv("SET HOME"));
     u.click();
     EXPECT_TRUE(u.drew("ADJUST"));
-    EXPECT_TRUE(u.drew("click:axis hold:menu"));
+    EXPECT_TRUE(u.drew("click:pick hold:menu"));
     EXPECT_EQ(0, u.c.violations);
 }
 
@@ -4321,23 +4447,23 @@ TEST(UiFlowsTest, AdjustStripEndsWithTheOptionsCell)
     EXPECT_EQ(40, xAt(u, "AZ", 33));
     EXPECT_EQ(56, xAt(u, "ALT", 33));
     EXPECT_EQ(78, xAt(u, "FOCUS", 33));
-    EXPECT_TRUE(u.drew("click:axis hold:menu"));
-    clicks(u, 5);  // DEC, AZ, ALT, FOCUS, then the cell
+    EXPECT_TRUE(u.drew("click:pick hold:menu"));
+    u.turn(5);  // DEC, AZ, ALT, FOCUS, then the cell
     EXPECT_TRUE(u.drew("OPTIONS"));
-    EXPECT_TRUE(u.drew("click:open hold:menu"));
-    EXPECT_TRUE(u.drew("Step"));  // what the options hold, as plain text
+    EXPECT_TRUE(u.drew("click:pick hold:menu"));
+    EXPECT_FALSE(u.drew("Step"));  // what the options hold, as plain text
     EXPECT_TRUE(u.drew("Set home"));
     EXPECT_TRUE(u.drew("Go home"));
-    EXPECT_EQ(2, xAt(u, "RA", 43));  // the strip one line lower, no axis selected
+    EXPECT_EQ(2, xAt(u, "RA", 33));  // the strip stays on its line, no axis selected
     EXPECT_FALSE(u.inv("RA") || u.inv("FOCUS"));
     EXPECT_FALSE(contains(u, "Pos"));
     EXPECT_EQ(0, u.c.violations);
     u.hold();  // hold stays the menu
     EXPECT_TRUE(u.drew("MENU"));
     u.turn(2);
-    u.click();  // Adjust again (on the last axis)
-    for (int i = 0; i < 6 && !u.drew("click:open hold:menu"); ++i)
-        u.click();
+    u.click();  // Adjust again (on the axis last selected: RA)
+    EXPECT_TRUE(u.inv("RA"));
+    u.turn(9);
     u.click();  // the cell opens the options
     EXPECT_TRUE(u.inv("Axis: RA"));
 
@@ -4346,9 +4472,9 @@ TEST(UiFlowsTest, AdjustStripEndsWithTheOptionsCell)
     t.tick();
     toggleLang(t);
     adjust(t);
-    EXPECT_TRUE(t.drew("tikla:eksen tut:menu"));
-    clicks(t, 3);
-    EXPECT_TRUE(t.drew("tikla:ac tut:menu"));
+    EXPECT_TRUE(t.drew("tikla:sec tut:menu"));
+    t.turn(3);
+    EXPECT_TRUE(t.drew("SECENEKLER"));
     EXPECT_TRUE(t.drew("Evi ayarla"));
     EXPECT_EQ(0, t.c.violations);
 }
@@ -4359,7 +4485,7 @@ TEST(UiFlowsTest, OptionsHaveNoSyncOnTarget)
     idleAllAxes(u);
     adjust(u);
     openOptions(u);
-    const char *rows[] = {"Step", "Set RA home", "Set home all", "Go home", "Back"};
+    const char *rows[] = {"Set RA home", "Set home all", "Go home", "Back"};
     for (const char *r : rows)
     {
         u.turn(1);
@@ -4381,31 +4507,45 @@ TEST(UiFlowsTest, FocusShowsOnlyWithIris)
     u.m.hasFocus = true;  // Iris reports its focus
     u.tick(10);
     EXPECT_TRUE(u.drew("FOCUS"));
-    clicks(u, 2);
-    EXPECT_TRUE(u.inv("FOCUS"));
-    u.turn(1);  // Focus moved: the options would open on it
-    u.tick(400);
-    u.m.hasFocus = false;  // Iris goes quiet
-    u.tick(10);
-    EXPECT_FALSE(u.drew("FOCUS"));
-    EXPECT_TRUE(u.drew("OPTIONS"));  // on the cell: a turn moves nothing
-    u.actions();
-    u.turn(1);
-    EXPECT_TRUE(u.actions().empty());
-    u.click();
-    EXPECT_TRUE(u.drew("Axis: RA"));
-    u.turn(2);
-    EXPECT_TRUE(u.inv("Set RA home"));
+    // Focus lost in each state (the cursor, Step, Move): Axes on the options cell, a turn moves nothing.
+    for (int st = 0; st < 3; ++st)
+    {
+        u.m.hasFocus = true;
+        u.tick(10);
+        u.hold(2100);
+        u.hold();
+        u.hold();
+        menu(u, 2);
+        cursorTo(u, 2);
+        EXPECT_TRUE(u.inv("FOCUS"));
+        for (int i = 0; i < st; ++i)
+            u.click();
+        u.tick(400);
+        u.m.hasFocus = false;  // Iris goes quiet
+        u.tick(10);
+        EXPECT_FALSE(u.drew("FOCUS")) << st;
+        EXPECT_TRUE(u.drew("OPTIONS")) << st;  // on the cell: a turn moves nothing
+        EXPECT_TRUE(u.drew("click:pick hold:menu")) << st;
+        u.actions();
+        u.turn(1);
+        u.turn(-1);
+        EXPECT_FALSE(Ui::has(u.actions(), Kind::MoveAngle)) << st;
+        u.turn(1);
+        u.click();
+        EXPECT_TRUE(u.drew("Axis: RA")) << st;
+        u.turn(1);
+        EXPECT_TRUE(u.inv("Set RA home")) << st;
+    }
 
     Ui v;  // the Set FOCUS home question goes back to the options when Focus goes
     v.m.state = MountState::Idle;
     v.m.hasFocus = true;
     v.tick();
     adjust(v);
-    clicks(v, 2);
+    moveOn(v, 2);
     v.turn(1);
     openOptions(v);
-    v.turn(2);
+    v.turn(1);
     v.click();
     EXPECT_TRUE(v.drew("Set FOCUS home?"));
     v.m.hasFocus = false;

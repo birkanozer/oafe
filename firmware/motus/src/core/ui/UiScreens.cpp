@@ -373,12 +373,10 @@ uint8_t UiController::items(Item *out) const
         case Screen::AdjustOptions:
             snprintf(v, sizeof v, t(TextId::AxisRow), t(kAxisNames[_axis]));
             add(v, nullptr, false);
-            stepText(v, sizeof v);
-            add(t(TextId::StepRow), v, false);
             homeText(v, sizeof v, false);
-            add(v, nullptr, optionLock(2) != TextId::Count);
-            add(t(TextId::SetHomeAll), nullptr, optionLock(3) != TextId::Count);
-            add(t(TextId::GoHome), nullptr, optionLock(4) != TextId::Count);
+            add(v, nullptr, optionLock(1) != TextId::Count);
+            add(t(TextId::SetHomeAll), nullptr, optionLock(2) != TextId::Count);
+            add(t(TextId::GoHome), nullptr, optionLock(3) != TextId::Count);
             break;
         default:
             break;
@@ -515,16 +513,16 @@ void UiController::clickMotorAxis(uint8_t row)
     _rowEdit = true;
 }
 
-// Adjust options: 0 Axis, 1 Step size, 2 Set <AXIS> home, 3 Set home all, 4 Go home (then Back). Sync on target is gone
+// Adjust options: 0 Axis, 1 Set <AXIS> home, 2 Set home all, 3 Go home (then Back). Sync on target is gone
 // (v0.20): Point > SYNC and the phone sync. The locks match the rows' dots.
 TextId UiController::optionLock(uint8_t row) const
 {
     switch (row)
     {
-        case 2:  // the markers: only while nothing moves or tracks
-        case 3:
+        case 1:  // the markers: only while nothing moves or tracks
+        case 2:
             return _m.state == MountState::Idle ? TextId::Count : TextId::MsgStopFirst;
-        case 4:  // from idle or tracking, no clock or site needed: home on every counted axis
+        case 3:  // from idle or tracking, no clock or site needed: home on every counted axis
             return faultActive() ? faultText() : homeReady(_m) ? TextId::Count : TextId::MsgHomeFirst;
         default:
             return TextId::Count;
@@ -545,14 +543,13 @@ void UiController::clickAdjustOptions(uint8_t r)
     switch (r)
     {
         case 0:
-            nextAxis(true);
+            if (!nextAxis(1))
+                _axis = 0;  // wraps (RA is always fitted)
+            _picked = _axis;
             break;
-        case 1:  // next size of the Axis row axis
-            _stepSel[_axis] = static_cast<uint8_t>((_stepSel[_axis] + 1) % angleCount(_axis));
-            break;
+        case 1:
         case 2:
-        case 3:
-            _homeAll = r == 3;
+            _homeAll = r == 2;
             _screen = Screen::SetHomeConfirm;
             break;
         default:
@@ -562,20 +559,16 @@ void UiController::clickAdjustOptions(uint8_t r)
     }
 }
 
-bool UiController::nextAxis(bool wrap)
+bool UiController::nextAxis(int8_t dir)
 {
-    uint8_t i = 0;
+    int8_t i = 0;
     while (kAxisOrder[i] != _axis)
         ++i;
     do
-        ++i;
-    while (i < kAxes && !axisFitted(_m, kAxisOrder[i]));
-    if (i == kAxes)
-    {
-        if (!wrap)
-            return false;
-        i = 0;  // RA is always fitted
-    }
+        i = static_cast<int8_t>(i + dir);
+    while (i >= 0 && i < kAxes && !axisFitted(_m, kAxisOrder[i]));
+    if (i < 0 || i == kAxes)
+        return false;
     _axis = kAxisOrder[i];
     return true;
 }
@@ -588,12 +581,36 @@ void UiController::homeText(char *out, size_t n, bool all) const
         snprintf(out, n, t(TextId::SetHomeAxis), t(kAxisNames[_axis]));
 }
 
-// Turn on Adjust: one step size per detent (detents of one tick merge into one move).
-// Never moves an axis whose driver failed.
+// Turn on Adjust. Axes: the cursor walks the fitted axes and the options cell, stopping at the ends; Step: the axis's size
+// list, stopping at its ends; Move: one step size per detent (detents of one tick merge into one move). Only Move moves
+// an axis, and never one whose driver failed.
 void UiController::turnAdjust(int8_t detents, uint32_t nowMs)
 {
-    if (_stop)
+    if (_adj == AdjState::Axes)
+    {
+        for (int d = detents; d > 0 && !_cell; --d)
+            _cell = !nextAxis(1);
+        for (int d = detents; d < 0; ++d)
+        {
+            if (!_cell)
+            {
+                if (!nextAxis(-1))
+                    break;
+                continue;
+            }
+            _cell = false;  // back from the cell onto the last fitted axis
+            _axis = kAxisOrder[kAxes - 1];
+            if (!axisFitted(_m, _axis))
+                nextAxis(-1);
+        }
         return;
+    }
+    if (_adj == AdjState::Step)
+    {
+        const int s = _stepSel[_axis] + detents, n = angleCount(_axis);
+        _stepSel[_axis] = static_cast<uint8_t>(s < 0 ? 0 : (s >= n ? n - 1 : s));
+        return;
+    }
     if (axisFaulted())
     {
         push(UiAction::Kind::BeepError);
@@ -601,7 +618,6 @@ void UiController::turnAdjust(int8_t detents, uint32_t nowMs)
         return;
     }
     push(UiAction::Kind::MoveAngle, detents * stepSize(), _axis);
-    _moved = _axis;
     (_axis == 3 ? _focusLatch : _stepLatch) = true;  // a click in the same tick must stop this move, not cycle the axis
     _stepMs = nowMs;
 }
@@ -866,15 +882,16 @@ void UiController::stepText(char *out, size_t n) const
     angleText(out, n, _axis, stepSize());
 }
 
-// Adjust: axis (header), position, step size (an angle, Focus mm: core/AngleMove), the strip. On the
-// strip's options cell: what the options hold, the strip one line lower (BACKLOG mock).
+// Adjust: axis (header), position, step size (an angle, Focus mm: core/AngleMove), the strip. The inverted part is what
+// the knob acts on: the strip's cell (Axes), the Step line, the Pos line (Move). On the options cell: what the options
+// hold in place of Pos and Step.
 void UiController::renderAdjust(Canvas &c) const
 {
     char l[64], v[24];
-    // STOPPED and HOME SET stay on this page, but not on the options cell (the header is too narrow for both texts)
+    // STOPPED stays on this page, but not on the options cell (the header is too narrow for both texts)
     const bool own =
-        !_stop && (_transient == TextId::HdrStopped || _transient == TextId::HdrHomeSet) && within(_now, _transientFrom, _transientMs);
-    header(c, t(own ? _transient : TextId::HdrAdjust), t(_stop ? TextId::Options : kAxisNames[_axis]));
+        !_cell && _transient == TextId::HdrStopped && within(_now, _transientFrom, _transientMs);
+    header(c, t(own ? _transient : TextId::HdrAdjust), t(_cell ? TextId::Options : kAxisNames[_axis]));
     // The counted axes in display order, then the options cell; the selection inverted. 4 px gaps: 118 px with FOCUS (the
     // longest focus name of the five languages), so no short name is needed.
     auto strip = [&](int16_t y) {
@@ -886,7 +903,7 @@ void UiController::renderAdjust(Canvas &c) const
                 continue;
             const char *name = t(kAxisNames[a]);
             const int16_t w = static_cast<int16_t>(6 * cols(name));
-            const bool on = !_stop && a == _axis;
+            const bool on = _adj == AdjState::Axes && !_cell && a == _axis;
             if (on)
                 c.box(static_cast<int16_t>(x - 1), static_cast<int16_t>(y - 1), static_cast<int16_t>(x + w), static_cast<int16_t>(y + 8));
             c.text(Font::F6x10, x, y, name, on);
@@ -896,7 +913,7 @@ void UiController::renderAdjust(Canvas &c) const
         int16_t top = static_cast<int16_t>(y - 1);
         for (int16_t ly = static_cast<int16_t>(y + 1); ly <= y + 7; ly = static_cast<int16_t>(ly + 3))
         {
-            if (!_stop)
+            if (!_cell)
             {
                 c.box(x, ly, static_cast<int16_t>(x + 4), ly);
                 continue;
@@ -906,24 +923,23 @@ void UiController::renderAdjust(Canvas &c) const
             c.box(static_cast<int16_t>(x + 5), ly, static_cast<int16_t>(x + 6), ly);
             top = static_cast<int16_t>(ly + 1);
         }
-        if (_stop)
+        if (_cell)
             c.box(static_cast<int16_t>(x - 1), top, static_cast<int16_t>(x + 6), static_cast<int16_t>(y + 8));
     };
-    if (_stop)
+    if (_cell)
     {
-        c.text(Font::F6x10, 0, 13, t(TextId::StepRow), false);
-        c.text(Font::F6x10, 0, 23, t(TextId::SetHome), false);
-        c.text(Font::F6x10, 0, 33, t(TextId::GoHome), false);
-        strip(43);
-        return footer(c, t(TextId::FootOptions));
+        c.text(Font::F6x10, 0, 13, t(TextId::SetHome), false);
+        c.text(Font::F6x10, 0, 23, t(TextId::GoHome), false);
+        strip(33);
+        return footer(c, t(TextId::FootAxes));
     }
     snprintf(l, sizeof l, "%s %ld", t(TextId::PosRow), (long)_m.axisPos[_axis]);
-    c.text(Font::F6x10, 0, 13, l, false);
+    c.text(Font::F6x10, 0, 13, l, _adj == AdjState::Move);
     stepText(v, sizeof v);
     snprintf(l, sizeof l, "%s %s", t(TextId::StepRow), v);
-    c.text(Font::F6x10, 0, 23, l, false);
+    c.text(Font::F6x10, 0, 23, l, _adj == AdjState::Step);
     strip(33);
-    footer(c, t(TextId::FootAdjust));
+    footer(c, t(_adj == AdjState::Axes ? TextId::FootAxes : _adj == AdjState::Step ? TextId::FootStep : TextId::FootMove));
 }
 
 void UiController::renderRefused(Canvas &c) const
