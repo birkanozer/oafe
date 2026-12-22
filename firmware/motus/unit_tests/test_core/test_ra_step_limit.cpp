@@ -61,6 +61,13 @@ struct FakeAxis
     }
 };
 
+TEST(RaStepLimit, NoMoveIsAllowedInsideOnly)  // how the load check asks whether its way back would be refused
+{
+    EXPECT_TRUE(core::raStepMoveAllowed(800, 0, -1000, 800));
+    EXPECT_FALSE(core::raStepMoveAllowed(801, 0, -1000, 800));
+    EXPECT_FALSE(core::raStepMoveAllowed(-1001, 0, -1000, 800));
+}
+
 TEST(RaStepLimit, ARefusedMoveStillEndsTheManualSlewAndUsesTheStoppedPosition)
 {
     FakeAxis a;

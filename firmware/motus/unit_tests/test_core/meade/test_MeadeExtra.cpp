@@ -327,6 +327,29 @@ class FakeExtra : public meade::IMeadeExtraHandlers
         snprintf(out, cap, "%s", netOrders.c_str());
     }
 
+    // Load check (:XK, m20)
+    int loadMask = 0, loadLeg = -1, loadSaves = 0;
+    bool loadOk = true;
+    bool onLoadStart(uint8_t mask) override
+    {
+        loadMask = mask;
+        return loadOk;
+    }
+    const char *onLoadResult() override
+    {
+        return "0,0,,,,,,0,0,0,0,,,,";
+    }
+    const char *onLoadProfile(uint8_t leg) override
+    {
+        loadLeg = leg;
+        return "0,0,FF";
+    }
+    bool onLoadSave() override
+    {
+        ++loadSaves;
+        return loadOk;
+    }
+
     // Pointing model (:XP, m25): the real state behind the handlers, as MeadeCommandProcessor wires it
     core::PointingState pm;
     int pmCalls = 0;  // handler calls that reached the state
@@ -977,5 +1000,39 @@ TEST(MeadeExtra, pointing_malformed_replies_zero_and_changes_nothing)
         EXPECT_STREQ("0#", dispatch(c, h)) << c;
         EXPECT_EQ(0, h.pmCalls) << c;
         EXPECT_FALSE(h.pm.on()) << c;
+    }
+}
+
+TEST(MeadeExtra, load_check)
+{
+    FakeExtra h;
+    for (int mask : {1, 2, 3})
+    {
+        EXPECT_STREQ("1#", dispatch(("KS" + std::to_string(mask)).c_str(), h));
+        EXPECT_EQ(mask, h.loadMask);
+    }
+    EXPECT_STREQ("0,0,,,,,,0,0,0,0,,,,#", dispatch("KR", h));
+    const char *legs[] = {"KPR+", "KPR-", "KPD+", "KPD-"};
+    for (int i = 0; i < 4; ++i)
+    {
+        EXPECT_STREQ("0,0,FF#", dispatch(legs[i], h));
+        EXPECT_EQ(i, h.loadLeg);
+    }
+    EXPECT_STREQ("1#", dispatch("KB", h));
+    EXPECT_EQ(1, h.loadSaves);
+    h.loadOk = false;
+    EXPECT_STREQ("0#", dispatch("KS1", h));
+    EXPECT_STREQ("0#", dispatch("KB", h));
+}
+
+TEST(MeadeExtra, load_check_malformed_does_nothing)
+{
+    for (const char *c : {"KS", "KS0", "KS4", "KS33", "KS-1", "KSx", "K", "KX", "KB1", "KP", "KPR", "KPX+", "KPR+1", "KPR=", "KR1"})
+    {
+        FakeExtra h;
+        EXPECT_STREQ(c[1] == 'P' ? "#" : "0#", dispatch(c, h)) << c;
+        EXPECT_EQ(0, h.loadMask) << c;
+        EXPECT_EQ(-1, h.loadLeg) << c;
+        EXPECT_EQ(0, h.loadSaves) << c;
     }
 }

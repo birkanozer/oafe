@@ -280,11 +280,11 @@ TEST(PrimeTest, WatchListWalksEveryReplyShapeRow)
 
 TEST(PrimeTest, WatchListAppCommands)
 {
-    for (const char *c : {":GVP#", ":GR#", ":XU#", ":XGAA#", ":XCN#", ":XCL0#", ":XCG1#", ":XCA4#", ":XCD0#", ":XCI0#",
+    for (const char *c : {":GVP#", ":GR#", ":XU#", ":XGAA#", ":XCN#", ":XCL0#", ":XCG1#", ":XCA4#", ":XCD0#", ":XCI0#", ":XKR#", ":XKPR+#",
                           ":Q#", ":Gr#", "\x06"})
         EXPECT_TRUE(watch(c)) << c;
     for (const char *c : {":MS#", ":CM#", ":SY+45*00:00.12:00:00#", ":Me#", ":MXr100#", ":SHP#", ":hF#", ":hP#", ":hZ#",
-                          ":XCS1,-10#", ":XCM0,5,1#", ":XCR2+1#", ":XSQ2#", ":XHS1,2#", ":XHP0#", ":XFR#", ":MT0#",
+                          ":XCS1,-10#", ":XCM0,5,1#", ":XCR2+1#", ":XKS3#", ":XKB#", ":XSQ2#", ":XHS1,2#", ":XHP0#", ":XFR#", ":MT0#",
                           ":MT1#", ":SC01/02/26#", ":Sr12:00:00#", ":F+#", ":FQ#", ":Qa#", ":Qe#", ":Qw#", ":Qn#", ":Qs#", ":gT#", ":XNV#", "GR#", ":GR"})
         EXPECT_FALSE(watch(c)) << c;
 }

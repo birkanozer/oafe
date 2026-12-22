@@ -40,6 +40,12 @@ CAM = "section[data-page=camera] "
 ALIGN = click("#adSub [data-sub=align]")  # Adjust's Align tab
 
 
+def check(state):
+    """Adjust's Check tab (it shows once the mock answered) with the mock's last run and baseline <state>."""
+    return ["fetch('/mockcheck?state=%s')" % state, until("!document.querySelector('#adCheckTab').hidden"),
+            click("#adCheckTab"), until("document.querySelector('#mcAxes svg') && document.querySelector('#mcBase').textContent")]
+
+
 def until(cond, secs=30):
     """A step that waits (in the page) until the JS expression cond is true, at most secs."""
     return ("(async () => { for (let i = 0; i < %d; i++) { if (%s) return true; await new Promise(r => setTimeout(r, 250)); }"
@@ -136,6 +142,10 @@ JOBS = [
      "clip": "#alStages|#alMsg"},
     {"name": "03-adjust-08-align-camera", "page": "adjust", "js": [ALIGN, opened("#alCam")], "clip": "#alCam|#slvAdvMsg"},
     {"name": "03-adjust-09-align-pointing", "page": "adjust", "js": [ALIGN], "clip": "#pmCard"},
+    # Check (m20): a normal run, a tight RA belt with a binding spot, a rig with no baseline yet (balance in the pose)
+    {"name": "03-adjust-10-check", "page": "adjust", "js": check("normal")},
+    {"name": "03-adjust-11-check-tight", "page": "adjust", "js": check("tight"), "clip": "#mcLast|#mcAxes > div:first-child"},
+    {"name": "03-adjust-12-check-no-baseline", "page": "adjust", "js": check("nobase"), "clip": "#mcAxes|#mcSave"},
     # 04 Camera (the Frame loop starts with the page: the first frames after ~2 s)
     {"name": "04-camera-00", "page": "camera", "wait": 7},
     {"name": "04-camera-01-frame-settings", "page": "camera", "wait": 7, "js": [click("#camCog")]},
@@ -151,6 +161,8 @@ JOBS = [
      "mock": {"/api/cam/session": RUNNING}},
     {"name": "04-camera-08-last-stack", "page": "camera", "clip": "#lsCard"},
     {"name": "04-camera-09-guiding", "page": "camera", "clip": CAM + "h2[data-t=gdTitle]|#gdDrift", "mock": {"/api/guide": GUIDE}},
+    {"name": "04-camera-09-guiding-mount-hint", "page": "camera", "clip": CAM + "h2[data-t=gdTitle]|#gdMount",
+     "mock": {"/api/guide": dict(GUIDE, mountHint="raPeriod")}},
     {"name": "04-camera-10-finder", "page": "camera", "wait": 6, "mock": {"/api/optics": FINDER_OPT, "/api/guide": FINDER_GUIDE}},
     {"name": "04-camera-11-no-camera", "page": "camera", "mock": {"/api/cam": NO_CAM}},
     {"name": "04-camera-12-autofocus", "page": "camera", "clip": "#camAf"},

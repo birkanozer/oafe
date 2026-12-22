@@ -375,10 +375,10 @@ share (below):
   a route it ignores that topic's pushes until 1.5 s after the answer. Update progress (`/api/update`,
   `/api/motus/...`) stays on HTTP polls.
 - **Activity banner (`GET /api/jobs`, push topic `jobs`, `POST /api/jobs/cancel`).** One strip above STOP lists what
-  Iris runs: `{"jobs":[{"kind":"light|dark|restack|iris|motus|all|catalog","state":...,"cancel":bool,...}]}`
+  Iris runs: `{"jobs":[{"kind":"light|dark|restack|iris|motus|all|catalog|check","state":...,"cancel":bool,...}]}`
   (`core/Jobs`, built from the status accessors of `hw/Session`, `net/Update`, `hw/MotusUpdate`, `hw/Catalog`; `jobs` is
   on every page). `cancel` says whether the job is still before its safe point; `POST /api/jobs/cancel {"kind":...}`
-  (restack, iris, motus, all) stops it, or answers `409 notnow` (past that point) / `409 nojob`. The rules
+  (restack, iris, motus, all, check) stops it, or answers `409 notnow` (past that point) / `409 nojob`. The rules
   (`cancelVerdict`): an Iris update only before its first OTA write, a Motus update until Motus enters its loader
   (the cancel and that hand-over meet under one lock), Update all in its Motus download step; a catalog upload never
   (the phone that sends it stops it). A session or dark run stops through its

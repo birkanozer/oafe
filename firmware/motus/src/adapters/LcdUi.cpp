@@ -227,10 +227,13 @@ void lcdUiUpdate()
                 }
                 continue;
             }
-            if (!adapter.apply(a))  // a GoTo past the RA ring end: as a refused Adjust move
+            if (!adapter.apply(a))  // a GoTo past the RA ring end (as a refused Adjust move), or a refused load check
             {
                 knob.beep(Kind::BeepError);
-                ui.gotoRefused(now);
+                if (a.kind == Kind::LoadCheck)
+                    ui.loadRefused(now);
+                else
+                    ui.gotoRefused(now);
             }
         }
     }
@@ -336,6 +339,39 @@ const char *lcdUiAngleList(uint8_t axis)
 bool lcdUiMoveAngle(uint8_t axis, long size, uint8_t rate)
 {
     return adapter.moveAngle(axis, size, rate);
+}
+
+bool lcdUiLoadStart(uint8_t mask)
+{
+    return adapter.startLoadCheck(mask);
+}
+
+const char *lcdUiLoadResult()
+{
+    body[0] = '\0';
+    #if MOUNT_DRIVER_CHECK
+    const core::LoadRun &run = mount.loadCheck().run();
+    if (core::formatLoadRun(body, sizeof body, run, core::loadReport(run, ui.loadBase())) == 0)
+        body[0] = '\0';
+    #endif
+    return body;
+}
+
+const char *lcdUiLoadProfile(uint8_t leg)
+{
+    body[0] = '\0';
+    #if MOUNT_DRIVER_CHECK
+    if (core::formatLoadProfile(body, sizeof body, mount.loadCheck(), leg) == 0)
+        body[0] = '\0';
+    #else
+    (void) leg;
+    #endif
+    return body;
+}
+
+bool lcdUiLoadSave()
+{
+    return ui.saveLoadBaseline();
 }
 
 const char *lcdUiRefusal(const char *cmd)

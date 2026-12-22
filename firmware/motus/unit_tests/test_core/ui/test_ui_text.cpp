@@ -59,6 +59,15 @@ const Room kRoomy[] = {
     {17, {I::NetNoneSaved}},                 // a list row of its own
     {12, {I::UpdatesRow}},                   // label + "Kararli" / "Estable"
     {7, {I::UpdStable, I::UpdBeta}},
+    {8, {I::LoadPlus, I::LoadMinus}},        // a Motors row whose value is a count of 3 digits
+    {19, {I::LoadCheckRow, I::LoadSaveRow}},  // whole Drivers rows
+    {20,                                      // the load check's lines and footers
+     {I::Experimental, I::LoadNormal, I::LoadHigh, I::LoadLow, I::LoadStall, I::LoadNoBase, I::LoadProfile,
+      I::LoadOtherSupply, I::LoadBalanced, I::LoadHeavyPlus, I::LoadHeavyMinus, I::LoadWhyStop, I::LoadWhyMotion,
+      I::LoadWhyTime, I::LoadWhyLimit, I::LoadWhyFault, I::LoadRefused, I::LoadSaved, I::LoadNothing,
+      I::LoadNewRun}},
+    {21, {I::LoadAdvice}},                    // a centered 6x10 line, the screen's full width
+    {18, {I::LoadSaveAsk}},                   // the confirm's 7x13 line
 };
 
 int cols(const char *s)

@@ -22,6 +22,7 @@ Change them on the LCD (Settings) or the phone (Settings), both made from the on
 | RA limits left / right (`RA_LIMIT_LEFT` / `RIGHT`), tracking limit, ring end (`raliml`, `ralimr`, `ratrklim`, `raphys`, 0.01 h) | `RA_LIMIT_LEFT`, `RA_LIMIT_RIGHT`, `RA_TRACKING_LIMIT`, `RA_PHYSICAL_LIMIT` | Settings > Motors > RA |
 | DEC limits up / down (`declimu`, `declimd`, degrees) | `DEC_LIMIT_UP`, `DEC_LIMIT_DOWN` (the mount's own stored limits, `:XSDLU`/`:XSDLL`, mirrored) | Settings > Motors > DEC |
 | AZ and ALT limits, degrees each way from home (`azlim`, `altlim`; a move past them is refused) | their table default, 5 (no compile-time option) | Settings > Motors > AZ / ALT |
+| Load check baseline of RA and DEC, + and - direction (`raloadf`, `raloadr`, `decloadf`, `decloadr`; cleared by a change of that axis's current, steps or direction) and the supply voltage it was taken at (`loadsupply`, shown nowhere) | none: saved from a load check | Settings > Motors > RA / DEC |
 | Start tracking once setup is ready (`trackboot`) | `TRACK_ON_BOOT` | Settings > System |
 | Knob direction (`knobinv`) | `ENCODER_INVERT` | Settings > System |
 | LCD language (`lang`) | slot 0 (`OAC_LCD_LANG1`) | Settings |

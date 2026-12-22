@@ -141,9 +141,9 @@ TEST(UiSetupTest, MotorPageListsTheLimitRows)
     EXPECT_TRUE(shows(u, "5.00h"));
     u.turn(3);
     EXPECT_TRUE(shows(u, "Ring end"));
-    u.turn(1);
+    u.turn(3);     // over the two load rows
     EXPECT_TRUE(selected(u, "Back"));  // the longest page keeps its Back row
-    u.turn(-1);
+    u.turn(-3);
     u.click();     // edit
     u.turn(2);     // 0.05 h per detent
     u.click();     // save

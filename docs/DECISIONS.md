@@ -268,3 +268,8 @@ gets an entry here, and a line there when a session could break it without knowi
   the location itself (no Pages hop), keeps the screen on in long jobs and offers Share. TCP :4030 and the USB console stay
   plain. No PWA or service worker (that half of D1 stays). The 20 KB internal RAM floor decides it at the bench (m32 t10).
   Spec: `plans/m32-https/design.md`.
+- 2026-12-23 Mount check (m20): Motus measures the RA and DEC motor load (StallGuard) at one slow speed and judges it against a
+  baseline kept in four Motus rows, the only copy of the means (Iris adds the profile, backlash and time). Experimental until a
+  belt test by hand: no text orders a belt change after one run, the run after Align is off by default. The guiding watch has no
+  DEC rule (it found 1 of 20 simulated nights). The tracking catch-up after a move stays one block: in pieces the mount read
+  Idle and Iris took it for a STOP. Spec: `plans/m20-mount-check/`.

@@ -43,8 +43,8 @@ The bottom line of every screen says what a click and a hold do there (`click: m
   the same checks. A GoTo always takes the side of the meridian flip that keeps RA within the ring end (Settings >
   Motors > RA Ring end); with a ring end under 6 h a target neither side reaches does not start: error beep and
   "Past the limit" (the phone: "Invalid target").
-- **The LCD has priority.** While a move you started here runs (a GoTo, Go home, an Adjust step move or the driver
-  check), the phone, Stellarium and runs from OAC Iris (the camera module) cannot start or steer motion: the phone shows "The mount's LCD is
+- **The LCD has priority.** While a move you started here runs (a GoTo, Go home, an Adjust step move, the driver
+  check or the load check), the phone, Stellarium and runs from OAC Iris (the camera module) cannot start or steer motion: the phone shows "The mount's LCD is
   in use" and a GoTo from it answers `1LCD in use`. A phone STOP and every other STOP still work: a phone STOP stops the mount and ends
   the priority. The phone's direction pad does nothing during an LCD move. The priority ends when the move ends or at a
   STOP (the LCD's or the phone's). Tracking and the Focus page are not moves here.
@@ -214,7 +214,7 @@ Use Adjust to line the mount up with the OAE marks, then set home. It works befo
 | **Beep** | On, Off | Click ticks. Safety beeps (fault, arrival, low) always sound. |
 | **Supply** | Auto, 12, 15, 20, 24 V | The motor supply: sets the TMC2209 starting values and caps slew speed (70 % on 12 V, 87.5 % on 15 V). The row shows the applied and measured voltage (`Auto 15 15.1`). See [Supply Sense](Supply-Sense). |
 | **Network** | | What Iris (ESP32) reports; Own WiFi; the saved networks (join one). |
-| **Drivers** | | Checks the four TMC2209 drivers. |
+| **Drivers** | | Checks the four TMC2209 drivers; the RA and DEC load check and its baseline. |
 | **Motors** | | Currents, speeds, steps, backlash and the software limits per motor (RA: limit L / R, track limit, ring end in hours; DEC: limit up / down in degrees; AZ and ALT: one limit in degrees). |
 | **System** | | Start track (once setup is ready), Knob invert, Iris's update channel, then the firmware: `Motus <version>`, the board, **Official build** or **Custom build**. |
 
@@ -288,9 +288,11 @@ there, it reads `Saved networks: -` and a click only says **No Iris** (or **Iris
 
 ## Drivers
 
-![Drivers](images/lcd-06-settings-16-drivers.png)
+| Drivers | Load check rows |
+| --- | --- |
+| ![Drivers](images/lcd-06-settings-16-drivers.png) | ![Drivers, end](images/lcd-06-settings-17-drivers-page2.png) |
 
-Click runs a check of the RA, DEC, AZ and ALT TMC2209 drivers: each axis makes a short out-and-back move (about 3 s a
+A click on an axis row runs a check of the RA, DEC, AZ and ALT TMC2209 drivers: each axis makes a short out-and-back move (about 3 s a
 leg) while the board reads its driver. Any click stops it. Turn moves between the rows. During the check the motors
 run in spreadCycle at 50 full steps a second, so AZ and ALT are much louder than in normal (stealthChop) use: that is
 expected, not a fault. The phone (Settings > Mount > Drivers) and a PC (`:XCD0#` to `:XCD4#` over TCP :4030) read the
@@ -314,19 +316,56 @@ The footer shows the selected axis's samples: `A 0% B 0% n60 G0` = share of samp
 number of valid samples, and the driver's GSTAT bits. A crossed coil pair can still read OK (the motor only shakes):
 check the pairs by continuity ([Hardware](Hardware)).
 
+### Load check (experimental)
+
+| Before a run | Running | Result | Save as baseline |
+| --- | --- | --- | --- |
+| ![Load check](images/lcd-06-settings-18-load-check.png) | ![Running](images/lcd-06-settings-19-load-running.png) | ![Result](images/lcd-06-settings-20-load-result.png) | ![Save](images/lcd-06-settings-21-load-save.png) |
+
+It measures how hard the RA and DEC motors work, to find a belt that is too tight or too loose, or something that binds.
+**Load check** opens its page and a click there runs it: RA, then DEC, each turns about 2° out and back at one slow speed
+(about 20 s), from idle or tracking; tracking is caught up afterwards. Any click stops it, and a STOP leaves tracking off.
+Any other motion ends it too (a turn on Adjust > Move during a check the phone started, say). The limits are not
+proven on a mount yet: do not change a belt on one run. Run it again, and check the belt by hand.
+
+After a run, turn switches between RA and DEC. Each page shows the verdict, then for the + and - direction the load
+against the saved baseline (`+26%` = 26 % more load) or, where the load is not compared, the driver's own count (higher is
+lighter).
+
+| Verdict | Meaning |
+| --- | --- |
+| `normal` | Within 20 % of the baseline. |
+| `high load` | Over 20 % more: may be too tight, or something binds. |
+| `low load` | Over 20 % less: may be too loose, or lighter after a rebalance. |
+| `near stall` | Very high load, close to losing steps. |
+| `no baseline` | None saved yet. |
+| `other supply` | The baseline was saved at another supply voltage. |
+| `profile only` | Home was not set since power-on, or the run did not start within 5° of it: the load is not judged. |
+
+With home set and RA 60° to 120° from home (for DEC also the tube within 30° of horizontal), the page shows the balance:
+`balanced`, or `+ lifts heavy side` / `- lifts heavy side` (the direction with more load is the one that lifts the heavy
+side). A cancelled run says why in the bottom line: `stopped`, `other motion`, `timed out`, `at a limit` or
+`driver / no data`. With a driver fault a click shows the fault's name instead; `Check refused` means the mount did not
+start it for another reason: it is parked, or there is no TMC2209 UART driver on RA or DEC.
+
+**Save as baseline** asks first, then keeps the last run's readings as what later checks are compared with (the **Load +**
+and **Load -** rows under Motors). It is dotted, and answers `Nothing to save`, unless the last run finished, started at
+home, and was not near stall, with no factory reset and no Current, Steps or Invert change of RA or DEC since. If another
+run ends while the question stands, nothing is saved and that run is shown.
+
 ## Motors
 
 | Motors | RA rows | RA rows (end) |
 | --- | --- | --- |
-| ![Motors](images/lcd-06-settings-17-motors.png) | ![RA](images/lcd-06-settings-18-motor-ra.png) | ![RA 2](images/lcd-06-settings-20-motor-ra-page2.png) |
+| ![Motors](images/lcd-06-settings-22-motors.png) | ![RA](images/lcd-06-settings-23-motor-ra.png) | ![RA 2](images/lcd-06-settings-25-motor-ra-page2.png) |
 
 | Editing a number | ALT rows | RA limits |
 | --- | --- | --- |
-| ![Editing](images/lcd-06-settings-19-motor-ra-edit.png) | ![ALT](images/lcd-06-settings-22-motor-alt.png) | ![RA limits](images/lcd-06-settings-21-motor-ra-limits.png) |
+| ![Editing](images/lcd-06-settings-24-motor-ra-edit.png) | ![ALT](images/lcd-06-settings-27-motor-alt.png) | ![RA limits](images/lcd-06-settings-26-motor-ra-limits.png) |
 
 Pick a motor (RA, DEC, AZ, ALT), then its rows. A click on a choice row switches it; a click on a number row starts an
 edit (`>` before the value): turn changes it, click saves, hold cancels. Changes apply at once and are stored. The rows
-are locked (dotted) while the mount tracks or moves; Backlash and the limits can change while tracking.
+are locked (dotted) while the mount tracks or moves; Backlash, the limits and the load rows can change while tracking.
 
 | Row | Unit | What it is |
 | --- | --- | --- |
@@ -342,6 +381,7 @@ are locked (dotted) while the mount tracks or moves; Backlash and the limits can
 | **Track lim** (RA) | h | How far RA may track past home before tracking stops. |
 | **Ring end** (RA) | h | Where the RA ring ends; slews never go past it. |
 | **Limit up**, **Limit dn** (DEC) | ° | How far DEC may move up / down from home (the mount's stored limits). |
+| **Load +**, **Load -** (RA, DEC) | | The [load check](#load-check-experimental)'s saved baseline, one value per direction; 0 = none. A change of Current, Steps or Invert clears them. |
 | **Limit** (AZ, ALT) | ° | How far the axis may move from home, each way (1 to 15, default 5: the OAE's AZ and ALT turn about 5°). A step, `:MAZ`/`:MAL` or the polar loop's correction that would end past it is refused whole; a step back toward home is always taken. It counts from the axis's home, so set home first, and from the counted position: the gear backlash comes on top. |
 
 All of these are your setup, stored on the board: a firmware update keeps them (the build's values are only the
@@ -354,7 +394,7 @@ Ranges and defaults: [Field Reference](Field-Reference#lcd-and-board-settings). 
 
 | Boot splash | Connecting to Iris | System |
 | --- | --- | --- |
-| ![Splash](images/lcd-01-boot-01-splash.png) | ![Connecting](images/lcd-01-boot-02-connecting.png) | ![System](images/lcd-06-settings-23-system.png) |
+| ![Splash](images/lcd-01-boot-01-splash.png) | ![Connecting](images/lcd-01-boot-02-connecting.png) | ![System](images/lcd-06-settings-28-system.png) |
 
 At power-on the LCD shows OAC, the version, the board and **Official build** (a signed release image) or **Custom
 build** (your own compile: it updates only with the installer) for 3 s. Then **Connecting to Iris** waits for

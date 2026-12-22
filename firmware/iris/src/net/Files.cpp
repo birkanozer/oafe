@@ -313,6 +313,17 @@ bool dirOpenJob(void *p)
     }
     return false;
 }
+// A night with nothing but the load check's log (m20): Images has nothing to show or delete there. SKY.txt has: its values.
+bool onlyLoadLog(const char *night)
+{
+    struct stat st{};
+    char p[48];
+    auto has = [&](const char *n) {
+        std::snprintf(p, sizeof(p), "/sd/OAC/NIGHTS/%.10s/%s", night, n);
+        return stat(p, &st) == 0;
+    };
+    return has("MOUNT.txt") && !has("RAWS") && !has("STACKED") && !has("DARKRUNS") && !has("SKY.txt");
+}
 bool dirReadJob(void *p)
 {
     auto *c = static_cast<DirCtx *>(p);
@@ -336,7 +347,7 @@ bool dirReadJob(void *p)
         else if (c->win)
         {
             uint32_t key = c->winNights && dir ? nights::nightKey(name) : 0;
-            if (!(c->winNights ? key > 0 : listItem(c->group, name, dir, key)))
+            if (!(c->winNights ? key > 0 && !onlyLoadLog(name) : listItem(c->group, name, dir, key)))
                 continue;
             char base[kNameMax + 1];
             if (c->group == nights::Group::Stacked && !c->winNights)  // listed by its run name, once
@@ -1134,7 +1145,7 @@ void done(bool ok)
 }
 
 // After a run's delete: its night's group folders and the night folder go when they are empty (rmdir refuses a folder
-// that is not), so the Images page lists no empty night. Never while a session or dark run may be making folders there.
+// that is not; one left with MOUNT.txt alone is not listed, onlyLoadLog), so the Images page lists no empty night. Never while a session or dark run may be making folders there.
 void pruneNight(const char *night)
 {
     if (session::busy())

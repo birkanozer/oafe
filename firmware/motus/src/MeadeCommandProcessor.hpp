@@ -178,6 +178,10 @@ class MeadeCommandProcessor : private oat::core::meade::IMeadeHandlers
     bool onPointingActivate(unsigned epoch, uint8_t sides) override;
     bool onPointingClear() override;
     bool onPointingState(oat::core::meade::ExtraPointingState &out) override;
+    bool onLoadStart(uint8_t mask) override;
+    const char *onLoadResult() override;
+    const char *onLoadProfile(uint8_t leg) override;
+    bool onLoadSave() override;
 
     // IMeadeUiHandlers overrides (:XU, :XC; the LCD's state and settings table).
     const char *onUiState() override;

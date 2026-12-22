@@ -1,10 +1,10 @@
 // Settings > Setup (clock, site from the phone's GPS or typed, Polar alt) and the firmware settings rows (:XC).
 import { t, getLang, TEXT } from "./text.js";
 import { link, send } from "./lx.js";
-import { $, S, on, emit, ask, el, fillGrid, fmtDeg } from "./ui.js";
+import { $, S, on, emit, ask, el, fillGrid, fmtDeg, setText, sleep } from "./ui.js";
 import { pad } from "./astro.js";
+import { refusedText } from "./prime.js";
 
-let pending = null; // pending: {lat, lon, alt, acc, src} waiting for the user's Apply
 let sub = "setup";
 
 // ---- sub-pages ----
@@ -38,14 +38,7 @@ function renderSetup() {
     [t("suLat"), s ? fmtDeg(s.lat, 2) : "-", "help_suLat"], [t("suPolar"), s ? fmtDeg(Math.abs(s.lat), 1) : "-", "help_suPolar"],
     [t("suLon"), s ? fmtDeg(s.lonEast, 2) : "-", "help_suLon"], [t("suElev"), alt === null ? "-" : Math.round(alt) + " m", "help_suElev"],
   ]);
-  $("suTime").disabled = $("suYes").disabled = !link.up;
-  $("suConfirm").hidden = !pending;
-  if (pending) {
-    const p = pending;
-    $("suAsk").textContent = t("suAsk", p.lat.toFixed(4), p.lon.toFixed(4)) +
-      " " + (p.alt != null ? t("suAskAlt", Math.round(p.alt)) : t("suAskNoAlt")) + (p.acc != null ? " " + t("suAskAcc", Math.round(p.acc)) : "") +
-      (S.xu && S.xu.synced ? " " + t("clearsSync") : "");
-  }
+  $("suTime").disabled = !link.up;
 }
 
 $("suTime").onclick = async () => {
@@ -74,7 +67,7 @@ export async function confirmSite() {
 }
 async function applySite(p) {
   const ok = await sendSite(p.lat, p.lon);
-  $("suMsg").textContent = ok ? t("suApplied") : t("refused");
+  $("suMsg").textContent = ok ? t("suApplied") : refusedText();
   try {
     if (!ok) return emit("siteChanged"); // Motus kept its old site: keep its elevation too
     if (p.alt != null) localStorage.setItem("oac-alt", String(p.alt));
@@ -82,26 +75,18 @@ async function applySite(p) {
   } catch (e) { /* not kept */ }
   emit("siteChanged");
 }
-$("suYes").onclick = async () => {
-  const p = pending;
-  pending = null;
-  renderSetup();
-  if (p) await applySite(p);
-};
-$("suNo").onclick = () => {
-  pending = null;
-  renderSetup();
-};
-
-function offer(p) {
+// The site's question, in the page's confirm box: a card below the form was off a phone's screen.
+async function offer(p) {
   const ok = p && p.lat >= -90 && p.lat <= 90 && p.lon >= -180 && p.lon <= 180;
   if (!ok) return void ($("suMsg").textContent = t("suBad"));
-  pending = {
-    lat: p.lat, lon: p.lon, alt: p.alt >= -500 && p.alt <= 9000 ? p.alt : null, acc: p.acc >= 0 && p.acc < 1e6 ? p.acc : null,
-  };
+  p.alt = p.alt >= -500 && p.alt <= 9000 ? p.alt : null; // null >= -500 is true: an absent one stays null
   $("suMsg").textContent = "";
-  if (location.hash !== "#settings") location.hash = "#settings";
-  showSub("setup");
+  const text = t("suAsk", p.lat.toFixed(4), p.lon.toFixed(4)) +
+    " " + (p.alt != null ? t("suAskAlt", Math.round(p.alt)) : t("suAskNoAlt")) + (p.acc >= 0 && p.acc < 1e6 && p.acc != null ? " " + t("suAskAcc", Math.round(p.acc)) : "") +
+    (S.xu && S.xu.synced ? " " + t("clearsSync") : "");
+  if (!(await ask(text, t("apply")))) return;
+  await applySite(p);
+  $("suMsg").scrollIntoView({ block: "center" }); // "nearest" ends behind the docked STOP
 }
 
 $("suSite").onsubmit = (e) => {
@@ -126,25 +111,41 @@ function parseCoord(text, hemis) {
 // goes nowhere but to Iris (the mount's site, :St/:Sg); the elevation stays on this phone.
 const GEO_ERR = { 1: "suLocDenied", 2: "suLocUnavail", 3: "suLocTimeout" }; // GeolocationPositionError.code
 $("suLoc").onclick = () => {
-  const msg = $("suMsg");
-  if (!navigator.geolocation || !window.isSecureContext) return void (msg.textContent = t("suLocNone"));
-  $("suLoc").disabled = true;
-  msg.textContent = t("suLocAsk");
+  const b = $("suLoc");
+  // The button itself says it is asking; a failure opens the confirm box, with another try.
+  const label = (key) => setText(b, t(b.dataset.t = key)); // data-t: every page render writes it again
+  const done = () => {
+    b.disabled = false;
+    label("suPhoneLoc");
+    if (document.activeElement === document.body) b.focus({ preventScroll: true }); // disabling it dropped the focus
+  };
+  // An answer up to 40 s late never takes another box's place under the finger, and is dropped away from Settings.
+  const boxFree = async () => {
+    while (!$("ask").hidden) await sleep(300);
+    return S.page === "settings";
+  };
+  const fail = async (key) => {
+    done();
+    const retry = key !== "suLocNone"; // no GPS here at all: OK only closes
+    if (await boxFree() && await ask(t(key), retry ? t("langRetry") : null) && retry) b.onclick();
+  };
+  if (!navigator.geolocation || !window.isSecureContext) return void fail("suLocNone");
+  b.disabled = true;
+  label("suLocAsk");
   // The browser's own timeout starts only after the prompt is answered: a prompt left open frees the button after 40 s,
   // and the one answer that comes later (the call's callbacks run once) is dropped.
   let over = false;
-  const free = setTimeout(() => { over = true; $("suLoc").disabled = false; msg.textContent = t("suLocTimeout"); }, 40000);
-  navigator.geolocation.getCurrentPosition((pos) => {
+  const free = setTimeout(() => { over = true; fail("suLocTimeout"); }, 40000);
+  navigator.geolocation.getCurrentPosition(async (pos) => {
     if (over) return;
     clearTimeout(free);
-    $("suLoc").disabled = false;
+    done();
     const c = pos.coords;
-    offer({ lat: c.latitude, lon: c.longitude, alt: c.altitude, acc: c.accuracy });
+    if (await boxFree()) offer({ lat: c.latitude, lon: c.longitude, alt: c.altitude, acc: c.accuracy });
   }, (e) => {
     if (over) return;
     clearTimeout(free);
-    $("suLoc").disabled = false;
-    msg.textContent = t(GEO_ERR[e && e.code] || "suLocUnavail");
+    fail(GEO_ERR[e && e.code] || "suLocUnavail");
   }, { enableHighAccuracy: true, timeout: 30000, maximumAge: 60000 });
 };
 

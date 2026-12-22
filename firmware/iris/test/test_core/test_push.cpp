@@ -34,6 +34,7 @@ TEST(Push, Subscribe)
               bit(Af) | bit(Focus) | bit(Guide) | bit(Solve) | bit(Sd) | bit(Cat) | bit(Nets));
     EXPECT_EQ(sub("{push jobs,info}"), bit(Jobs) | bit(Info));
     EXPECT_EQ(sub("{push prm}"), bit(Prm));
+    EXPECT_EQ(sub("{push mchk,mnt}"), bit(Mchk) | bit(Mnt));
     EXPECT_EQ(sub("{push job}"), 0);  // no prefix match
     EXPECT_EQ(sub("{push }"), 0);  // stop
     EXPECT_EQ(sub("{push}"), 0);

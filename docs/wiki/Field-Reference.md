@@ -80,6 +80,10 @@ and nothing tracks: one made while tracking is lost if the power goes off first 
 | `knobinv` | System | Knob invert | on/off |  | Off |  | Off, On | Reverses the direction of the LCD knob. |
 | `azlim` | Motors > AZ | AZ Limit | number | 1 to 15 | 5 | deg |  | How far AZ or ALT may move from home, each way, in degrees. A move past it is refused. The OAE turns about 5 degrees. |
 | `altlim` | Motors > ALT | ALT Limit | number | 1 to 15 | 5 | deg |  | How far AZ or ALT may move from home, each way, in degrees. A move past it is refused. The OAE turns about 5 degrees. |
+| `raloadf` | Motors > RA | RA Load + | number | 0 to 510 | 0 |  |  | The load check's saved result for the + direction (lower = more load). A new check at home is compared with it. 0 = none; a change of this motor's current, steps or direction clears it. |
+| `raloadr` | Motors > RA | RA Load - | number | 0 to 510 | 0 |  |  | The same for the - direction. |
+| `decloadf` | Motors > DEC | DEC Load + | number | 0 to 510 | 0 |  |  | The load check's saved result for the + direction (lower = more load). A new check at home is compared with it. 0 = none; a change of this motor's current, steps or direction clears it. |
+| `decloadr` | Motors > DEC | DEC Load - | number | 0 to 510 | 0 |  |  | The same for the - direction. |
 <!-- /generated:lcd-settings -->
 
 ## LCD screens
@@ -109,6 +113,9 @@ Not settings, but every line the LCD shows on its other screens:
 | Network | Name, IP, Clients | Iris's WiFi name, address and phones on its access point; dBm signal in Hotspot mode. |
 | Drivers | Per axis | `--`, none, test, OK, No UART, No data, Hot, Overtemp, Open A/B/A+B, Short A/B, Reset, Drv err. |
 | Drivers | Footer | `A x% B y% n<samples> G<gstat>` of the selected axis. |
+| Drivers | Load check, Save as baseline | The two rows under the axes. Save is dotted until a finished run that started at home can be saved. |
+| Load check | Per axis (turn: RA, DEC) | The verdict (normal, high load, low load, near stall, no baseline, other supply, profile only), then per direction the load against the baseline in % (+ = more) or the driver's count, then the balance word in the balance pose, else the advice after high, low or near stall. |
+| Load check | Footer | `click: check`, or why the last run was cancelled: stopped, other motion, timed out, at a limit, driver / no data. |
 | Saver | | Clock, state, RA/DEC (or the warning); after 2 minutes idle or tracking. |
 
 ## Phone page fields
@@ -199,6 +206,9 @@ enforces them.
 | Focus range (steps) | Camera and focus settings | How far the autofocus sweeps, in focuser steps. Empty: from the telescope's focal ratio. | 1 to 100000, step 1 |
 | Focus step | Camera and focus settings | The distance between two autofocus measurements, in steps. Empty: from the focal ratio (two critical focus zones). | 1 to 100000, step 1 |
 | Use measured | Camera and focus settings | Sets the camera lens focal length so the optics give the scale the last solve measured. |  |
+| Mount check (experimental) | Mount check (experimental) | Set the mount up well, run the check and save it as the baseline. Later checks show when the load has changed, which may mean a belt too tight or too loose, a binding spot, or in the balance pose a heavy side. One run is not proof. Tension is judged only at home. The limits are provisional. |  |
+| Save as baseline | Mount check (experimental) | The baseline is the load of a well set up rig. It holds for one supply voltage; changing a motor's Current, Steps or Invert row clears it. |  |
+| Check after every automatic alignment (moves the mount after Align) | Mount check (experimental) | Off by default. After a successful Adjust > Align the mount also runs the check, about 20 seconds, and notes the result here. | on/off |
 | Speed | Speed | One speed for every move on this page (the steps, the pad and the focuser): Guide is the slowest (fine nudges), then Center and Find, and Max for crossing the sky. |  |
 | RA | Automatic alignment | Right ascension: the sky's version of longitude, written hours:minutes:seconds. With Dec it names a spot on the sky. | shown |
 | Dec | Automatic alignment | Declination: the sky's latitude in degrees. +90 is the north celestial pole, 0 the celestial equator, -90 the south pole. | shown |
@@ -294,6 +304,7 @@ enforces them.
 | Camera | Camera | Afocal: the camera looks through the eyepiece. Prime focus: the bare sensor at the focus, no eyepiece or lens. Each mode has its own presets. | choice |
 | Location in images | Camera | How much of the site stored on Motus goes into the images: the FITS files (SITELAT, SITELONG), the stacked JPEG's GPS tags and the session text. Off by default: a shared image would otherwise show where you observe, often at home. Fuzzy keeps whole degrees (about 100 km), Latitude only leaves the longitude out. Images already taken keep what they have. | choice |
 | Camera lens focal length (mm) | Camera | The camera module's own lens. About 3.6 mm on OV5640 modules; a plate solve can measure it (Use measured). | 1 to 100 |
+| Finder aperture (mm, 20–1000) | Camera | The aperture of your finder (guide scope), 20–1000 mm, one value for every finder preset. Images taken with a finder preset record it as APTDIA; the telescope's own aperture belongs to the eyepiece presets. Leave it empty while you have no finder. | 20 to 1000, step 1 |
 | Pixel size (µm) | Camera | The sensor's pixel size: 1.4 µm on the OV5640. | 0.5 to 20 |
 | Stack JPEG red gain (0 = auto) | Camera | White balance of the stack's colour JPEG only (the FITS keeps the sensor's colours). 0 and 0: measured from each stack (grey world). Set both (0.25-4) to fix them, e.g. from a calibration on a white target. | 0 to 4 |
 | Stack JPEG blue gain (0 = auto) | Camera | White balance of the stack's colour JPEG only (the FITS keeps the sensor's colours). 0 and 0: measured from each stack (grey world). Set both (0.25-4) to fix them, e.g. from a calibration on a white target. | 0 to 4 |

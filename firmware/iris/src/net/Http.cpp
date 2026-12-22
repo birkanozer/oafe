@@ -272,6 +272,7 @@ void jobsInputs(jobs::Inputs &in)
     update::jobsFill(in);
     motusfw::jobsFill(in);
     catalog::jobsFill(in);
+    in.check = solve::loadChecking();
 }
 
 const char *jobsBody(char *out, size_t cap)
@@ -289,7 +290,7 @@ esp_err_t getJobs(httpd_req_t *req)
     return sendBody(req, jobsBody(body, sizeof(body)), body);
 }
 
-// POST /api/jobs/cancel {"kind":"restack"|"iris"|"motus"|"all"}: stops that job when it is still safe. 200
+// POST /api/jobs/cancel {"kind":"restack"|"iris"|"motus"|"all"|"check"}: stops that job when it is still safe. 200
 // {"ok":true}; 409 {"ok":false,"error":"notnow"} (past its safe point) or "nojob" (not running); 400 invalid (also light
 // and dark: the session's own stop, POST /api/cam/session {"stop":true}). Every rule is core/Jobs cancelVerdict.
 esp_err_t postJobsCancel(httpd_req_t *req)
@@ -310,6 +311,11 @@ esp_err_t postJobsCancel(httpd_req_t *req)
         v = jobs::cancelVerdict(in, jobs::Kind::Restack);
         if (v == jobs::Verdict::Ok)
             session::stop(true, "cancel");  // while stacking: cancels the stack, the RAW frames stay
+    }
+    else if (std::strcmp(kind, "check") == 0)
+    {
+        v = solve::loadChecking() ? jobs::Verdict::Ok : jobs::Verdict::NoJob;
+        solve::loadCheckStop();
     }
     else if (std::strcmp(kind, "iris") == 0)
         v = update::cancel();
@@ -513,7 +519,7 @@ bool begin()
     httpd_config_t c     = HTTPD_DEFAULT_CONFIG();
     c.server_port        = 0;  // any: its listener is closed at once, clients come through net/FrontDoor
     c.max_open_sockets   = cfg::kHttpMaxSockets;
-    c.max_uri_handlers   = 58;    // L4 frame/centre routes + /api/objects, /api/stars, /api/sky/zenith (/* last): room for later ones; raise with each new route
+    c.max_uri_handlers   = 60;    // L4 frame/centre routes + /api/objects, /api/stars, /api/sky/zenith, /api/mount/check (/* last): room for later ones; raise with each new route
     c.stack_size         = 10240; // /api/update: the Update library and the signature check (~3 KB) need more than the default
     // One server task reads every session: while it waits on a slow peer, an upload or the loop (POST /api/wifi),
     // WebSocket frames are not read, so a WebSocket STOP waits too (TCP :4030 STOP does not). Hence the short
@@ -528,6 +534,7 @@ bool begin()
     // front door last: no request before every handler is there.
     return add(ws::kUri, HTTP_GET, ws::handler, true) && add(ws::kRefusedUri, HTTP_GET, ws::refusedHandler) &&
            add("/api/info", HTTP_GET, getInfo) && add("/api/mount", HTTP_GET, getMount) &&
+           add("/api/mount/check", HTTP_GET, solve::getCheck) && add("/api/mount/check", HTTP_POST, solve::postCheck) &&
            add("/api/jobs", HTTP_GET, getJobs) && add("/api/jobs/cancel", HTTP_POST, postJobsCancel) && add("/api/wifi", HTTP_GET, getWifi) &&
            add("/api/prime", HTTP_GET, getPrime) && add("/api/prime", HTTP_POST, postPrime) && add("/api/stop", HTTP_POST, postStop) &&
            add("/api/wifi", HTTP_POST, postWifi) &&
@@ -623,6 +630,7 @@ size_t pushBody(uint8_t topic, char *out, size_t cap)
         case push::Mnt: st = mountBody(out, cap); break;
         case push::Jobs: st = jobsBody(out, cap); break;
         case push::Prm: st = prime::pushBody(out, cap) ? "200 OK" : nullptr; break;
+        case push::Mchk: st = solve::checkBody(false, out, cap); break;
         default: break;
     }
     return st ? std::strlen(out) : 0;

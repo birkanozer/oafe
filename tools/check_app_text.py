@@ -37,7 +37,10 @@ def parse(path):
                 if toks[pos[0] + 1] != ":":
                     raise SystemExit("FAIL %s: bad syntax near %s" % (path.name, k))
                 pos[0] += 2
-                d[json.loads(k) if k.startswith('"') else k] = value()
+                k = json.loads(k) if k.startswith('"') else k
+                if k in d:
+                    raise SystemExit("FAIL %s: %s stands twice" % (path.name, k))
+                d[k] = value()
                 if toks[pos[0]] == ",":
                     pos[0] += 1
             pos[0] += 1

@@ -35,6 +35,9 @@ class UiMountAdapter
     // Move axis id 0..4 by size (arc-seconds, Focus micrometres) at rate 0..3: the LCD's Adjust turns and :XCM. Focus on
     // Iris becomes a :XNF order in half steps (its :XNP steps per mm); the rest is Mount::moveByAngle. False: refused.
     bool moveAngle(int axis, long size, uint8_t rate);
+    // The load check (1 RA, 2 DEC, 3 both) from idle or tracking, never setup-locked: :XKS and the LCD's (Kind::LoadCheck,
+    // which is an LCD move). False: refused.
+    bool startLoadCheck(uint8_t mask);
     // The mount's axis of a UI axis id (0 RA, 1 DEC, 2 AZ, 3 Focus, 4 ALT), id 0..4.
     static constexpr uint8_t kLcdRate = 3;  // the LCD's moves at Max (it has no speed choice): as its step moves were
     static StepperAxis axisOf(int id)

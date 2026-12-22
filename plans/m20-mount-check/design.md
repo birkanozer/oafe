@@ -1,11 +1,24 @@
 # m20-mount-check: design
 
-Status: draft for the user's approval (2026-12-20). Phase 1 of `feature-workflow`; `plan.md` follows.
+Status: approved to build 2026-12-22 (the user asked for the code before the belt hand test). Tasks and contracts: `plan.md`.
+
+## Amendments 2026-12-22 (they win over the text below)
+
+1. **The hand test is still open.** t01 showed that `SG_RESULT` is valid in stealthChop and repeats (SD 0.6 % RA, 1.1 % DEC at
+   60 full steps/s), not that a belt notch is visible. So every limit is provisional and lives in one header, the page
+   and the LCD show the measured percent next to the verdict, texts say "experimental", and the **automatic check after Align
+   is off by default**. If the hand test fails, the feature is taken out or stays a plain load graph.
+2. **Load mean = full steps 24-224 of a leg** (bins 3-27), not bins 7-31: the last bins hold the ramp-down. About 8-12 reads
+   per bin at 60 full steps/s.
+3. One speed only (60 full steps/s): the reading rises with speed, so a baseline holds for one speed.
+4. Provisional limits: 20 % high/low, 25 % balance, near stall below 10 counts (means were about 120 RA, 70 DEC).
+5. Open questions: 1 (a) the user sets the balance pose; 2 `dev` (the chain is merged); 3 (a) short check only; 4 does not apply.
+6. LCD-started check = an LCD move (m15's gate). DEC warms up by about 3 % over 20 runs: far below the limits, not corrected.
 
 ## Intent
 
 A belt that is too loose skips teeth; one that is too tight, or a binding gear, makes the motor skip steps. Both show
-up only as bad pointing or guiding, long after the cause. The Drive measures the load on the RA and DEC motors itself
+up only as bad pointing or guiding, long after the cause. Motus measures the load on the RA and DEC motors itself
 (TMC2209 StallGuard4); the user sets up the rig against it once, a good run becomes the rig's expected load
 (baseline), and from then on the mount says when a re-adjustment is needed (user 2026-12-20).
 
@@ -15,9 +28,9 @@ up only as bad pointing or guiding, long after the cause. The Drive measures the
    tighter/looser, binding spot, balance), adjust, re-run; a good run is saved as the baseline.
 2. **Every night (automatic):** right after a successful automatic alignment (Adjust > Align), a ~20 s check (both axes
    back and forth, the baseline's speed and angle) compares actual against expected load.
-3. **Any time (manual):** from the phone and the Drive LCD (Settings > Drivers); the LCD judges without the Link.
+3. **Any time (manual):** from the phone and Motus LCD (Settings > Drivers); the LCD judges without Iris.
 4. **During imaging:** RA corrections repeating with a period, or DEC backlash growing, suggest running the check.
-   Tension = load combined with the DEC backlash the Link measures: low load alone is not "loose".
+   Tension = load combined with the DEC backlash Iris measures: low load alone is not "loose".
 
 ## Non-goals
 
@@ -65,15 +78,15 @@ up only as bad pointing or guiding, long after the cause. The Drive measures the
 
 ## Approaches
 
-**A (chosen by the user):** the Drive moves the axis and samples the load itself, on the driver check's machinery,
+**A (chosen by the user):** Motus moves the axis and samples the load itself, on the driver check's machinery,
 returns a short profile over a new LX200 extension and keeps the baseline means in its settings, so the LCD judges
-alone. The Link starts it after alignment, adds backlash, logs profiles, runs the guiding watch; the phone graphs it.
+alone. Iris starts it after alignment, adds backlash, logs profiles, runs the guiding watch; the phone graphs it.
 
-**B (rejected):** the Link jogs and polls: a few samples per leg, speed not repeatable, no LCD check.
+**B (rejected):** Iris jogs and polls: a few samples per leg, speed not repeatable, no LCD check.
 
 ## Design
 
-### Drive: the load check (`core/LoadCheck`, new, host-tested)
+### Motus: the load check (`core/LoadCheck`, new, host-tested)
 
 - A sequencer beside `DriverCheck` (same port pattern, one UART transaction per `step()`); either refuses to start
   while the other runs, so they share Mount's restore fields; `setTestChopper` gains a third mode.
@@ -91,7 +104,7 @@ alone. The Link starts it after alignment, adds backlash, logs profiles, runs th
   clamped leg (RA ring `raphys`, DEC limit: `short`, no verdict). Chopper and TPWMTHRS restored on every path.
 - **Refused at start:** a fault, a failed RA or DEC driver, no TMC UART (`MOUNT_DRIVER_CHECK` 0: the command answers
   `#`), a moving mount (state 2-5), the driver check running. Not setup-locked (it ends where it began).
-- **Verdicts (in the Drive: one implementation for LCD, Link and phone):** per direction `d = (base - sg) / base`
+- **Verdicts (in Motus: one implementation for LCD, Iris and phone):** per direction `d = (base - sg) / base`
   (positive = more load): `|d| <= 0.20` normal, `> 0.20` high, `< -0.20` low; a leg mean under `kNearStall` (t01) is
   **near stall**, baseline or not. Tension is judged only for a run started with home set since boot (`:XU#` field 15)
   and within 5 deg of it on both axes; otherwise "profile only". **Balance** only in the pose (home set; RA 60-120 deg
@@ -101,9 +114,9 @@ alone. The Link starts it after alignment, adds backlash, logs profiles, runs th
   `DecLoadR` (0-510 SG counts, 0 = none), editable like any row (0 clears it; no read-only flag added), plus one row
   `LoadSupply` (the supply step it was taken at). `:XKB#` (or the LCD row) copies the last home run's four means and
   the sensed supply. A change of that axis's Current, Steps or Invert clears its rows; a run at another sensed supply
-  reads "no baseline for this supply". The rows ride in the Link's settings backup. RAM ~260 B, flash ~5-6 KB.
+  reads "no baseline for this supply". The rows ride in Iris's settings backup. RAM ~260 B, flash ~5-6 KB.
 
-### LX200 extension (`docs/lx200-extensions.md`; Link `ReplyShape`)
+### LX200 extension (`docs/lx200-extensions.md`; Iris `ReplyShape`)
 
 | Command | Reply | Meaning |
 |---|---|---|
@@ -115,14 +128,14 @@ alone. The Link starts it after alignment, adds backlash, logs profiles, runs th
 `:XKS`/`:XKB` are control rows (`prime::watchCmd`); `:XKS` is a motion row (`isMotion`: `guideCmdOf` Pause class);
 `:XKR`/`:XKP` are reads. After the chain merge `:XKS` joins m15's LCD-move gate, and an LCD-started check is an LCD move.
 
-### Link (`core/MountCheck` new, host-tested; `hw/Solve` job kind `Check`)
+### Iris (`core/MountCheck` new, host-tested; `hw/Solve` job kind `Check`)
 
 - **The run:** a `hw/Solve` job (`solve::nextCommand`, `Poll::Solve`; every STOP ends it), with the phone's lease when
   the phone starts it. Before `:XKS` a fresh `:XU#` must show idle or tracking and no client move or STOP since the
   start; `guide::yieldNow()` around it; `:XKR#` once a second, then the four `:XKP`. State `3` with tracking off during
-  the run is the check, not an LCD STOP: the Drive's `why` says how it ended.
+  the run is the check, not an LCD STOP: Motus's `why` says how it ended.
 - **After alignment:** only after `trueHome` succeeded in `Kind::Align`, as polar step 12 in the same job and lease;
-  its refusal or failure shows beside the alignment and never fails it (a Link setting can turn it off; default on).
+  its refusal or failure shows beside the alignment and never fails it (a Iris setting can turn it off; default on).
 - **LCD runs:** when `:XU#` state leaves `3`, one `:XKR#`; a new `seq` fetches the profiles.
 - **Tension (DEC):** "grown" = the newest calibration's `backlashMs` >= 1.5 x the one stored with the baseline and
   >= 500 ms more (~3.7"); a calibration older than the baseline = unknown. High + not grown: too tight or binding
@@ -132,11 +145,11 @@ alone. The Link starts it after alignment, adds backlash, logs profiles, runs th
 - **Binding spots:** bins over the leg's median by 3 x its MAD and 10 % of the mean, by angle; "every motor turn" when
   they repeat 200 full steps apart.
 - **Stored:** the baseline profile, means, DEC backlash and UTC in NVS (`mntbase`, ~150 B); every run as one line in
-  `/OAFE/NIGHTS/<night>/MOUNT.txt` (UTC, kind, position, means, verdicts, slack, backlash, supply, four profiles in hex),
+  `/OAC/NIGHTS/<night>/MOUNT.txt` (UTC, kind, position, means, verdicts, slack, backlash, supply, four profiles in hex),
   added to the card check's scan list. No card: nothing logged, the check still runs.
 - **Routes:** `GET /api/mount/check` (status, last run, baseline, history); `POST` start, baseline, setting (`readPost`).
 
-### Link: the guiding watch (`core/MountWatch`, new, host-tested; fed by `hw/Guide`)
+### Iris: the guiding watch (`core/MountWatch`, new, host-tested; fed by `hw/Guide`)
 
 - A ring of 1024 settled samples per guiding run (time, uncorrected RA offset = measured minus RA pulses sent x guide
   rate), 8 KB in PSRAM, cut at dithers and nudges as `DriftFit::cut`: 34-85 min at the finder's 2-5 s frames, hours at
@@ -155,14 +168,14 @@ alone. The Link starts it after alignment, adds backlash, logs profiles, runs th
   and suggestions in words; the balance pose explained when the mount is not in it. The watch's suggestion shows on
   the Camera page while guiding, linking to Adjust > Check. Five languages, wiki ("Mount check": tension, balance),
   shots.
-- Drive LCD: Settings > Drivers gets **Load check** (a result page per axis: normal / low / high / near stall / no
+- Motus LCD: Settings > Drivers gets **Load check** (a result page per axis: normal / low / high / near stall / no
   baseline / profile only, balance in the pose) and **Save as baseline** (confirm); five languages, `lcd_render`, wiki.
 
 ## Safety
 
 - Legs go through `moveStepperBy` (ring refusal, DEC clamp), return to their start, never change the current; any STOP
-  cancels at once and restores the chopper; the Link's run also ends on its gate, its lease and the reply cap.
-- The Link starts it only from idle or tracking and never during a session, dark run, solve, calibration or autofocus.
+  cancels at once and restores the chopper; Iris's run also ends on its gate, its lease and the reply cap.
+- Iris starts it only from idle or tracking and never during a session, dark run, solve, calibration or autofocus.
   The LCD may start it at any idle or tracking moment, a session included (the LCD has priority, m15): the move pauses
   guiding as any move does.
 
@@ -172,12 +185,12 @@ alone. The Link starts it after alignment, adds backlash, logs profiles, runs th
    one notch tighter, at home and in the balance pose with a weight, and no lost step after 20 runs; it fixes the speed,
    `kNearStall`, the 20 % / 25 % thresholds and whether balance shows at all through ~200:1. No movement: m20 stops.
 2. Legs in stealthChop with `TPWMTHRS 0`, 60 full steps/s, 256 full steps, 32 bins, the mean over one motor turn.
-3. Load verdicts live in the Drive; the Link adds backlash and periodicity only.
+3. Load verdicts live in Motus; Iris adds backlash and periodicity only.
 4. Tension only at home (with home set); balance only in the pose; neither shows gravity at home.
 5. Baseline: four plain Int rows plus the supply step, cleared by a Current, Steps or Invert change.
 6. **RA has no backlash figure**, so the user's "low load alone is not loose" holds for DEC only; on RA low load says
    "check the belt tension". The `slack` width is logged for RA and DEC as an experimental figure, judged after t07.
-7. The Drive holds the step move's catch-up and resume until the last leg.
+7. Motus holds the step move's catch-up and resume until the last leg.
 8. The nightly check runs only after a successful Align, as its last step; it never fails the alignment.
 9. Cold grease raises friction: a "high" shows the camera temperature (when known) beside the baseline's; no correction.
 10. Release: a beta tag at the end (release-per-milestone); the rig bench (t07) after it, with the user's go to flash.
@@ -185,12 +198,12 @@ alone. The Link starts it after alignment, adds backlash, logs profiles, runs th
 ## Order and estimate
 
 About 4.5 days of work, ~2.5 elapsed (the BACKLOG's 1.5 d predates the automatic, LCD and guiding parts):
-- t01 bench spike: Drive debug build printing `SG_RESULT` over USB (**needs the user's go to flash**), 0.5 d.
-- t02 Drive `core/LoadCheck`, port, tracking hold, `:XK`, settings rows, native tests; the doc section first, 1.25 d.
-- t03 Drive LCD page, five languages, `lcd_render` (after t02), 0.5 d
-  ∥ t04 Link `core/MountCheck`, `ReplyShape`/`watchCmd`/`guideCmdOf` rows, `hw/Solve` `Check` and Align step 12, card
+- t01 bench spike: Motus debug build printing `SG_RESULT` over USB (**needs the user's go to flash**), 0.5 d.
+- t02 Motus `core/LoadCheck`, port, tracking hold, `:XK`, settings rows, native tests; the doc section first, 1.25 d.
+- t03 Motus LCD page, five languages, `lcd_render` (after t02), 0.5 d
+  ∥ t04 Iris `core/MountCheck`, `ReplyShape`/`watchCmd`/`guideCmdOf` rows, `hw/Solve` `Check` and Align step 12, card
   log, routes, host tests (after t02's doc), 1 d
-  ∥ t05 Link `core/MountWatch` and the `hw/Guide` feed, host tests, 0.5 d.
+  ∥ t05 Iris `core/MountWatch` and the `hw/Guide` feed, host tests, 0.5 d.
 - t06 page Adjust > Check, graph, Camera hint, five languages, wiki, CHANGELOG (after t04), 0.75 d. t07 rig bench:
   baseline, a looser and a tighter belt, the balance pose with a weight, a nightly run after Align.
 

@@ -5,7 +5,7 @@
 // correction from the guide drift ("polarFix": ALT/AZ nudges between frames, at most 20' per Iris boot) with its state.
 // Calibrating and the guide settings live in Settings › Camera.
 import { t, errText, getLang } from "./text.js";
-import { $, S, on, el, getJson, postJson } from "./ui.js";
+import { $, S, on, emit, el, getJson, postJson } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
 
 let g = null, timer = 0;
@@ -86,6 +86,9 @@ function graph() {
 
 function render() {
   $("gdAuto").disabled = $("gdPfix").disabled = !g;
+  const hint = S.mountMotus !== false && !!g && g.mountHint === "raPeriod"; // the guiding watch (m20)
+  $("gdMount").hidden = !hint;
+  $("gdMountText").textContent = hint ? t("gdMount_raPeriod") : "";
   if (!g) {
     $("gdState").textContent = t("noIris");
     $("gdCal").textContent = $("gdRms").textContent = "-";
@@ -126,6 +129,7 @@ async function post(body) {
 }
 $("gdAuto").onchange = (e) => post({ auto: e.target.checked }); // stored on Iris, on by default
 $("gdPfix").onchange = (e) => post({ polarFix: e.target.checked }); // stored on Iris, off by default
+$("gdMountGo").onclick = () => emit("adgo", "check"); // the link itself goes to #adjust
 // The docked STOP ends guiding on Iris's arbiter; this also covers a WebSocket that is down.
 on("stop", () => { if (running()) postJson("/api/guide", { stop: true }); });
 

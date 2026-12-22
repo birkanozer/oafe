@@ -124,7 +124,7 @@ and does nothing, and the reason is in `lock` / `home`:
 |---|---|---|
 | GoTo (`:MS`), Sync (`:CM`, `:SY`), Track here (`:MT1`), Set home from solve (`:XHS`) | no fault (`fault` = 0, `state` ≠ 7) and `lock` = `0`: date and time, the site and home on every counted axis, all since this boot (Motus before v0.20: `date` = 1 and `time` = 1). Stop tracking is never locked | `:MS` `1<reason>#` (below), `:CM` `FAIL#`, `:SY` `0`, `:MT1` `0`, `:XHS` result `0` |
 | Go home (`:hF#`, `:hP#`, `:MAA#`) | no fault and no `0` in `home` (no clock or site needed) | `:hF`/`:hP` silent as always, `:MAA` still `1`: nothing moves |
-| Step move / jog of an axis, Stop, Adjust, Settings | that axis is fitted and its `axisFaults` character is `0`; no fault. Never setup-locked (Adjust is how the mount reaches its marks) | |
+| Step move / jog of an axis, load check (`:XKS`), Stop, Adjust, Settings | that axis is fitted and its `axisFaults` character is `0`; no fault. Never setup-locked (Adjust is how the mount reaches its marks) | |
 | Set home (`:SHP#` RA and DEC; `:hZ#` AZ and ALT; `:XHP<id>#` one axis, `:XHPA#` all) | `state` = 0 (Idle) | `:XHP` `0#` |
 | Moving (show STOP, refuse other moves) | `state` is 2, 3, 4 or 5 (an `:MX` step move may take one poll to show) | |
 
@@ -142,7 +142,7 @@ does nothing and answers with its own refusal shape:
 |---|---|
 | `:MS#` | `1LCD in use#` |
 | `:MXr`, `:MXd`, `:MXz`, `:MXl`, `:MXf` `<steps>#`, `:MT1#`, `:MAA#` (`0` here; otherwise always `1`), `:MHR*`, `:MHD*` | `0` |
-| `:XCM<a>,<size>,<rate>#`, `:XCR<a><+/-><r>#` | `0#` |
+| `:XCM<a>,<size>,<rate>#`, `:XCR<a><+/-><r>#`, `:XKS<mask>#` | `0#` |
 | `:Me/:Mw/:Mn/:Ms`, `:MG*`/`:Mg*` guide pulses, `:MAZ`/`:MAL<arcmin>#`, `:hF#`, `:hP#`, `:FM<steps>#`, `:F+#`, `:F-#`, `:XSX`/`:XSY` with a speed other than 0, `:XSM1#` (arming a manual run would stop the LCD's move) | none (these commands are silent): a client that must know reads `lcd` |
 
 Never refused: every STOP form (`:Q#`, `:Qe/:Qw/:Qn/:Qs/:Qa`, `:Qq`, `:XSQ<axis>#`, `:MT0#`, `:FQ#`, `:XSM0#` (any `:XSM` but `:XSM1`), and
@@ -151,7 +151,7 @@ an axis of the LCD's move (`:Qe` stops RA, `:Qn` DEC, any direction ends a drive
 worse. Also every read, every setting (`:XS*` other than `:XSX`/`:XSY` with a speed, `:XCS`, `:S*`), `:XN*`, `:XHC`, `:XHS`, `:XHP*` and `:CM`. Anything not listed passes: a new STOP form
 is never caught. A native test runs both lists through the real parser and the gate.
 
-The flag is set by the LCD's GoTo, Go home, Adjust step moves and the driver check, never by `:XCM` (which shares the
+The flag is set by the LCD's GoTo, Go home, Adjust step moves, the driver check and a load check started there, never by `:XCM` (which shares the
 move code), Track on, the boot auto-track or the Focus page. It starts as the move is accepted and clears when the mount
 has been seen moving and then not moving (Idle, Tracking, Parked or Fault: a GoTo that ends in tracking counts as ended),
 or 500 ms after the start when no motion showed (a step too short). It is worked out inside the same `:XU#` reply that
@@ -181,7 +181,7 @@ example `ownwifi` on the Network page) and the type to pick the control.
 
 ### `:XCN#` — row count
 
-Reply `<n>#`; rows have ids `0`..`n-1`. Today: `50#`.
+Reply `<n>#`; rows have ids `0`..`n-1`. Today: `55#`.
 
 ### `:XCL<id>#` — one row
 
@@ -198,7 +198,7 @@ Reply `<n>#`; rows have ids `0`..`n-1`. Today: `50#`.
 | `min`, `max` | the allowed range of the value, inclusive |
 | `def` | the default value (after a factory reset) |
 | `value` | the current value |
-| `group` | `S` the LCD's Settings list, `N` the LCD's Network page, `L` a retired row (the MPU-6050 level, removed in v0.19: kept in the table and the stored block, shown nowhere, no label; ignore it), `M` the LCD's Motors pages (Settings > Motors > RA/DEC/AZ/ALT). The LCD's System page (Settings > System) sends `S` too: the phone lists those rows with the Settings ones |
+| `group` | `S` the LCD's Settings list, `N` the LCD's Network page, `L` a retired row (the MPU-6050 level, removed in v0.19: kept in the table and the stored block, shown nowhere, no label; ignore it) or one Motus keeps for itself (`loadsupply`), `M` the LCD's Motors pages (Settings > Motors > RA/DEC/AZ/ALT). The LCD's System page (Settings > System) sends `S` too: the phone lists those rows with the Settings ones |
 | `key` | stable lower-case ASCII name: use it in code, not the id or the label |
 | `unit` | ASCII unit of an `I` row (`deg`, `mA`, `%`, `st/s`), empty otherwise; may contain `/`, never `,` or `|` |
 | labels | the row's name on the LCD, English and Turkish (an `M` row's label starts with its motor: `RA Current`; the LCD shows it without, under the motor's own page). A build without Turkish on its LCD sends English in the Turkish slot; French, German and Spanish LCD texts never go on the wire |
@@ -245,7 +245,12 @@ Today's rows (defaults shown as `value`):
 :XCL47# ->  47,B,0,1,1,1,L,mpu,|||Off/On|Kapali/Acik|0#     retired
 :XCL48# ->  48,I,1,15,5,5,M,azlim,deg|AZ Limit|AZ Sinir|||0#
 :XCL49# ->  49,I,1,15,5,5,M,altlim,deg|ALT Limit|ALT Sinir|||0#
-:XCL50# ->  #
+:XCL50# ->  50,I,0,510,0,0,M,raloadf,|RA Load +|RA Yuk +|||0#
+:XCL51# ->  51,I,0,510,0,0,M,raloadr,|RA Load -|RA Yuk -|||0#
+:XCL52# ->  52,I,0,510,0,0,M,decloadf,|DEC Load +|DEC Yuk +|||0#
+:XCL53# ->  53,I,0,510,0,0,M,decloadr,|DEC Load -|DEC Yuk -|||0#
+:XCL54# ->  54,I,0,24,0,0,L,loadsupply,V|||||0#              not shown
+:XCL55# ->  #
 ```
 
 The Motors rows' `def` (and the AZ/ALT current ceiling, the speed and acceleration maxima) are the board's own
@@ -272,6 +277,8 @@ compile-time values; the ones above are the Robin E3 example config's.
 | `raphys` | where the RA ring ends, 0.01 h from home (`100`..`RA_PHYSICAL_LIMIT`: only shorter than built); slews stop there, and Iris's polar RA turn reads it (`:XCL42#`) to stay inside it |
 | `declimu` `declimd` | DEC software limits up / down from home, whole degrees (`1`..`180`): the mount's own stored limits (as `:XSDLU`/`:XSDLL`, mirrored like the steps rows), `DEC_LIMIT_UP` / `DEC_LIMIT_DOWN` until set |
 | `azlim` `altlim` | AZ and ALT software limits, whole degrees each way from home (`1`..`15`, default `5`: the OAE's AZ and ALT turn about 5 deg; the last row of their LCD motor pages). A move whose target lies past the window is refused whole, never clamped: `:MXz`/`:MXl` answer `0` and nothing moves, `:MAZ`/`:MAL` stay silent and move nothing (see `:XU` field 14), the LCD's Adjust page beeps and says "Past the limit"; a move back toward home from outside the window (a lowered limit) is taken. The window counts from the AZ/ALT counter's zero, the last home (Set home, the stored counters): a wrong home moves it. The window is checked on the counted position, so the gear backlash (`azbl`/`altbl`) comes on top of it: the axis can physically go that much further. The mount takes a change at once, also while tracking |
+| `raloadf` `raloadr` `decloadf` `decloadr` | the load check's baseline (`:XK`): the mean of the `+` and `-` leg, `SG_RESULT` counts, `0` none (the default). Saved by `:XKB#`; a changed Current, Steps or Invert row of the axis clears its two |
+| `loadsupply` | the supply voltage the baseline was saved at, V (`0` none). Group `L`: no screen shows it, a settings backup carries it |
 | `trackboot` | `1` starts tracking once, the first time setup becomes ready after power-on (date and time, site, home; from idle). `TRACK_ON_BOOT` is the first-boot default |
 | `knobinv` | `1` reverses the LCD knob (`ENCODER_INVERT` the first-boot default) |
 
@@ -296,8 +303,8 @@ Refused (`0#`, nothing changes):
 - `supply` while the mount moves (`state` 2..5, or a step move just sent);
 - `supply` = `0` (Auto) on a board without the supply-sense plug;
 - an `M` row unless the mount is idle (`:XU` `state` `0`: not tracking, nothing moving); a backlash row (`rabl` ...
-  `altbl`) or a limit row (`raliml` ... `altlim`) only while the mount moves (`state` 2..5): it may change while
-  tracking, e.g. during guiding.
+  `altbl`), a limit row (`raliml` ... `altlim`) or a load row (`raloadf` ... `decloadr`) only while the mount moves
+  (`state` 2..5): it may change while tracking, e.g. during guiding.
 
 Effects:
 - `lang` switches the LCD's texts at once.
@@ -470,6 +477,65 @@ never starts one). `<id>` is the axis id `0`..`4` (RA, DEC, AZ, Focus, ALT). Rep
 An unknown id, or a board without a driver check, answers `#`; so does v0.19 Motus (the phone then says it does not
 report driver results). Iris has no JSON route for it: a PC reads the same command over TCP :4030. During a check
 the axis under test runs in spreadCycle at 50 full steps per second (AZ and ALT are much louder than in normal use).
+
+## `:XK` — the load check of RA and DEC (v0.24.0, experimental)
+
+Motus turns RA, then DEC, 256 full steps (about 2.3 deg and 2 deg) out and back at 60 full steps/s and reads the motor load
+from the TMC2209 (StallGuard4, `SG_RESULT`, in stealthChop) on the way: about 19 s for both axes. **A lower `SG_RESULT`
+count is more load.** The means can be saved as this rig's baseline (rows `raloadf` ... `decloadr`); later runs are judged
+against it. Every limit is provisional (`firmware/motus/src/core/LoadCheck.hpp`).
+
+The out leg goes `+`, the back leg `-`, as `:XCM` counts them (RA `+` is east). Tracking stops for the run; the missed steps
+are caught up and tracking resumes once the last leg has arrived, so pointing is kept (to a few arc-seconds and the DEC gear
+play, as after any move). `:XU#` `state` is `3` for the whole
+run. The check is not setup-locked: it ends where it began.
+
+| Command | Reply | Meaning |
+|---|---|---|
+| `:XKS<mask>#` | `1#` started, `0#` refused | `1` RA, `2` DEC, `3` both |
+| `:XKR#` | 15 fields, below | the state and the last result |
+| `:XKP<R\|D><+\|->#` | `<n>,<slack>,<64 hex>#` | the profile of one leg |
+| `:XKB#` | `1#` saved, `0#` refused | save the last run as the baseline |
+
+`:XKS` is refused (`0#`) when the mask is malformed, the mount moves (`state` 2..5) or is parked, a driver fault is active, the RA or DEC
+driver is not a working TMC2209 on UART, or a driver check runs; while a move started on the LCD runs it gets `0#` too
+(LCD priority). A run started on the LCD is itself such a move.
+
+`:XKR#` always has 15 comma fields; one without a value is empty:
+
+```
+<state>,<seq>,<why>,<raF>,<raR>,<decF>,<decR>,<raV>,<decV>,<raBal>,<decBal>,<raPos>,<decPos>,<raFpd>,<decFpd>#
+```
+
+| Field | Meaning |
+|---|---|
+| `state` | `0` none since boot, `1` RA runs, `2` DEC runs, `3` done, `4` cancelled |
+| `seq` | `0`..`65535`, wrapping: +1 whenever a run ends (done or cancelled) |
+| `why` | why a cancelled run ended: `s` a STOP, `m` other motion or a new slew rate (`:RS#` ...), `t` a leg took over 15 s, `l` a limit (the leg would begin or end past the RA ring end or a DEC limit: it does not start), `f` a driver fault, no usable reading, or a driver that reset or whose own mode could not be proven restored (then `:XU#` `fault` is set until a restart); empty otherwise, also in `state` 1 and 2 while a cancelled run still restores the driver |
+| `raF` `raR` `decF` `decR` | the load mean of the `+` and the `-` leg over full steps 24..223 (one motor turn), `SG_RESULT` counts x10 |
+| `raV` `decV` | the verdict: `0` not measured, `1` normal, `2` high (over 20 % more load than the baseline in a direction), `3` low (over 20 % less), `4` near stall (a mean under 10 counts, whatever the baseline), `5` no baseline, `6` profile only (home not set, or the run started over 5 deg from it on an axis), `7` no baseline for this supply voltage (`loadsupply` 0, rows typed in by hand: judged at any) |
+| `raBal` `decBal` | the balance: `0` not in the pose, `1` balanced, `2` heavier in the `+` direction (that way carries over 25 % more load), `3` heavier in the `-` direction. The pose: home set, RA 60 to 120 deg from home; for DEC also the tube within 30 deg of horizontal (from the latitude) |
+| `raPos` `decPos` | where the run started, 0.1 deg from home, signed (RA `+` east, tracked angle included); empty while home is not set |
+| `raFpd` `decFpd` | motor full steps per degree of the axis, x10 |
+
+`:XKP` : `n` readings used, `slack` full steps after the reversal with a load over 20 % lighter than the mean (whole bins of
+8, `0`..`56`; experimental), then 32 bins of 8 full steps in the order the leg ran, each `SG_RESULT / 2` as two hex digits
+(`00`..`FE`), `FF` an empty bin. Nothing measured: `0,0,` and 64 `F`. A malformed axis or direction answers `#`.
+
+`:XKB` needs a run that is done, was started at home (as for a verdict), and is newer than the last change of a motor
+current, steps or direction row; a near-stall run is refused. It saves the axes that run measured and the supply voltage of the run; the other axis's
+baseline is cleared when it was taken at another voltage.
+
+On a board without TMC2209 UART drivers `:XKS#`/`:XKB#` answer `0#` and `:XKR#`/`:XKP` answer `#`. An older Motus answers
+nothing at all.
+
+```
+:XKS3#   ->  1#
+:XKR#    ->  1,4,,,,,,0,0,0,0,2,-1,1102,1250#                       RA runs
+:XKR#    ->  3,5,,1217,1214,695,701,1,1,0,0,2,-1,1102,1250#         done, both normal
+:XKR#    ->  4,6,s,1220,1211,,,1,0,0,0,2,-1,1102,1250#              a STOP during the DEC legs
+:XKPR+#  ->  231,0,3A3C3D...#
+```
 
 ## `:MS#` — GoTo with the LCD's safety checks
 

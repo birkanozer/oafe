@@ -12,6 +12,7 @@
         || (FOCUS_STEPPER_TYPE != STEPPER_TYPE_NONE && FOCUS_DRIVER_TYPE == DRIVER_TYPE_TMC2209_UART))
     #define MOUNT_DRIVER_CHECK 1  // Settings > Drivers: needs a TMC2209 UART driver (the same condition as pwmOfsFor)
     #include "core/DriverCheck.hpp"
+    #include "core/LoadCheck.hpp"
 #else
     #define MOUNT_DRIVER_CHECK 0
 #endif
@@ -168,7 +169,8 @@ enum FocuserDirection
 //////////////////////////////////////////////////////////////////
 class Mount
 #if MOUNT_DRIVER_CHECK
-    : private core::DriverPort  // the driver check's port (Mount.cpp, "Driver check")
+    : private core::DriverPort,  // the driver check's port (Mount.cpp, "Driver check")
+      private core::LoadPort     // the load check's (m20)
 #endif
 {
   public:
@@ -438,6 +440,14 @@ class Mount
     // motion the check did not start ends it.
     void startDriverCheck();
     const core::DriverCheck &driverCheck() const;
+    // The load check (:XK, core/LoadCheck.hpp): RA (1), DEC (2) or both (3) out and back from loop(), one step move to the
+    // rest of the mount: tracking stops and is caught up at the end. Any STOP or foreign motion ends it. The caller checks
+    // that nothing moves; false: a driver fault, no TMC2209 on that axis, a check running.
+    bool startLoadCheck(uint8_t mask);
+    const core::LoadCheck &loadCheck() const
+    {
+        return _loadCheck;
+    }
 #endif
 
     // Set the DEC limit position to the given angle in degrees (saved as DEC steps).
@@ -911,6 +921,18 @@ class Mount
     float _drvSpeed        = 0;      // max speed of the axis under test before its legs
     uint8_t _drvRestore    = 0xFF;   // axis whose speed and chopper wait for it to stand still (0xFF: none)
     volatile bool _drvStop = false;  // stopSlewing() saw a STOP (maybe from an ISR): loop() ends the check
+    void loadCheckLoop();
+    bool readLoad(uint8_t axis, uint16_t &sg) override;
+    void setLoadChopper(uint8_t axis, bool test) override;
+    void setLoadThreshold(uint8_t axis, bool test) override;
+    void restoreFailed(uint8_t axis) override;
+    bool startLeg(uint8_t axis, int dir) override;
+    void stopLeg(uint8_t axis) override;
+    int32_t legSteps(uint8_t axis) override;
+    core::LoadCheck _loadCheck;
+    long _loadStart  = 0;  // where the out leg started, the back leg's target
+    long _loadFrom   = 0;  // where the running leg started
+    core::LoadMotor _loadMotor;
 #endif
 #if OAC_STM32
     // A STOP in manual slew mode (runSpeed() ignores AccelStepper::stop()): interruptLoop() ramps the axis speed down.

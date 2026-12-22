@@ -992,6 +992,43 @@ const char *MeadeCommandProcessor::onDriverResult(uint8_t axis)
     return "";
 }
 
+// :XK, the load check (core/LoadCheck.hpp): its baseline lives in the LCD's settings table.
+bool MeadeCommandProcessor::onLoadStart(uint8_t mask)
+{
+#if USE_LCD_UI == 1
+    return lcdUiLoadStart(mask);
+#else
+    return IMeadeExtraHandlers::onLoadStart(mask);
+#endif
+}
+
+const char *MeadeCommandProcessor::onLoadResult()
+{
+#if USE_LCD_UI == 1
+    return lcdUiLoadResult();
+#else
+    return "";
+#endif
+}
+
+const char *MeadeCommandProcessor::onLoadProfile(uint8_t leg)
+{
+#if USE_LCD_UI == 1
+    return lcdUiLoadProfile(leg);
+#else
+    return IMeadeExtraHandlers::onLoadProfile(leg);
+#endif
+}
+
+bool MeadeCommandProcessor::onLoadSave()
+{
+#if USE_LCD_UI == 1
+    return lcdUiLoadSave();
+#else
+    return false;
+#endif
+}
+
 const char *MeadeCommandProcessor::onAngleList(uint8_t axis)
 {
 #if USE_LCD_UI == 1

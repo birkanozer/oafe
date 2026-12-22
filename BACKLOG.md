@@ -5,6 +5,11 @@ cycle picks a set of them. Done items move to the cycle's `CHANGELOG.md` entry a
 file. Slices and their order: `docs/architecture.md` §8.
 
 ## Incoming
+
+- [ ] **A slanted strip at the top of every binned frame has its colours one row off** (user's phone test, 2026-12-23): above a line
+  from about row 75 at the left to row 0 at the right the bright Bayer channel sits in the other row (GRBG below, one row shifted
+  above), seen in RAW frames since 2026-12-08, 1 s to 20 s, both flips. The single frame has it, so stacking is not the cause. The
+  valid-pixel rule leaves out rows 0-11 only. Find the cause (the 12 missing rows of 960? the DMA copy?), else mask the strip.
 - (2026-12-22) The update check can name a version that is not published yet: GitHub's `releases.atom` lists a pushed tag
   before its release is out. Skip an entry without release files, or check the release first.
 - (bench 2026-12-22, twice) After a USB flash in two esptool calls (`--after no-reset`, then `--before no-reset`) Iris stayed
@@ -14,6 +19,8 @@ file. Slices and their order: `docs/architecture.md` §8.
   another phone may have set a new site since. Store the site with it and hide it when they differ.
 - (2026-12-22, beta.3 review) `sdkconfig.defaults`: the comment on the WiFi buffers does not say that cache TX buffers go
   from the core's 4 to 0, and `=16` for them has no effect.
+- (2026-12-23, m20 review) A STOP waits for the tracking catch-up after a GoTo or load check (computed 0.8 s after 19 s);
+  splitting it needs `:XU#`/`:D#`/LCD states that show the catch-up, see the m20 review.
 <!-- The maintainer adds anything here, in any form. Claude empties it at every triage. -->
 
 ## Milestones
@@ -82,20 +89,14 @@ file. Slices and their order: `docs/architecture.md` §8.
   12.5 mm often `fewstars`; dark sites get a lower bound (`floor`); no master dark -> no SQM. Left from the review: no
   retry when another solve is busy; each stack strip re-reads the two-block header; the phone downloads the whole
   session text for one line; photometry inherits the solver's catalog density cap.
-### m20-mount-check — RA and DEC load (TMC2209 StallGuard) against a baseline: belt tension, binding, balance · status: waits for the t01 bench spike · est. 4.5 d (~2.5 elapsed)
-- [ ] t01 bench spike. Measured 2026-12-22, unloaded, at 60 full steps/s: `SG_RESULT` is valid in stealthChop and repeats
-  (run-to-run SD 0.6 % on RA at a mean of 122, 1.1 % on DEC at 69; no lost step seen in 60 runs). For the design: average
-  steps 24-224 (bins 7-31 include the ramp-down), one baseline per speed, let the motor warm up first (DEC drifts 3 %).
-  **Open, needs the user's hands (about 40 min):** finger drag, belt one notch tighter, looser and back, balance pose with
-  a weight. A notch must move the mean by more than 2.5 % (RA) or 5 % (DEC) and the first setting must read the same
-  again; otherwise m20 stops.
-- Notes: design draft `plans/m20-mount-check/design.md` (approach A chosen by the user 2026-12-20: Motus measures,
-  Iris evaluates). User 2026-12-20: first-setup profile and adjust; automatic short check right after Align plus a
-  manual check (phone and LCD); GoTo-time reading dropped (spreadCycle above TPWMTHRS); tension from load with the DEC
-  backlash; a guiding watch suggests a check. My rulings: balance only in a pose the user sets (home shows no gravity on
-  RA/DEC); short check only; RA has no backlash figure (low load = "check the belt"); nightly verdicts are suggestions
-  until measured (cold grease). After the spike: base branch (dev vs the m03/m08/m15 chain) and the low-sensitivity
-  fallback (reduced current) are decided, then plan.md.
+### m20-mount-check — RA and DEC load (TMC2209 StallGuard) against a baseline: belt tension, binding, balance · status: ships in v0.24.0 (experimental), hand test open ([design](plans/m20-mount-check/design.md), [plan](plans/m20-mount-check/plan.md))
+- [x] t01-t06 spike, Motus, LCD, Iris, guiding watch, page. Bench without hands 2026-12-23: seven full runs (RA 1201-1248, DEC 705-721 x0.1
+  counts, about 4 % spread), STOP in every leg, from tracking, Iris restarted mid-run, baseline saved from the page.
+- [ ] **Hand test (about 40 min), decides whether m20 stays:** finger drag, belt one notch tighter, looser and back, balance pose with a
+  weight. A notch must move the mean by more than 2.5 % (RA) or 5 % (DEC) and the first setting must read the same again. If not: take
+  the check out or keep only the load graph.
+- [ ] LCD pages by hand (Load check, Save as baseline); the check with the live view open (free RAM); new Motus with an older Iris.
+
 ### m21-sky-benchmark — the standard sky test (short), an optional long test, measured on the phone · status: shipped v0.22.0-beta.12, to bench (plans/archive/m21-sky-benchmark)
 - [x] t01-t07 built: measureFile, Iris test runs and batch, group=bench listing, measuring Worker, Sky test card, oac-bench 1
 - [ ] t08 Bench with the user: the six test pairs' darks (~1.5 h), one short and one long test on the bench Iris, the
@@ -208,7 +209,7 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [x] t02 live view uses the RAW DMA reserve in place; HTTPS lends it (live view paused); fixed 2 KB SD bounce buffer;
   download cuts logged; review fixes (re-stack wait, catalog gates, crypto warm-up, settings during a pause, autofocus
   stops a catalog build). Bench: cards, shots, 5 forced update checks, 10/10 downloads idle and in a session.
-### m26-image-db — a shared image database in its own repo, browsed on the Pages site · status: built on `feature/m26-image-db`, review and gate next, then waits for the repo going public ([design](plans/m26-image-db/design.md), [plan](plans/m26-image-db/plan.md)) · est. 4.5 h elapsed + gate
+### m26-image-db — a shared image database in its own repo, browsed on the Pages site · status: shipped v0.24.0-beta.4, closed until the image repo goes public ([design](plans/m26-image-db/design.md), [plan](plans/m26-image-db/plan.md)) · est. 4.5 h elapsed + gate
 - Notes: repo `birkanozer/openastrocam-images`, private until the user says it goes public (user). CC BY-NC 4.0 and a CLA;
   pull requests only; no lawyer step (user 2026-12-22, texts settled in the design). Gallery and Share stay closed
   (`SHARE_OPEN` false) until then.
@@ -222,7 +223,7 @@ file. Slices and their order: `docs/architecture.md` §8.
   contribution, a PR from a non-collaborator account, then `SHARE_OPEN` true and README "open for contributions"
 - [ ] Not tested yet: Safari and Firefox (three downloads in a row), a real Iris stack through Share, the live index
 
-### m28-project-name — rename the project to OpenAstroCam (OAC), Link to Iris, Drive to Motus · status: active, v0.24.0-beta.1 · est. 2-4 h + bench
+### m28-project-name — rename the project to OpenAstroCam (OAC), Link to Iris, Drive to Motus · status: shipped v0.24.0-beta.1, trademark registers not queried · est. 2-4 h + bench
 - [x] t01 folders, shared libraries, `OAC_*` macros
 - [x] t02 Motus and the loader: identifiers, magics, signature domain, LCD text
 - [x] t03 Iris: identifiers, API, NVS, card folder, FITS keys, catalog magics, defaults
@@ -238,13 +239,13 @@ file. Slices and their order: `docs/architecture.md` §8.
   except the Iris settings (NVS `oae` copied to `oac` by a custom build before the switch, user 2026-12-22).
   Trademark registers not checked. m26's image repo waits for this.
 
-### m32-https — the phone page over HTTPS with a self-signed certificate · status: code done, ships in v0.24.0-beta.3 ([design](plans/m32-https/design.md), [plan](plans/m32-https/plan.md))
+### m32-https — the phone page over HTTPS with a self-signed certificate · status: shipped v0.24.0-beta.3; iPhone ok 2026-12-23 over a relay, `oac.local` and Android open ([design](plans/m32-https/design.md), [plan](plans/m32-https/plan.md))
 - [x] t01 phone spike, t02 to t09 code and docs, t10 bench on the board with Chrome on a PC (2026-12-22): internal RAM stays
   above 20 KB, no STOP lost in the hostile tests.
 - [ ] a real iPhone and an Android phone: certificate warning, **Use phone location**, screen stays on, **Share**.
 - [ ] STOP latency limits (1.0 s, with hostile clients 1.5 s) on a quiet WiFi: the bench radio was too bad to judge them.
 
-### m29-phone-catalogs — the phone page builds stars.bin, stars.ids and objects.bin and sends them to Iris · status: code done, ships in v0.24.0-beta.3 ([design](plans/m29-phone-catalogs/design.md), [plan](plans/m29-phone-catalogs/plan.md))
+### m29-phone-catalogs — the phone page builds stars.bin, stars.ids and objects.bin and sends them to Iris · status: shipped v0.24.0-beta.3, to bench on a phone ([design](plans/m29-phone-catalogs/design.md), [plan](plans/m29-phone-catalogs/plan.md))
 - [x] phone spike (2026-12-22): 149 MB, 2.0 million stars, about 1 to 2.5 min on an iPhone, files equal to the PC script's.
 - [x] on the board with Chrome on a PC (2026-12-22): star catalog built and uploaded, a reload and a cut upload in the middle.
 - [ ] the build from an iPhone, an upload with the guide loop on, a plate solve with the new catalog (clear night).
@@ -266,13 +267,22 @@ file. Slices and their order: `docs/architecture.md` §8.
     not need m32: a plain-HTTP page may fetch an HTTPS source that sends CORS (only the reverse is blocked).
   - Settled 2026-12-22 in the design; a Gaia DR3 option stays on the Later list.
 
-### m33-lcd-adjust — the LCD's Adjust page: pick the axis, then the step size, then move · status: built and host-tested (t01-t03), bench (t04) pending ([design](plans/m33-lcd-adjust/design.md), [plan](plans/m33-lcd-adjust/plan.md)) · est. 1-2 h + bench
+### m33-lcd-adjust — the LCD's Adjust page: pick the axis, then the step size, then move · status: shipped v0.24.0-beta.2, bench (t04) by hand pending ([design](plans/m33-lcd-adjust/design.md), [plan](plans/m33-lcd-adjust/plan.md)) · est. 1-2 h + bench
 - [x] t01 `UiController` states Axes, Step, Move; options without the Step row; native tests for every cell of the table
 - [x] t02 drawing (inverted line, strip cell) and three footers in five languages
 - [x] t03 docs: Motus LCD Guide, bench-test, architecture, LCD images
 - [ ] t04 bench (Motus flash, in the user's last batch)
 - Notes: bench 2026-12-21 (leaving the options lands on FOCUS and the next click enters them again); user 2026-12-22:
   select first, then the step size, then the move.
+
+### m34-page-alerts — results of a tap drop from the top as alert boxes, not a line under the form · status: active (user OK 2026-12-23)
+- User, 2026-12-23: the text under a form (e.g. "Refused by the mount") is easy to miss; make them CSS alert boxes that drop from the
+  top, across the whole project (47 `.msg` places in `app/`, the web pages in `pages/`).
+- Proposal: one helper in `app/ui.js`, one live region, the slot and look of `#camAlert`, above the `ask` box and never over STOP.
+  Only the outcome of a tap goes there: failures stay until tapped or replaced, successes leave after a few seconds. Progress ("Dark
+  4/30"), states and empty-list texts stay where they are, else an alert would drop at every poll. Errors of a form field
+  (the Share form) stay at the field. The wrappers `say()` in adjust, bench and jobs go through the helper.
+- Same change: wiki pictures, five languages for new keys, tests and shot scripts that read `#...Msg`.
 
 ## Fixes
 - [ ] **Live view drops now and then (2026-12-22, older than v0.24):** 3 to 4 drops in 4 minutes on a strong signal, each at

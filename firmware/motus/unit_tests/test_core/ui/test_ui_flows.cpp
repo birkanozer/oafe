@@ -1305,10 +1305,10 @@ void a6Block(const UiSettings &s, uint8_t *out)
 TEST(UiFlowsTest, SettingsBlockLayout)
 {
     EXPECT_EQ(0xA7, UiSettings::kStoreMarker);
-    EXPECT_EQ(50, static_cast<int>(SettingId::Count));  // a new row: bump this and check the rows below still load
+    EXPECT_EQ(55, static_cast<int>(SettingId::Count));  // a new row: bump this and check the rows below still load
     EXPECT_EQ(79, UiSettings::kFlagsByte);
     EXPECT_EQ(80, UiSettings::kCountByte);
-    EXPECT_EQ(103, UiSettings::kStoreBytes);  // of the 182-byte EEPROM slot
+    EXPECT_EQ(113, UiSettings::kStoreBytes);  // of the 182-byte EEPROM slot
     UiSettings s;
     uint8_t b[UiSettings::kStoreBytes];
     s.save(b);
@@ -3779,7 +3779,7 @@ TEST(UiFlowsTest, DriversKnobSelectsAnAxisAndTheFooterShowsItsOpenLoadCounts)
     u.turn(1);
     EXPECT_TRUE(u.inv(row("DEC", "OK").c_str()));
     EXPECT_TRUE(u.drew("A 20% B 0% n60 G1"));
-    u.turn(10);  // clamps on ALT, axis id 4
+    u.turn(2);  // ALT, axis id 4
     EXPECT_TRUE(u.inv(row("ALT", "Open A").c_str()));
     EXPECT_TRUE(u.drew("A 100% B 5% n58 G0"));
     u.turn(-10);
@@ -3927,6 +3927,279 @@ TEST(UiFlowsTest, DriversFooterFitsAnyCount)
         EXPECT_LE(std::strlen(k.text), 21u);
         EXPECT_EQ(0, u.c.violations) << k.text;
     }
+}
+
+// ---------------- Settings > Drivers: the load check (m20) ----------------
+
+namespace {
+
+// A finished load check of both axes at home, 15 V; means in SG counts x10.
+void loadDone(Ui &u, uint16_t raF, uint16_t raR, uint16_t decF = 700, uint16_t decR = 700)
+{
+    const uint16_t seq = static_cast<uint16_t>(u.m.load.seq + 1);
+    u.m.load = core::LoadRun();
+    u.m.load.state = core::LoadState::Done;
+    u.m.load.seq = seq;
+    u.m.load.legs = 0xF;
+    u.m.load.mean[0] = raF, u.m.load.mean[1] = raR, u.m.load.mean[2] = decF, u.m.load.mean[3] = decR;
+    u.m.load.at = core::loadStart(true, 0, 0, 41, true);
+    u.m.load.at.supply = 15;
+    u.tick(10);
+}
+
+// Drivers, then the Load check row's page.
+void loadPage(Ui &u)
+{
+    drivers(u);
+    u.turn(4);
+    u.click();
+}
+
+}  // namespace
+
+TEST(UiFlowsTest, DriversPageEndsWithTheLoadCheckRows)
+{
+    Ui u;
+    u.m.state = MountState::Idle;
+    u.tick();
+    drivers(u);
+    u.turn(4);
+    EXPECT_TRUE(u.inv("Load check"));
+    EXPECT_TRUE(u.drew("experimental"));
+    u.turn(10);  // clamps on the last row
+    EXPECT_TRUE(u.inv("Save as baseline"));
+    EXPECT_FALSE(u.drew("click: save"));  // nothing to save yet
+    loadDone(u, 1220, 1220);
+    EXPECT_TRUE(u.drew("click: save"));
+    EXPECT_EQ(0, u.c.violations);
+}
+
+TEST(UiFlowsTest, LoadCheckStartsFromIdleAndTracking)
+{
+    for (MountState s : {MountState::Idle, MountState::Tracking})
+    {
+        Ui u;
+        u.m.state = s;
+        u.tick();
+        loadPage(u);
+        EXPECT_TRUE(u.drew("LOAD CHECK"));
+        EXPECT_TRUE(u.drew("RA + DEC"));
+        EXPECT_TRUE(u.drew("experimental"));
+        EXPECT_TRUE(u.drew("click: check"));
+        u.actions();  // opening the page started nothing
+        u.click(600);
+        const auto a = u.acts();
+        UiAction k{};
+        ASSERT_TRUE(Ui::find(a, Kind::LoadCheck, k));
+        EXPECT_EQ(3, k.a);
+        EXPECT_FALSE(Ui::find(a, Kind::Stop, k));
+        EXPECT_EQ(0, u.c.violations);
+    }
+}
+
+TEST(UiFlowsTest, LoadCheckRunningShowsTheAxisAndAClickStops)
+{
+    Ui u;
+    u.m.state = MountState::Idle;
+    u.tick();
+    loadPage(u);
+    u.m.load.state = core::LoadState::Ra;
+    u.state(MountState::Jogging);  // the adapter reports a running check as Jogging
+    EXPECT_TRUE(u.drew("RA test"));
+    EXPECT_TRUE(u.inv("click: STOP"));
+    u.m.load.state = core::LoadState::Dec;
+    u.tick(10);
+    EXPECT_TRUE(u.drew("DEC test"));
+    u.actions();
+    u.click(600);
+    const auto a = u.acts();
+    UiAction k{};
+    EXPECT_TRUE(Ui::find(a, Kind::Stop, k));
+    EXPECT_FALSE(Ui::find(a, Kind::LoadCheck, k));
+    EXPECT_EQ(0, u.c.violations);
+}
+
+TEST(UiFlowsTest, LoadResultPagesShowTheVerdictPercentOrCounts)
+{
+    Ui u;
+    u.m.state = MountState::Idle;
+    u.tick();
+    loadPage(u);
+    loadDone(u, 1220, 1220);
+    EXPECT_TRUE(u.drew("no baseline"));
+    EXPECT_TRUE(u.drew(row("Load +", "122").c_str()));
+    ASSERT_TRUE(u.ui.saveLoadBaseline());
+    u.tick(10);
+    EXPECT_TRUE(u.drew("normal"));
+    EXPECT_TRUE(u.drew(row("Load -", "0%").c_str()));
+    EXPECT_FALSE(u.drew("run again, check belt"));
+    loadDone(u, 900, 1220);
+    EXPECT_TRUE(u.drew("high load"));
+    EXPECT_TRUE(u.drew(row("Load +", "+26%").c_str()));
+    EXPECT_TRUE(u.drew("run again, check belt"));
+    loadDone(u, 1220, 1600);
+    EXPECT_TRUE(u.drew("low load"));
+    EXPECT_TRUE(u.drew(row("Load -", "-31%").c_str()));
+    EXPECT_TRUE(u.drew("run again, check belt"));
+    loadDone(u, 90, 1220);
+    EXPECT_TRUE(u.drew("near stall"));
+    EXPECT_TRUE(u.drew(row("Load +", "9").c_str()));
+    loadDone(u, 65535, 65535);  // the widest values
+    EXPECT_TRUE(u.drew(row("Load +", "-999%").c_str()));
+    u.turn(1);  // DEC
+    EXPECT_TRUE(u.drew("DEC"));
+    EXPECT_TRUE(u.drew(row("Load +", "0%").c_str()));
+    u.turn(-1);
+    u.m.load.at.supply = 24;
+    u.tick(10);
+    EXPECT_TRUE(u.drew("other supply"));
+    EXPECT_TRUE(u.drew(row("Load +", "6554").c_str()));
+    u.m.load.at.atHome = false;
+    u.tick(10);
+    EXPECT_TRUE(u.drew("profile only"));
+    EXPECT_FALSE(u.drew("balanced"));
+    u.m.load.at.pose[0] = true;
+    u.tick(10);
+    EXPECT_TRUE(u.drew("balanced"));
+    u.m.load.mean[0] = 1000, u.m.load.mean[1] = 700;
+    u.tick(10);
+    EXPECT_TRUE(u.drew("- lifts heavy side"));
+    u.m.load.mean[0] = 700, u.m.load.mean[1] = 1000;
+    u.tick(10);
+    EXPECT_TRUE(u.drew("+ lifts heavy side"));
+    EXPECT_EQ(0, u.c.violations);
+}
+
+TEST(UiFlowsTest, LoadCheckSaysWhyARunWasCancelled)
+{
+    const struct
+    {
+        char why;
+        const char *text;
+    } cases[] = {{'s', "stopped"}, {'m', "other motion"}, {'t', "timed out"}, {'l', "at a limit"}, {'f', "driver / no data"}};
+    for (const auto &k : cases)
+    {
+        Ui u;
+        u.m.state = MountState::Idle;
+        u.tick();
+        loadPage(u);
+        loadDone(u, 1220, 1220);
+        u.m.load.state = core::LoadState::Cancelled;
+        u.m.load.why = k.why;
+        u.m.load.legs = 0x3;  // RA only
+        u.tick(10);
+        EXPECT_TRUE(u.drew(k.text)) << k.why;
+        EXPECT_TRUE(u.drew(row("Load +", "122").c_str()));
+        u.turn(1);
+        EXPECT_TRUE(u.drew("--"));
+        EXPECT_TRUE(u.drew(k.text)) << k.why;
+        EXPECT_EQ(0, u.c.violations) << k.why;
+    }
+}
+
+TEST(UiFlowsTest, LoadCheckRefusedOrFaultedSaysSo)
+{
+    Ui u;
+    u.m.state = MountState::Idle;
+    u.tick();
+    loadPage(u);
+    u.ui.loadRefused(u.t);
+    u.tick(10);
+    EXPECT_TRUE(u.drew("Check refused"));
+
+    u.m.faultCode = 2;
+    u.tick(10);
+    u.click(600);  // the fault page
+    loadPage(u);
+    u.actions();
+    u.click(600);
+    EXPECT_TRUE(u.drew("DEC DRIVER FAULT"));
+    UiAction k{};
+    EXPECT_FALSE(Ui::find(u.acts(), Kind::LoadCheck, k));
+}
+
+TEST(UiFlowsTest, LoadSaveAsksFirstAndRefusesWithNothingToSave)
+{
+    Ui u;
+    u.m.state = MountState::Tracking;
+    u.tick();
+    drivers(u);
+    u.turn(5);
+    u.actions();
+    u.click(600);
+    EXPECT_TRUE(u.drew("Nothing to save"));
+    EXPECT_TRUE(Ui::has(u.actions(), Kind::BeepError));
+    EXPECT_TRUE(u.drew("DRIVERS"));
+
+    loadDone(u, 1220, 1216);
+    u.click(2500);
+    EXPECT_TRUE(u.drew("Save baseline?"));
+    u.hold();  // no
+    EXPECT_TRUE(u.inv("Save as baseline"));
+    EXPECT_EQ(0, u.ui.settings().get(core::SettingId::RaLoadF));
+
+    u.click(600);
+    u.click(600);  // yes
+    EXPECT_TRUE(u.drew("Baseline saved"));
+    EXPECT_TRUE(u.drew("DRIVERS"));
+    EXPECT_EQ(122, u.ui.settings().get(core::SettingId::RaLoadF));
+
+    u.click(2500);  // the run turns unsaveable while the question stands
+    u.m.load.at.atHome = false;
+    u.click(600);
+    EXPECT_TRUE(u.drew("Nothing to save"));
+    EXPECT_EQ(0, u.c.violations);
+}
+
+TEST(UiFlowsTest, LoadSaveRefusesARunThatEndedWhileTheQuestionStood)
+{
+    Ui u;
+    u.m.state = MountState::Idle;
+    u.tick();
+    drivers(u);
+    loadDone(u, 1220, 1216);
+    u.turn(5);
+    u.click(600);
+    EXPECT_TRUE(u.drew("Save baseline?"));
+    loadDone(u, 900, 900);  // the phone's run
+    u.actions();
+    u.click(600);
+    EXPECT_TRUE(u.drew("Newer check run"));
+    EXPECT_TRUE(u.drew("LOAD CHECK"));
+    EXPECT_TRUE(Ui::has(u.actions(), Kind::BeepError));
+    EXPECT_EQ(0, u.ui.settings().get(core::SettingId::RaLoadF));
+    u.hold();
+    u.click(2500);  // asked about this one now
+    u.click(600);
+    EXPECT_EQ(90, u.ui.settings().get(core::SettingId::RaLoadF));
+    EXPECT_EQ(0, u.c.violations);
+}
+
+TEST(UiFlowsTest, LoadSaveIsLockedForARunFromBeforeAFactoryReset)
+{
+    Ui u;
+    u.m.state = MountState::Idle;
+    u.tick();
+    loadDone(u, 1220, 1216);
+    const uint8_t blank[core::UiSettings::kStoreBytes] = {};
+    u.ui.loadSettings(blank);  // :XFR
+    u.tick(10);
+    drivers(u);
+    u.turn(5);
+    EXPECT_FALSE(u.drew("click: save"));
+    u.click(600);
+    EXPECT_TRUE(u.drew("Nothing to save"));
+}
+
+TEST(UiFlowsTest, LoadCheckLongPressGoesBackToItsRow)
+{
+    Ui u;
+    u.m.state = MountState::Idle;
+    u.tick();
+    loadPage(u);
+    u.hold();
+    EXPECT_TRUE(u.drew("DRIVERS"));
+    EXPECT_TRUE(u.inv("Load check"));
 }
 
 // ---------------- Iris's focus motor ----------------

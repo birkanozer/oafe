@@ -174,6 +174,31 @@ enum class TextId : uint8_t
     DrvOvertemp,
     DrvShortA,
     DrvShortB,
+    LoadCheckRow,  // Settings > Drivers: the load check (m20)
+    HdrLoadCheck,
+    LoadSaveRow,
+    Experimental,
+    LoadNormal,  // the verdict words, in LoadVerdict order
+    LoadHigh,
+    LoadLow,
+    LoadStall,
+    LoadNoBase,
+    LoadProfile,
+    LoadOtherSupply,
+    LoadBalanced,  // the balance words, in LoadBalance order
+    LoadHeavyPlus,
+    LoadHeavyMinus,
+    LoadAdvice,  // under a high, low or near stall verdict
+    LoadWhyStop,  // why a run was cancelled
+    LoadWhyMotion,
+    LoadWhyTime,
+    LoadWhyLimit,
+    LoadWhyFault,
+    LoadRefused,
+    LoadSaveAsk,
+    LoadSaved,
+    LoadNothing,
+    LoadNewRun,
     // Setup
     PolarAlt,  // read-only row: |latitude|
     // Settings > Motors (the Motors rows of the settings table, one page per motor)
@@ -201,6 +226,8 @@ enum class TextId : uint8_t
     LimUp,
     LimDown,
     LimAxis,  // the AZ and ALT limit rows, degrees each way from home
+    LoadPlus,  // the RA and DEC load check baseline, one row per direction
+    LoadMinus,
     // Settings > System: the start-up and knob rows, then the firmware's build (also the boot splash)
     SystemRow,
     HdrSystem,

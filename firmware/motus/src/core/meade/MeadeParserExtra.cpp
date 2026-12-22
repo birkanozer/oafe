@@ -4,7 +4,8 @@
  *
  * Two-level dispatch: :X<family><leaf-payload> where family is one of
  * FR (factory reset), D (drift alignment), G (Get-leaves), S (Set-leaves),
- * L (Level-leaves), N (network leaves, MeadeParserNetwork.cpp) or P (the pointing model, OAC m25).
+ * L (Level-leaves), N (network leaves, MeadeParserNetwork.cpp), P (the pointing model, OAC m25)
+ * or K (the load check, OAC m20).
  */
 
 #include "MeadeParser.hpp"
@@ -435,6 +436,24 @@ void handleExtraPointingLeaf(MeadeResponse &r, const char *leaf, IMeadeExtraHand
     fillIntResponse(r, ok ? 1 : 0);
 }
 
+// :XK (OAC m20, docs/lx200-extensions.md): the load check. Every reply ends with '#'.
+void handleExtraLoadLeaf(MeadeResponse &r, const char *leaf, IMeadeExtraHandlers &h)
+{
+    if (isExact(leaf, "R"))
+    {
+        fillFramedTextResponse(r, h.onLoadResult());
+        return;
+    }
+    if (startsWith(leaf, "P"))
+    {
+        const bool ok = (leaf[1] == 'R' || leaf[1] == 'D') && (leaf[2] == '+' || leaf[2] == '-') && leaf[3] == '\0';
+        fillFramedTextResponse(r, ok ? h.onLoadProfile(static_cast<uint8_t>((leaf[1] == 'D' ? 2 : 0) + (leaf[2] == '-' ? 1 : 0))) : "");
+        return;
+    }
+    const bool start = leaf[0] == 'S' && leaf[1] >= '1' && leaf[1] <= '3' && leaf[2] == '\0';
+    fillIntResponse(r, (start && h.onLoadStart(static_cast<uint8_t>(leaf[1] - '0'))) || (isExact(leaf, "B") && h.onLoadSave()) ? 1 : 0);
+}
+
 }  // namespace
 
 void handleMeadeExtra(MeadeResponse &r, const char *suffix, IMeadeExtraHandlers &h)
@@ -485,6 +504,12 @@ void handleMeadeExtra(MeadeResponse &r, const char *suffix, IMeadeExtraHandlers 
     if (startsWith(suffix, "P"))
     {
         handleExtraPointingLeaf(r, suffix + 1, h);
+        return;
+    }
+
+    if (startsWith(suffix, "K"))
+    {
+        handleExtraLoadLeaf(r, suffix + 1, h);
         return;
     }
 }

@@ -29,7 +29,7 @@ Inputs light()
 TEST(JobsTest, NothingRuns)
 {
     EXPECT_EQ(json(Inputs{}), "{\"jobs\":[]}");
-    for (Kind k : {Kind::Light, Kind::Dark, Kind::Restack, Kind::Iris, Kind::Motus, Kind::All, Kind::Catalog})
+    for (Kind k : {Kind::Light, Kind::Dark, Kind::Restack, Kind::Iris, Kind::Motus, Kind::All, Kind::Catalog, Kind::Check})
         EXPECT_EQ(cancelVerdict(Inputs{}, k), Verdict::NoJob) << kindName(k);
 }
 
@@ -171,6 +171,14 @@ TEST(JobsTest, VerdictCodes)
     EXPECT_STREQ(verdictCode(Verdict::NoJob), "nojob");
 }
 
+TEST(JobsTest, LoadCheckIsAlwaysCancellable)
+{
+    Inputs in;
+    in.check = true;
+    EXPECT_EQ(json(in), "{\"jobs\":[{\"kind\":\"check\",\"state\":\"running\",\"cancel\":true}]}");
+    EXPECT_EQ(cancelVerdict(in, Kind::Check), Verdict::Ok);
+}
+
 TEST(JobsTest, WorstCaseFits)
 {
     Inputs in = light();
@@ -186,6 +194,7 @@ TEST(JobsTest, WorstCaseFits)
     in.allStepNo   = in.allSteps = 4;
     in.allPercent  = 100;
     in.cat         = catapi::Phase::Upload;
+    in.check       = true;
     const std::string s = json(in);
     EXPECT_NE(s, "<fail>");
     EXPECT_LT(s.size(), kBodyMax);

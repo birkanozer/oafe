@@ -7,9 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.24.0] - 2026-12-23
+
+Stable release: everything in v0.24.0-beta.1 to beta.4 (see those sections), plus the mount check and the phone fixes below. The
+main changes since v0.23.0: the project is now OpenAstroCam, with **OAC Iris** (was Link) and **OAC Motus** (was Drive); the phone page is
+at `https://oac.local` over HTTPS; the phone builds the catalogs.
+
+**From v0.23.0 or older: a new installation over a cable, not a WiFi update** (USB for Iris, ST-Link for Motus, see
+[Manual Installation](https://github.com/birkanozer/openastrocam/wiki/Manual-Installation)). Those versions still show v0.24.0 under
+Settings > Update, but cannot install it: the names and the signature changed with the project's name. Copy your images off the SD card
+first, then format it in Iris; settings, site, networks and catalogs start new. Iris's own WiFi is now `OAC-Iris` / `oac12345`.
+
+**From a v0.24.0 beta:** Settings > Update > Update all. **Reload the page at once afterwards:** a page left open from before may no longer
+reach Iris, and then its STOP does nothing. Set home again.
+
+**Tested:** both boards on the bench, from a PC, and the page on an iPhone through a test relay (not yet at `https://oac.local` itself). Checks from the phone page and over LX200, STOP in all four legs (idle within
+0.6 s), a check while tracking and an Iris restart during one kept the position. **Not tested by hand yet:** the new LCD pages (Adjust, Load
+check), Android, and whether the mount check can tell a loose belt from a good one: it is experimental, treat its verdicts as hints.
+
 ### Added
+- **Adjust > Check on the phone page** (five languages, experimental): runs the RA and DEC motor load check, shows a verdict,
+  the percent against the baseline, tension and balance advice and a graph per axis, saves the baseline, and keeps a list
+  of the last runs. The Camera page points to it when the RA guiding error repeats with a period.
 - **A home page for the Pages site** (five languages): what OpenAstroCam does, screenshots, the three tools, and what to know
   before building one. The address answered 404 before.
+- **Guiding watch** (experimental): while guiding, Iris suggests the mount check (`mountHint` in `/api/guide`, one line in
+  the session text) when the RA error repeats with a period. It never moves or stops anything.
+- **Iris: the mount's load check.** Iris starts Motus's check of the motor load on RA and DEC, or runs it after each Align
+  (off by default), adds the belt tension and the binding spots, and logs every run, also one from the LCD, in the
+  night's `MOUNT.txt` (`GET`/`POST /api/mount/check`).
+- **Load check of RA and DEC** in Motus (`:XK`, `docs/lx200-extensions.md`): each axis turns 256 full steps out and back at
+  one slow speed while the TMC2209 reports the motor's load; the result is judged against a baseline saved at home (belt
+  tension) and, about 90 degrees from home, for balance. Tracking is caught up afterwards; any STOP or other motion ends
+  the run and the driver gets its own mode back. The baseline is four new rows, `raloadf` ... `decloadr`, on the RA and
+  DEC Motors pages. On the LCD, Settings > Drivers has **Load check** (a page per axis with the verdict and the percent
+  against the baseline) and **Save as baseline**. The limits are provisional.
+
+### Changed
+- **On an iPhone or iPad, a JPEG is saved with "Save / Share"**, which can put it in Photos; Download put it in Files. Android and
+  PCs keep Download, and so do FITS and text files everywhere.
+
+### Fixed
+- **A phone that only watches** was told "Refused by the mount" when it set the site, the home or tracking. It now reads that another
+  phone controls the mount, with where to tap Take control.
+- **Uploading a custom Motus build over the ST-Link** (`pio run -t upload`) was always refused: with OpenOCD 0.12+dev the loader
+  check never saw the board's answer.
+- **"Use phone location"** asks in the page's confirm window, and a failure opens it too, with **Try again**. The question and the
+  messages were below a phone's screen, so the button seemed to do nothing. A typed site is confirmed the same way.
 
 ## [v0.24.0-beta.4] - 2026-12-22
 

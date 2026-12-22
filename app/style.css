@@ -353,3 +353,13 @@ dt > .hq, h2 > .hq, summary > .hq { margin-left:var(--s2); }
 .tc2 { stroke:var(--acc); stroke-dasharray:5 3; }
 .tmpStat { margin:var(--s1) 0; font-variant-numeric:tabular-nums; }
 .tmpStat svg { vertical-align:middle; }
+/* Adjust > Check (loadchart.js): line styles tell them apart, not colour: + leg solid, - leg dashed, baseline dotted. */
+#adSub button { padding-left:var(--s2); padding-right:var(--s2); } /* four tabs in one row, every language */
+.mcPlot svg { display:block; max-width:34rem; }
+.mcPlot .tg { stroke:var(--line); stroke-width:1; }
+.mcPlot .tt { fill:var(--dim); font-size:10px; }
+.mcF, .mcR { fill:none; stroke:var(--fg); stroke-width:1.6; stroke-linejoin:round; }
+.mcR { stroke-dasharray:7 3; }
+.mcBase { stroke-dasharray:1 3; stroke-linecap:round; }
+.mcSpot { stroke:var(--fg); stroke-width:6; opacity:.2; }
+.mcHist li { cursor:default; }

@@ -17,11 +17,12 @@ import "./temps.js";
 import "./optics.js";
 import "./guide.js";
 import "./solve.js";
+import "./mntcheck.js";
 import { confirmSite, phoneAlt } from "./setup.js";
 import "./net.js";
 import "./jobs.js";
 import "./fresh.js";
-import { watching, primeBanner } from "./prime.js";
+import { watching, refusedText, primeBanner } from "./prime.js";
 
 const PAGES = ["status", "point", "adjust", "camera", "images", "settings"]; // Align is Adjust's third tab
 const TITLE = { status: "pStatus", point: "pPoint", adjust: "pAdjust", camera: "pCamera", images: "pImages", settings: "pSettings" };
@@ -49,7 +50,7 @@ addEventListener("hashchange", route);
 // Start tracking, parked Unpark (the starts only LINGER_MS after the last STOP reason or tap, and only after a fresh
 // :XU# read at the tap still gives them). Iris focuser's own Go to and tap moves count as moving (:Q# stops it too).
 // Software jobs (session, guiding, solve, autofocus, catalog) never change it, but while a job of the Align card runs
-// (S.autoRun, solve.js: the automatic alignment moves the mount between its solves; S.zenithRun, zenith.js: Measure sky) the action is STOP. A network stall (link down or no fresh
+// (S.autoRun, solve.js: the automatic alignment moves the mount between its solves; S.zenithRun, zenith.js: Measure sky; S.mountRun, mntcheck.js: the mount check) the action is STOP. A network stall (link down or no fresh
 // :XU#) keeps the last state words for GRACE_MS, but the action is STOP from its first moment (what it shows is what it
 // does: a tap then stops, never starts); after that "Not connected" / "No reply".
 const GRACE_MS = 3000;
@@ -70,7 +71,7 @@ function barNow() { // [state text key, action]
 function barLive(xu) {
   if (xu.fault || xu.state === 7) return ["stFault", "stop"];
   if (L.moving() || pageMoving() || focusMoving()) return [xu.state === 4 ? "stParking" : xu.state === 5 ? "stHoming" : "barMoving", "stop"];
-  if (S.autoRun || S.zenithRun) return [xu.state === 1 ? "stTracking" : "stIdle", "stop"]; // a job of the Align card runs: STOP ends it (solve.js)
+  if (S.autoRun || S.zenithRun || S.mountRun) return [xu.state === 1 ? "stTracking" : "stIdle", "stop"]; // a job of the Align card runs: STOP ends it (solve.js)
   if (xu.state === 1) return ["stTracking", "track0"];
   if (xu.state === 6) return ["stParked", "unpark"];
   return ["stIdle", L.goto() ? "track1" : "stop"]; // Start tracking needs the clock (L.goto); a STOP is never wrong
@@ -122,7 +123,7 @@ $("stop").onclick = async () => {
   if (stopped(m)) return;
   const r = await send(ACT[act][1]);
   if (stopped(m)) return; // a STOP dropped or overtook it: no "refused"
-  barErr = r === "1" ? "" : lockText() || t("refused"); // :MT1# "0": the setup lock says why (v0.20 Motus)
+  barErr = r === "1" ? "" : lockText() || refusedText(); // :MT1# "0": the setup lock says why (v0.20 Motus)
   if (barErr) setTimeout(() => { barErr = ""; banner(); }, 6000);
   banner();
   poll();
@@ -335,7 +336,7 @@ function banner() {
     if (S.xu.fault || S.xu.state === 7) b.push([t("stFault") + ": " + faultText(S.xu)]);
     // date/time, site, home (v0.20 Motus; the clock alone before). The site: one tap confirms the stored one (as the LCD).
     if (S.xu.lock === "s" && S.site) b.push([lockText(), t("lkSiteUse", fmtDeg(S.site.lat, 2), fmtDeg(S.site.lonEast, 2)), async () => {
-      barErr = (await confirmSite()) ? "" : t("refused");
+      barErr = (await confirmSite()) ? "" : refusedText();
       if (barErr) setTimeout(() => { barErr = ""; banner(); }, 6000);
       render();
     }]);

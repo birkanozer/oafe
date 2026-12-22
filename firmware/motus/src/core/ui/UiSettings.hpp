@@ -75,6 +75,13 @@ enum class SettingId : uint8_t
     // (the mount takes them at once, Mount::setAzAltLimits).
     AzLimit,
     AltLimit,
+    // The load check's baseline (m20, appended; core/LoadCheck), SG counts of the + and - leg, 0 = none; a Current, Steps or
+    // Invert change of the axis clears its two. LoadSupply: the voltage they were saved at, on no screen (group Retired).
+    RaLoadF,
+    RaLoadR,
+    DecLoadF,
+    DecLoadR,
+    LoadSupply,
     Count
 };
 
@@ -95,6 +102,11 @@ constexpr uint8_t kMotorLimitRows[kMotors] = {4, 2, 1, 1};
 constexpr bool isLimitRow(SettingId id)
 {
     return (id >= SettingId::RaLimitL && id <= SettingId::DecLimitDown) || id == SettingId::AzLimit || id == SettingId::AltLimit;
+}
+// The RA and DEC pages' last two rows
+constexpr bool isLoadRow(SettingId id)
+{
+    return id >= SettingId::RaLoadF && id <= SettingId::DecLoadR;
 }
 // The RA limits the mount takes, 0.01 h from home: the GoTo window and the tracking limit never past the ring's end
 // (a shorter "Ring end" row, or a settings restore, can leave the stored rows above it).
@@ -121,7 +133,7 @@ enum class SettingGroup : uint8_t
 {
     Settings,
     Network,
-    Retired,  // 'L': the retired rows (was the Level page), shown nowhere
+    Retired,  // 'L': the retired rows (was the Level page) and LoadSupply, shown nowhere
     Motors,  // Settings > Motors, one page per motor (SettingRow::axis)
     System   // Settings > System (start-up, knob, sensor; the firmware's version and build)
 };

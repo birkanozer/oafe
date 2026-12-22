@@ -228,8 +228,9 @@ A RAW frame is about 2.4 MB and a stack FITS about 4.9 MB; over Iris's WiFi that
 
 **View** opens a JPEG or a FITS file at full size above the page; **Download** there saves it, **Close** (or STOP) ends
 the transfer. Where the browser can share files (Safari on an iPhone, Chrome on Android) a **Share** button sits beside
-it: it opens the phone's share sheet, which on an iPhone offers **Save Image** (into Photos) for a JPEG. The list rows
-keep **Download** only.
+it and opens the phone's share sheet. On an iPhone or iPad a JPEG has one button instead, **Save / Share**: its sheet
+offers **Save Image** (into Photos) and **Save to Files**; a download would only reach Files. The list rows have
+**Download**, but not for a JPEG on an iPhone or iPad: use **View** there.
 
 To set images side by side (two stacks, a frame and its stack, tonight and last week) with one zoom, one stretch, blink
 and a header table, open the downloaded files in the [compare page](Compare-Images); nothing is uploaded.

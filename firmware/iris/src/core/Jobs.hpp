@@ -17,12 +17,13 @@
 //          {"kind":"iris","state":"downloading","percent":41,"cancel":false},
 //          {"kind":"motus","state":"writing","percent":12,"cancel":false},
 //          {"kind":"all","state":"running","step":1,"steps":4,"name":"motus","percent":10,"cancel":true},
-//          {"kind":"catalog","state":"upload","cancel":false}]}
-// Session order first, then updates, then a catalog upload; at most one job of each kind. "percent" only when known.
+//          {"kind":"catalog","state":"upload","cancel":false},
+//          {"kind":"check","state":"running","cancel":true}]}
+// Session order first, then updates, a catalog upload, the mount's load check; at most one job of each kind. "percent" only when known.
 namespace iris::jobs
 {
-enum class Kind : uint8_t { Light, Dark, Restack, Iris, Motus, All, Catalog };
-const char *kindName(Kind k);  // "light", "dark", "restack", "iris", "motus", "all", "catalog"
+enum class Kind : uint8_t { Light, Dark, Restack, Iris, Motus, All, Catalog, Check };
+const char *kindName(Kind k);  // "light", "dark", "restack", "iris", "motus", "all", "catalog", "check"
 
 struct Inputs
 {
@@ -46,6 +47,7 @@ struct Inputs
     uint8_t allStepNo = 0, allSteps = 0, allPercent = 0;
     // hw/Catalog's status.
     catapi::Phase cat = catapi::Phase::Idle;
+    bool check = false;  // the mount's load check runs (hw/Solve loadChecking: the phone's, or the one after Align)
 };
 
 // Whether `k` runs now (the other kinds' fields are ignored).
@@ -65,6 +67,7 @@ enum class Verdict : uint8_t
 //  - all: Ok while checking and in its Motus download step (nothing installed, nothing selected); NotNow from Iris
 //    download on.
 //  - catalog: an upload; NotNow, only the phone that sends it stops it.
+//  - check: always Ok (a STOP: the mount halts where it is).
 Verdict cancelVerdict(const Inputs &in, Kind k);
 const char *verdictCode(Verdict v);  // "ok", "notnow", "nojob"
 

@@ -51,6 +51,13 @@ DRV_WORD(DrvOvertemp, Overtemp);
 DRV_WORD(DrvShortA, ShortA);
 DRV_WORD(DrvShortB, ShortB);
 #undef DRV_WORD
+// renderLoadCheck() finds a verdict as LoadNormal + LoadVerdict - 1, a balance word as LoadBalanced + LoadBalance - 1.
+static_assert(static_cast<int>(TextId::LoadOtherSupply) - static_cast<int>(TextId::LoadNormal)
+                  == static_cast<int>(LoadVerdict::OtherSupply) - static_cast<int>(LoadVerdict::Normal),
+              "verdict words");
+static_assert(static_cast<int>(TextId::LoadHeavyMinus) - static_cast<int>(TextId::LoadBalanced)
+                  == static_cast<int>(LoadBalance::HeavyMinus) - static_cast<int>(LoadBalance::Balanced),
+              "balance words");
 
 // ---- editors ----
 
@@ -354,7 +361,7 @@ uint8_t UiController::items(Item *out) const
                 add(t(kAxisNames[kMotorAxisId[i]]), nullptr, false);
             break;
         case Screen::MotorAxis:  // locked unless the mount is idle (a set is refused then anyway)
-            for (uint8_t i = 0; i < motorPageRows(); ++i)  // its rows, its backlash row, then its limit rows
+            for (uint8_t i = 0; i < motorPageRows(); ++i)  // its rows, its backlash row, its limit rows, then its load rows
             {
                 const SettingId id = motorRow(i);
                 const SettingRow &r = settingRow(id);
@@ -367,7 +374,7 @@ uint8_t UiController::items(Item *out) const
                     snprintf(v, sizeof v, "%s%d%s", _rowEdit && _sel == i ? ">" : "", val, r.unit);
                 else
                     snprintf(v, sizeof v, "%s", settingChoice(id, val, lang()));
-                add(t(r.label), v, (isBacklashRow(id) || isLimitRow(id)) ? moving() : motorLocked());
+                add(t(r.label), v, (isBacklashRow(id) || isLimitRow(id) || isLoadRow(id)) ? moving() : motorLocked());
             }
             break;
         case Screen::AdjustOptions:
@@ -462,6 +469,9 @@ void UiController::clickList(uint32_t nowMs)
 
 SettingId UiController::motorRow(uint8_t row) const
 {
+    if (row > kMotorRows[_motor] + kMotorLimitRows[_motor])
+        return static_cast<SettingId>(static_cast<uint8_t>(SettingId::RaLoadF) + 2 * _motor
+                                      + (row - kMotorRows[_motor] - kMotorLimitRows[_motor] - 1));
     if (row > kMotorRows[_motor])  // the limit rows, after the backlash row
         return static_cast<SettingId>(static_cast<uint8_t>(kMotorLimitFirst[_motor]) + (row - kMotorRows[_motor] - 1));
     if (row == kMotorRows[_motor])
@@ -1010,14 +1020,14 @@ void UiController::renderNetwork(Canvas &c) const
         bar(c, 53, 63, 54, l);
 }
 
-// Drivers: one row per axis with its result word ("test" on the axis under test); the footer shows the selected axis'
-// open-load samples per coil as the flagged share and the valid count (e.g. "A 20% B 0% n60", the count capped at 999 so
-// the line fits 21 characters) and GSTAT in hex, or the hint while there is nothing to show. A running check draws the
-// STOP bar.
+// Drivers: one row per axis with its result word ("test" on the axis under test), then the load check's two rows. On an
+// axis row the footer shows its open-load samples per coil as the flagged share and the valid count (e.g. "A 20% B 0%
+// n60", the count capped at 999 so the line fits 21 characters) and GSTAT in hex, or the hint while there is nothing to
+// show. A running check draws the STOP bar.
 void UiController::renderDrivers(Canvas &c) const
 {
     const TextId names[kAxes] = {TextId::LabelRa, TextId::LabelDec, TextId::LabelAz, TextId::AxisFocus, TextId::LabelAlt};
-    Item it[kDriverRows];
+    Item it[kDriverRows + 2];
     for (uint8_t r = 0; r < kDriverRows; ++r)
     {
         const uint8_t h = _m.drvHealth[kAxisOrder[r]];
@@ -1025,10 +1035,18 @@ void UiController::renderDrivers(Canvas &c) const
             t(static_cast<TextId>(static_cast<uint8_t>(TextId::DrvUnknown) + (h <= static_cast<uint8_t>(DriverHealth::ShortB) ? h : 0))));
         it[r].lock = false;
     }
-    const uint8_t sel = _sel < kDriverRows ? _sel : kDriverRows - 1, ax = kAxisOrder[sel];
-    list(c, TextId::HdrDrivers, it, kDriverRows, sel);
+    const bool canSave = canSaveLoadBaseline();
+    snprintf(it[kLoadRow].s, sizeof it[kLoadRow].s, "%s", t(TextId::LoadCheckRow));
+    it[kLoadRow].lock = false;
+    snprintf(it[kLoadSaveRow].s, sizeof it[kLoadSaveRow].s, "%s", t(TextId::LoadSaveRow));
+    it[kLoadSaveRow].lock = !canSave;
+    const uint8_t sel = _sel <= kLoadSaveRow ? _sel : kLoadSaveRow;
+    list(c, TextId::HdrDrivers, it, kDriverRows + 2, sel, nullptr, true);
     if (stopBar() || messageActive())  // list() drew the bar
         return;
+    if (sel >= kDriverRows)
+        return footer(c, sel == kLoadRow ? t(TextId::Experimental) : canSave ? t(TextId::FootSave) : "");
+    const uint8_t ax = kAxisOrder[sel];
     char l[32];
     const uint8_t h = _m.drvHealth[ax];
     if (h == static_cast<uint8_t>(DriverHealth::Unknown) || h == static_cast<uint8_t>(DriverHealth::NotFitted))
@@ -1040,6 +1058,65 @@ void UiController::renderDrivers(Canvas &c) const
                  core::flaggedPercent(_m.drvOlbN[ax], _m.drvN[ax]), _m.drvN[ax] > 999 ? 999u : static_cast<unsigned>(_m.drvN[ax]),
                  _m.drvGstat[ax] & 0xF);
     footer(c, l);
+}
+
+// The load check's last run (core/LoadCheck), judged against the saved baseline: one page per axis with its verdict, per
+// direction the load against the baseline (+ = more) or else the SG counts, then the balance word (in the pose) or, off
+// normal, the advice: one run is no reason to change anything. The footer of a cancelled run says why. Running: the axis
+// under test, under the STOP bar.
+void UiController::renderLoadCheck(Canvas &c) const
+{
+    const LoadRun &r = _m.load;
+    const bool running = r.state == LoadState::Ra || r.state == LoadState::Dec;
+    const uint8_t a = running ? (r.state == LoadState::Dec ? 1 : 0) : _loadPage;
+    const char *axis = t(a ? TextId::LabelDec : TextId::LabelRa);
+    header(c, t(TextId::HdrLoadCheck), r.state == LoadState::None ? nullptr : axis);
+    char l[32], v[12];
+    if (r.state == LoadState::None || running)
+    {
+        if (running)
+            snprintf(l, sizeof l, "%s %s", axis, t(TextId::DrvTest));
+        else
+            snprintf(l, sizeof l, "%s + %s", t(TextId::LabelRa), t(TextId::LabelDec));
+        center(c, Font::F7x13B, 17, l, false);
+        center(c, Font::F6x10, 33, t(TextId::Experimental), false);
+    }
+    else if (!r.measured(a))
+        center(c, Font::F7x13B, 17, t(TextId::DrvUnknown), false);
+    else
+    {
+        const LoadReport rep = loadReport();
+        const LoadVerdict verdict = rep.verdict[a];  // never NotMeasured on a measured axis
+        const bool judged = verdict == LoadVerdict::Normal || verdict == LoadVerdict::High || verdict == LoadVerdict::Low;
+        center(c, Font::F6x10, 13,
+               t(static_cast<TextId>(static_cast<int>(TextId::LoadNormal) + static_cast<int>(verdict) - 1)), false);
+        for (uint8_t d = 0; d < 2; ++d)
+        {
+            const uint8_t leg = static_cast<uint8_t>(2 * a + d);
+            if (judged)
+            {
+                const int p = rep.pct[leg] > 999 ? 999 : rep.pct[leg] < -999 ? -999 : rep.pct[leg];
+                snprintf(v, sizeof v, p > 0 ? "+%d%%" : "%d%%", p);
+            }
+            else
+                snprintf(v, sizeof v, "%u", (r.mean[leg] + 5u) / 10u);  // SG counts
+            row(l, sizeof l, t(d ? TextId::LoadMinus : TextId::LoadPlus), v);
+            c.text(Font::F6x10, 2, static_cast<int16_t>(23 + 10 * d), l, false);
+        }
+        if (rep.balance[a] != LoadBalance::NotInPose)
+            center(c, Font::F6x10, 43,
+                   t(static_cast<TextId>(static_cast<int>(TextId::LoadBalanced) + static_cast<int>(rep.balance[a]) - 1)), false);
+        else if (verdict == LoadVerdict::High || verdict == LoadVerdict::Low || verdict == LoadVerdict::NearStall)
+            center(c, Font::F6x10, 43, t(TextId::LoadAdvice), false);
+    }
+    TextId foot = TextId::FootCheck;
+    if (r.state == LoadState::Cancelled)
+        foot = r.why == 's'   ? TextId::LoadWhyStop
+               : r.why == 'm' ? TextId::LoadWhyMotion
+               : r.why == 't' ? TextId::LoadWhyTime
+               : r.why == 'l' ? TextId::LoadWhyLimit
+                              : TextId::LoadWhyFault;
+    footer(c, running ? "" : t(foot));
 }
 
 void UiController::renderSmallConfirm(Canvas &c, TextId hdr, const char *msg) const

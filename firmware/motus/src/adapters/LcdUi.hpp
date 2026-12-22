@@ -25,6 +25,11 @@ bool lcdUiSettingSet(uint8_t id, int value);      // :XCS, with the LCD's side e
 const char *lcdUiAdjustSteps(uint8_t axis);       // :XCA, "" for an unknown axis
 const char *lcdUiAngleList(uint8_t axis);         // :XCI, "" for an unknown axis
 bool lcdUiMoveAngle(uint8_t axis, long size, uint8_t rate);  // :XCM, the LCD's own path (UiMountAdapter::moveAngle)
+// :XK, the load check (core/LoadCheck); without a TMC2209 UART build: false and "".
+bool lcdUiLoadStart(uint8_t mask);        // :XKS
+const char *lcdUiLoadResult();            // :XKR, judged against the saved baseline
+const char *lcdUiLoadProfile(uint8_t leg);  // :XKP, leg 0 RA +, 1 RA -, 2 DEC +, 3 DEC -
+bool lcdUiLoadSave();                     // :XKB
 // m15: the LCD-move gate (MeadeCommandProcessor::processCommand, every port): while a move started on the LCD runs, the
 // canned refusal of an LX200 move (core::lcdGate), else nullptr (dispatch it). Every STOP passes; :Q# also ends the flag.
 const char *lcdUiRefusal(const char *cmd);

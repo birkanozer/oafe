@@ -72,13 +72,19 @@ SettingRow kRows[] = {
     // AZ and ALT software limits, degrees each way from home (the OAE's AZ/ALT turn about 5 deg: AzAltLimit.hpp)
     {S::AzLimit, I::LimAxis, T::Int, 1, 15, kAzAltLimitDefaultDeg, "azlim", "deg", M, 0, 2},
     {S::AltLimit, I::LimAxis, T::Int, 1, 15, kAzAltLimitDefaultDeg, "altlim", "deg", M, 0, 4},
+    // The load check's baseline
+    {S::RaLoadF, I::LoadPlus, T::Int, 0, 510, 0, "raloadf", "", M, 0, 0},
+    {S::RaLoadR, I::LoadMinus, T::Int, 0, 510, 0, "raloadr", "", M, 0, 0},
+    {S::DecLoadF, I::LoadPlus, T::Int, 0, 510, 0, "decloadf", "", M, 0, 1},
+    {S::DecLoadR, I::LoadMinus, T::Int, 0, 510, 0, "decloadr", "", M, 0, 1},
+    {S::LoadSupply, I::Count, T::Int, 0, 24, 0, "loadsupply", "V", SettingGroup::Retired},  // not retired: Motus's own
 };
 
 static_assert(sizeof(kRows) / sizeof(kRows[0]) == static_cast<unsigned>(SettingId::Count), "kRows must match SettingId");
 // The ids are on the wire and in the stored block: the retired ones stay where they were.
 static_assert(static_cast<uint8_t>(SettingId::RetiredLvlAlt) == 5 && static_cast<uint8_t>(SettingId::RetiredLvlTol) == 7
                   && static_cast<uint8_t>(SettingId::RetiredLvlDec) == 34 && static_cast<uint8_t>(SettingId::RetiredMpu) == 47
-                  && static_cast<uint8_t>(SettingId::AzLimit) == 48 && static_cast<uint8_t>(SettingId::Count) == 50,
+                  && static_cast<uint8_t>(SettingId::AzLimit) == 48 && static_cast<uint8_t>(SettingId::Count) == 55,
               "retired settings ids");
 static_assert(static_cast<uint8_t>(SettingId::DecSteps) == static_cast<uint8_t>(SettingId::RaSteps) + 7
                   && static_cast<uint8_t>(SettingId::AzCurrent) == static_cast<uint8_t>(SettingId::DecSteps) + 7

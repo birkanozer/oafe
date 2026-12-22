@@ -18,6 +18,7 @@ autofocus, optics presets) have their own page: [Camera and Imaging](Camera-and-
 - [Point](#point)
 - [Adjust](#adjust)
   - [Align](#align)
+  - [Mount check](#mount-check)
 - [Camera](#camera)
 - [Images](#images)
 - [Settings > Setup](#settings--setup)
@@ -180,9 +181,10 @@ the Coordinates and Catalog boxes; the page goes on below it, scrolled one scree
 
 ## Adjust
 
-Adjust sets the mount up: three tabs, **Step** (exact moves), **Hold** (press to move) and **Align** (the automatic
-alignment, below). Step and Hold share one **Speed** bar; the **Home** buttons (Go home, Set home for all) sit right under
-the three tabs, so they are on the first screen of each.
+Adjust sets the mount up: tabs **Step** (exact moves), **Hold** (press to move), **Align** (the automatic
+alignment, below) and, where the board can measure its motor load, **Check** ([Mount check](#mount-check), below). Step
+and Hold share one **Speed** bar; the **Home** buttons (Go home, Set home for all) sit right under the tabs, so they are
+on the first screen of each.
 Home is the position every axis counts from: set it at the OAE marks (counterweight straight down, the telescope
 along the polar axis, ALT at the polar altitude) with **Set home for all**, after every power-up.
 
@@ -238,6 +240,50 @@ STOP (it ends the job); locking the phone, switching apps or closing the page en
 or Hold included, leaves the run going (STOP stays docked on every page; a hand move then ends it: Iris sees a client
 move).
 
+### Mount check
+
+**Experimental.** A belt that is too loose skips teeth; one that is too tight, or a binding gear, makes a motor skip
+steps. Both otherwise show up only as bad pointing or guiding. The check measures the load on the RA and DEC motors
+(the drivers' StallGuard reading): it moves RA, then DEC, a little over 2° and back, in about 20 seconds. Keep a hand on
+**STOP**, which ends it at once. The limits are provisional. The tab is there only with a board whose drivers can report
+their load.
+
+| A normal run | Scrolled: the graphs |
+| --- | --- |
+| ![Adjust Check: Run the check, the RA verdict](images/web-03-adjust-10-check.png) | ![The RA and DEC load graphs](images/web-03-adjust-10-check-2.png) |
+
+1. Set the mount up well, set home at the OAE marks and **Run the check** (it needs control of the mount, like every
+   move).
+2. **Save as baseline**: from now on each run says how the load compares with it (the run you saved reads **this is
+   the baseline**). It is saved once the mount stands still. The baseline holds for one supply voltage, and changing a
+   motor's Current, Steps or Invert row clears it. A baseline saved on the LCD has no dotted line on the graph.
+3. Run it again whenever you like, or tick **Check after every automatic alignment** (off by default: it moves the mount
+   after Align).
+
+| Shown | Meaning |
+| --- | --- |
+| **normal**, **high load**, **low load** | Each axis against the baseline, with the percent per direction (+ = more load). More than 20 % is high or low. |
+| **near stall** | The motor is close to stopping, baseline or not. Something may bind. |
+| **no baseline**, **profile only** | Nothing to compare with yet, or the run was not at home: the numbers and graphs only. |
+| Tension advice | Only at home with home set. It says what it may be: too tight or binding, too loose, lighter than the baseline, DEC gear slack grown. |
+| Balance | Only in the balance pose: RA turned 60° to 120° from home (for DEC also the tube within 30° of horizontal). Outside it the card says how to get there. It names the heavier side and needs no baseline. |
+| Graph | Both directions along the move (+ solid, − dashed), the baseline dotted, up = more load; binding spots are marked and listed in degrees from the start. |
+
+**One run is not proof**, and the limits are not yet tried against a real belt. Before changing anything, run the check
+once more; if the result stays, check the belt by hand.
+
+![A tight RA belt with a binding spot](images/web-03-adjust-11-check-tight.png)
+
+![A run in the balance pose with no baseline yet: profile only, and the heavier side](images/web-03-adjust-12-check-no-baseline.png)
+
+![The end of the tab: the baseline, the setting, Last checks](images/web-03-adjust-10-check-3.png)
+
+Under **Last checks** the page lists the last runs (from the phone, after an alignment or from the LCD). Iris also writes
+each run to `OAC/NIGHTS/<night>/MOUNT.txt` on the card. While guiding, an RA error that repeats with a period puts a line
+on the Camera page's Guiding card with a link to this tab:
+
+![Guiding card with the mount check hint](images/web-04-camera-09-guiding-mount-hint.png)
+
 ## Camera
 
 | Camera, first screen | Scrolled: Start, Advanced, Framing, Autofocus | Scrolled: Last stack | Scrolled: Sky test, Measure sky, Guiding | Scrolled: the end of Guiding |
@@ -267,10 +313,10 @@ beside them, paged, with downloads, Stack again and Delete: [Images and Sessions
 | **Clock** | Whether the mount knows the date and time ("Set from the phone", "not set", or how far off it is). GoTo needs it. |
 | Local time, **UTC offset** | The mount's local time and time zone (whole hours). |
 | **Latitude**, **Polar alt**, **Longitude** | The site stored in the mount; Polar alt = the latitude without its sign, the elevation the polar axis must have. |
-| **Elevation (phone only)** | Height from the phone's GPS; it stays on the phone. When the new site comes with no elevation, the confirmation card says so and Apply clears the stored one (the row shows a dash). |
+| **Elevation (phone only)** | Height from the phone's GPS; it stays on the phone. When the new site comes with no elevation, the confirm window says so and Apply clears the stored one (the row shows a dash). |
 | **Set clock from phone** | Sends the phone's date, time and time zone. |
-| **Use phone location** | The browser asks once for the phone's location (allow it for this page) and the page sends it to Iris, nowhere else; it needs no internet. If it says location is blocked, allow it in the browser's site settings; if it finds no position, try outdoors, or type the site. |
-| **Latitude**, **Longitude** (typed), **Use typed site** | Without internet type the site: decimal degrees (a decimal comma works too: `41,0082`), north and east positive, or add N/S, E/W. The board keeps the last one, but after every power-up GoTo and tracking wait until the site is sent again (this button or **Use phone location**). A confirm card shows before it is applied. |
+| **Use phone location** | The browser asks once for the phone's location (allow it for this page). A window then shows the position to confirm; the page sends it to Iris, nowhere else, and needs no internet. If it says location is blocked, allow it in the browser's site settings; if it finds no position, try outdoors, or type the site. |
+| **Latitude**, **Longitude** (typed), **Use typed site** | Without internet type the site: decimal degrees (a decimal comma works too: `41,0082`), north and east positive, or add N/S, E/W. The board keeps the last one, but after every power-up GoTo and tracking wait until the site is sent again (this button or **Use phone location**). A window asks before it is applied. |
 
 ## Settings > Mount
 

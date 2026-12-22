@@ -92,6 +92,7 @@ const char *kindName(Kind k)
     case Kind::Motus: return "motus";
     case Kind::All: return "all";
     case Kind::Catalog: return "catalog";
+    case Kind::Check: return "check";
     }
     return "light";
 }
@@ -108,6 +109,7 @@ bool running(const Inputs &in, Kind k)
     case Kind::All: return is(in.all, "checking") || is(in.all, "running");
     case Kind::Catalog:
         return in.cat == catapi::Phase::Upload;
+    case Kind::Check: return in.check;
     }
     return false;
 }
@@ -120,7 +122,8 @@ Verdict cancelVerdict(const Inputs &in, Kind k)
     {
     case Kind::Light:
     case Kind::Dark:
-    case Kind::Restack: return Verdict::Ok;
+    case Kind::Restack:
+    case Kind::Check: return Verdict::Ok;
     case Kind::Iris: return in.iris == updapi::Phase::Downloading && in.irisGot == 0 ? Verdict::Ok : Verdict::NotNow;
     case Kind::Motus: return motusBeforeLoader(in.motus) ? Verdict::Ok : Verdict::NotNow;
     case Kind::All: return is(in.all, "checking") || is(in.allStep, "motus") ? Verdict::Ok : Verdict::NotNow;
@@ -183,6 +186,8 @@ bool toJson(const Inputs &in, char *out, size_t cap)
     }
     if (running(in, Kind::Catalog))
         job(Kind::Catalog, catapi::phaseName(in.cat), "", -1);
+    if (running(in, Kind::Check))
+        job(Kind::Check, "running", "", -1);
     add("%s", "]}");
     return ok;
 }

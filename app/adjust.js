@@ -1,4 +1,5 @@
-// Adjust: sub-tabs Step (exact moves), Hold (press to move) and Align (the automatic alignment, solve.js: emit "adsub"),
+// Adjust: sub-tabs Step (exact moves), Hold (press to move), Align (the automatic alignment, solve.js: emit "adsub") and
+// Check (the motor load check, mntcheck.js),
 // one speed bar for Step and Hold, Go home and Set home.
 // Step: axis tabs, the LCD's angle step lists (:XCI) moved by :XCM at the bar's rate (a v0.19 Motus: its :XCA step lists
 // and :MX), the position from home (:GX#, :XGAA#), Set home for the axis (:XHP<id>#) and Iris focuser's rows (taps
@@ -12,7 +13,7 @@ import { $, S, L, lockText, on, emit, ask, el, fetchApi, getJson, postJson } fro
 import { pushed, wantPush } from "./push.js";
 import { autofocusView } from "./cam.js";
 import { getOptics } from "./optics.js";
-import { watching } from "./prime.js";
+import { watching, refusedText } from "./prime.js";
 import { parseXci, sizeText, offText, parseGx, parseAa, stepsToDeg, stepCmd, holdPlan, PAD, raCounterSign } from "./axes.js";
 
 const ORDER = [0, 1, 2, 4, 3]; // display order RA DEC AZ ALT Focus; ids are the firmware's (docs/lx200-extensions.md)
@@ -86,7 +87,7 @@ const renderAll = () => {
 export const adjustSub = () => sub;
 function renderAdjust() {
   if (S.page !== "adjust") return;
-  $("adRateBox").hidden = sub === "align"; // the speed bar is Step's and Hold's
+  $("adRateBox").hidden = sub !== "step" && sub !== "hold"; // the speed bar is Step's and Hold's
   for (const b of $("adSub").children) {
     b.classList.toggle("on", b.dataset.sub === sub);
     b.setAttribute("aria-pressed", String(b.dataset.sub === sub));
@@ -130,16 +131,17 @@ function renderAdjust() {
   $("adHomeLock").textContent = hl;
   $("adSetAll").disabled = !link.up || !L.idle();
 }
-for (const b of $("adSub").children)
-  b.onclick = () => {
-    release();
-    sub = b.dataset.sub;
-    say("");
-    renderAdjust();
-    emit("adsub", sub);
-  };
+export function adjustGo(s) {
+  release();
+  sub = s;
+  say("");
+  renderAdjust();
+  emit("adsub", sub);
+}
+for (const b of $("adSub").children) b.onclick = () => adjustGo(b.dataset.sub);
+on("adgo", adjustGo); // the Camera page's link to Check (guide.js)
 
-const say = (k, ...a) => ($("adMsg").textContent = k ? t(k, ...a) : "");
+const say = (k, ...a) => ($("adMsg").textContent = k === "refused" ? refusedText() : k ? t(k, ...a) : "");
 
 async function step(sg) {
   const l = list();

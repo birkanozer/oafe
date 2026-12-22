@@ -122,6 +122,10 @@ constexpr Entry kTable[] = {
                                 // step counters, no motor
     {"XHP", Shape::Hash},       // :XHP<id># / :XHPA# set home per axis (v0.20, MeadeParserUi.cpp): "1#" done, "0#" refused
                                 // or malformed. Not motion: zeroes counters (Iris's focus zero is queued, as the LCD's)
+    {"XK", Shape::Hash},        // :XKR# :XKP<R|D><+|-># :XKB# the load check's result, a leg's profile, "save as baseline" (m20,
+                                // docs/lx200-extensions.md): not motion. "#" with no driver UART; an older Motus is silent (one
+                                // reply cap: hw/Solve asks twice at most)
+    {"XKS", Shape::Hash, kMove},  // :XKS<1|2|3># load check start: "1#" / "0#" refused. RA and DEC turn a few degrees and back
     {"XL", Shape::Hash},        // hpp:707-767 upstream's digital level, never built on the OAC boards: every :XL... gets
                                 // "0#" (Extra.cpp handleExtraLevelLeaf, no USE_GYRO_LEVEL). OAC's own level leaves
                                 // (:XLGS, :XLH, :XLA, :XLR, :XLD, :XLC) were removed in v0.19: nothing here moves

@@ -176,6 +176,7 @@ TEST(SdCheckTest, NightSkyLogIsOurs)
     FakeFs fs;
     oursOnly(fs);
     fs.file(kN5 + "/SKY.txt");
+    fs.file(kN5 + "/MOUNT.txt");
     const Report r = check(fs, "/sd");
     EXPECT_FALSE(r.unknown);
     EXPECT_EQ(r.strangers, 0);
@@ -303,6 +304,7 @@ TEST(SdCheckTest, AnythingIrisDoesNotMakeIsAStranger)
         {"/sd/OAC/NIGHTS/2026-12-05/DARKRUNS/darks", true},
         {"/sd/OAC/NIGHTS/2026-12-05/SHOTS", true},  // an older Iris's single shots: shots are sessions now
         {"/sd/OAC/NIGHTS/2026-12-05/SKY.txt", true},  // the zenith sky log is a file, never a folder
+        {"/sd/OAC/NIGHTS/2026-12-05/MOUNT.txt", true},  // as the load check's log
         {"/sd/OAC/NIGHTS/2026-12-05/RAWS/SKY.txt", false},  // only beside the night's folders
         {"/sd/OAC/DARKS/sub", true},
         {"/sd/OAC/DARKS/x.png", false},

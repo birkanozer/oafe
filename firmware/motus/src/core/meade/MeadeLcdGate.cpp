@@ -22,7 +22,7 @@ LcdGate lcdGate(char family, const char *p)
                 return parseDecimal(p + 2) != 0.0f ? LcdGate::Silent : LcdGate::Pass;
             if (p[0] == 'S' && p[1] == 'M' && p[2] == '1')  // arming a manual run would stop the LCD's move: a start, not a STOP
                 return LcdGate::Silent;
-            return p[0] == 'C' && (p[1] == 'M' || p[1] == 'R') ? LcdGate::ZeroHash : LcdGate::Pass;
+            return (p[0] == 'C' && (p[1] == 'M' || p[1] == 'R')) || (p[0] == 'K' && p[1] == 'S') ? LcdGate::ZeroHash : LcdGate::Pass;
         case 'h':
             return (p[0] == 'F' || p[0] == 'P') && p[1] == '\0' ? LcdGate::Silent : LcdGate::Pass;
         case 'F':

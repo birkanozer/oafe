@@ -913,6 +913,30 @@ class IMeadeExtraHandlers
         (void) out;
         return false;
     }
+
+    // ---- The load check (:XK, OAC m20; core/LoadCheck, docs/lx200-extensions.md) --------
+    /** @brief `:XKS<mask>#` — start it, mask 1..3 (checked by the parser). False: refused. */
+    virtual bool onLoadStart(uint8_t mask)
+    {
+        (void) mask;
+        return false;
+    }
+    /** @brief `:XKR#` — the state and last result, 15 fields; "" on a board that cannot do it. */
+    virtual const char *onLoadResult()
+    {
+        return "";
+    }
+    /** @brief `:XKP<R|D><+|->#` — one leg's profile: 0 RA +, 1 RA -, 2 DEC +, 3 DEC -; "" as above. */
+    virtual const char *onLoadProfile(uint8_t leg)
+    {
+        (void) leg;
+        return "";
+    }
+    /** @brief `:XKB#` — the last run becomes the baseline. False: refused. */
+    virtual bool onLoadSave()
+    {
+        return false;
+    }
 };
 
 /**

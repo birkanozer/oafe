@@ -84,7 +84,7 @@ bool watchCmd(const char *cmd, size_t len)
         return false;
     const char *b = cmd + 1;  // after ':'
     const size_t n = len - 1;
-    static const char *const kReads[] = {"G", "XU", "XG", "XCN#", "XCL", "XCG", "XCA", "XCD", "XCI", "FB#", "Fp#", "D#"};
+    static const char *const kReads[] = {"G", "XU", "XG", "XCN#", "XCL", "XCG", "XCA", "XCD", "XCI", "XKR#", "XKP", "FB#", "Fp#", "D#"};
     for (const char *r : kReads)
     {
         const size_t k = std::strlen(r);

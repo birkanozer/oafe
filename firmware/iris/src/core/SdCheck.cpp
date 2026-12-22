@@ -147,7 +147,7 @@ void scanNight(Fs &fs, const std::string &root, const std::string &rel, Report &
         if (enough(r))
             return;
         const std::string grel = rel + "/" + g.name;
-        if (!g.dir && same(g.name, "SKY.txt"))  // the night's zenith sky log (m27, hw/Solve's Measure sky)
+        if (!g.dir && (same(g.name, "SKY.txt") || same(g.name, "MOUNT.txt")))  // the night's logs: Measure sky (m27), the load check (m20)
             continue;
         const bool stacked = same(g.name, "STACKED"), runs = same(g.name, "RAWS") || same(g.name, "DARKRUNS");
         if (!g.dir || !(stacked || runs))

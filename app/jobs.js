@@ -14,7 +14,7 @@ function chipText(j) {
     case "light": return j.state === "stacking" ? t("jobLightStack") : t("jobLight") + " " + j.done + "/" + j.count;
     case "dark": return t("jobDark") + (j.pairs ? " " + j.pair + "/" + j.pairs : "");
     case "all": return [t("jobAll"), j.steps ? j.step + "/" + j.steps : "", p].filter(Boolean).join(" ");
-    default: return [t({ restack: "jobRestack", iris: "jobIris", motus: "jobMotus", catalog: "jobCatalog" }[j.kind]), p].filter(Boolean).join(" ");
+    default: return [t({ restack: "jobRestack", iris: "jobIris", motus: "jobMotus", catalog: "jobCatalog", check: "jobCheck" }[j.kind]), p].filter(Boolean).join(" ");
   }
 }
 

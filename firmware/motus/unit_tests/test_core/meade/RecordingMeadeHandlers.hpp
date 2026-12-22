@@ -636,6 +636,26 @@ class RecordingMeadeHandlers : public IMeadeHandlers
         rec("onAdjustSteps");
         return "";
     }
+    bool onLoadStart(uint8_t) override
+    {
+        rec("onLoadStart");
+        return false;
+    }
+    const char *onLoadResult() override
+    {
+        rec("onLoadResult");
+        return "";
+    }
+    const char *onLoadProfile(uint8_t) override
+    {
+        rec("onLoadProfile");
+        return "";
+    }
+    bool onLoadSave() override
+    {
+        rec("onLoadSave");
+        return true;
+    }
     const char *onDriverResult(uint8_t) override
     {
         rec("onDriverResult");

@@ -1276,8 +1276,9 @@ bool guideStatusJson(const Guider &g, char *out, size_t cap, const GuideInfo *in
         fin(g.lastHa()), g.nudges(), fin(g.nightUsed()), fin(ln.alt), fin(ln.az));
     if (info)
     {
-        o.f(",\"auto\":{\"state\":\"%s\",\"reason\":\"%s\"},\"position\":\"%s\",\"cals\":{", guideAutoName(info->state),
-            info->reason ? info->reason : "", info->finder ? "finder" : "eyepiece");
+        o.f(",\"mountHint\":\"%s\",\"auto\":{\"state\":\"%s\",\"reason\":\"%s\"},\"position\":\"%s\",\"cals\":{",
+            info->mountHint, guideAutoName(info->state), info->reason ? info->reason : "",
+            info->finder ? "finder" : "eyepiece");
         for (int i = 0; i < 2; ++i)
         {
             const GuidePosCal &pc = info->cal[i];

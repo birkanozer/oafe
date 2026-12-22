@@ -3598,6 +3598,9 @@ void capture(const Job &taken, void (*idle)())
     SessionTail tail{0, q.tzMin, 0, 0, 0, 0, satMax, satFrames};
     if (q.dark || !guide::running() || !guide::rms(tail.rmsRa, tail.rmsDec, tail.rmsTotal, tail.guideN))
         tail.guideN = 0;
+    char check[128];
+    if (!q.dark && headerWritten && guide::mountLine(check, sizeof(check)))
+        appendText(logPath, check);
     guide::sessionEnded();
     portENTER_CRITICAL(&lock);
     const bool stopped = stopReq;

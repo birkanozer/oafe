@@ -23,7 +23,7 @@ enum class LcdGate : uint8_t
     Stop,
     Goto,      // :MS
     Zero,      // :MX<axis>, :MT1, :MAA, :MHR, :MHD
-    ZeroHash,  // :XCM, :XCR
+    ZeroHash,  // :XCM, :XCR, :XKS
     Silent     // :Me/w/n/s, guide pulses, :MAZ, :MAL, :hF, :hP, :FM, :F+, :F-, :XSX, :XSY (not speed 0), :XSM1
 };
 LcdGate lcdGate(char family, const char *payload);

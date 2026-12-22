@@ -50,7 +50,8 @@ HEADERS = json.loads((APP / "headers.json").read_text()) if (APP / "headers.json
 NOPUSH = os.environ.get("MOCK_NOPUSH") == "1"
 PUSH = {"info": "/api/info", "nets": "/api/wifi", "cam": "/api/cam", "ses": "/api/cam/session", "guide": "/api/guide",
         "solve": "/api/cam/solve", "focus": "/api/focus", "af": "/api/focus/auto", "sd": "/api/sd", "cat": "/api/catalog",
-        "mnt": "/api/mount", "jobs": "/api/jobs", "prm": "/api/prime"}
+        "mnt": "/api/mount", "jobs": "/api/jobs", "prm": "/api/prime",
+        "mchk": "/api/mount/check"}
 STATS = {"requests": {}, "open": {}, "opened": {}, "peak": {}, "lx": {}, "seq": []}
 STATS_LOCK = threading.Lock()
 
@@ -129,7 +130,7 @@ API = {
     "/api/cam/solve": {"state": "done", "ra": "05:35:21", "dec": "-05°23′10″", "rot": 12.4, "mirror": False, "scale": 1.431,
                        "rms": 2.1, "dRa": 1.2, "dDec": -0.8, "matched": 18, "stars": 41, "sync": "idle",
                        "polar": "done", "polarAlt": 4.2, "polarAz": -2.6, "polarRun": 1, "altDone": False, "azDone": False},
-    "/api/guide": {"state": "idle", "calibrated": True, "angle": 12, "rateRa": 3.1, "rateDec": 2.9, "backlash": 120,
+    "/api/guide": {"mountHint": "", "state": "idle", "calibrated": True, "angle": 12, "rateRa": 3.1, "rateDec": 2.9, "backlash": 120,
                    "scale": 1.43, "calScale": 1.45, "history": hist, "rms": {"ra": 0.86, "dec": 0.61, "total": 1.05},
                    "last": {"dx": 0.4, "dy": -0.3, "raMs": 120, "decMs": 0, "stars": 9},
                    "period": 4.0,  # the samples' mean spacing (s): the graph's time marks
@@ -156,6 +157,75 @@ API = {
                     "fovW": 1.02, "fovH": 0.76, "fRatio": 9.21, "exitPupil": 1.36, "mag": 56, "trueField": 0.93,
                     "circlePx": 2400, "location": "off", "wbR": 0, "wbB": 0, "warn": []},
 }
+
+
+# Adjust > Check (m20, GET/POST /api/mount/check): /mockcheck?state=<normal|tight|nobase> picks the last run and the
+# baseline; a POST {"start":n} runs 3 s per axis and ends with that state's run, {"base":true} and {"auto":x} act on it.
+def check_leg(sg, seed, spot=None):
+    """One leg's 32 bins as SG/2 in hex: the mean with a small ripple, a low-load reversal, a binding spot at a bin."""
+    v = [sg / 2 + 2.5 * math.sin(i * 0.8 + seed) + (12 if i < 2 else 0) - (14 if spot and abs(i - spot) < 2 else 0)
+         for i in range(32)]
+    return "".join("%02x" % max(0, min(254, round(x))) for x in v)
+
+
+CHECK_UTC = 1796155200  # 2026-12-01 20:00 UTC, the shots' evening
+
+
+def check_run(sg, v, tension, spots=((), ()), bal=(0, 0), bins=(None, None), utc=CHECK_UTC, pos=(0, 0)):
+    return {"utc": utc, "kind": "manual", "ok": True, "why": "", "sg": sg, "v": v, "bal": list(bal), "pos": list(pos),
+            "fpd": [110.1, 125.0], "tension": tension, "spots": [list(x) for x in spots], "slack": [3, 3, 5, 5], "blMs": 420,
+            "tempC": 4, # The - leg runs back over the same place: its bin is mirrored.
+            "prof": [check_leg(sg[i], i, bins[i // 2] and (31 - bins[i // 2] if i % 2 else bins[i // 2])) for i in range(4)]}
+
+
+CHECK_BASE = {"utc": CHECK_UTC - 7 * 86400, "sg": [122.0, 118.0, 71.0, 69.0], "blMs": 400,
+              "prof": [check_leg(x, i) for i, x in enumerate([122, 118, 71, 69])]}
+CHECK_STATES = {
+    "normal": {"base": CHECK_BASE, "last": check_run([119.0, 116.5, 70.0, 68.5], [1, 1], ["ok", "ok"])},
+    "tight": {"base": CHECK_BASE, "last": check_run([84.0, 81.5, 68.0, 70.0], [2, 1], ["tight", "ok"], ([1.4], []),
+                                                    bins=(19, None))},
+    # Away from home in the balance pose: Motus gives "profile only" and judges the balance, never "no baseline" there.
+    "nobase": {"base": None, "last": check_run([121.0, 117.0, 92.0, 56.0], [6, 6], ["none", "none"], bal=(1, 3), pos=(90, 40))},
+}
+
+
+def check_body(name):
+    c = CHECK_STATES[name]
+    older = [dict(c["last"], utc=c["last"]["utc"] - k * 86400, kind=kind) for k, kind in ((1, "align"), (2, "lcd"))]
+    for r in older:
+        del r["prof"]
+    return {"motus": True, "state": "idle", "axis": "", "auto": False, "last": c["last"], "base": c["base"],
+            "runs": [{k: v for k, v in c["last"].items() if k != "prof"}] + older}
+
+
+CHECK = {"name": "normal", "body": check_body("normal"), "t0": 0.0}
+
+
+def check_reset(name="normal"):
+    CHECK.update(name=name, body=check_body(name), t0=0.0)
+
+
+def sim_check():
+    b, el = CHECK["body"], time.time() - CHECK["t0"]
+    if CHECK["t0"] and el < 6:
+        return dict(b, state="run", axis="ra" if el < 3 else "dec")
+    if CHECK["t0"]:
+        CHECK["t0"] = 0.0
+        b["last"] = dict(CHECK_STATES[CHECK["name"]]["last"], utc=int(utcnow().timestamp()))
+        b["runs"] = [{k: v for k, v in b["last"].items() if k != "prof"}] + b["runs"][:13]
+    return b
+
+
+def check_post(body):
+    b = CHECK["body"]
+    if body.get("start"):
+        CHECK["t0"] = time.time()
+    elif body.get("base"):
+        b["base"] = {k: b["last"][k] for k in ("utc", "sg", "blMs", "prof")}
+    elif "auto" in body:
+        b["auto"] = bool(body["auto"])
+
+
 STATE = {"overrides": {}}  # /mock?api=/api/x&json=... replaces one reply (a shot of another state)
 INITIAL = json.loads(json.dumps(API))  # what a job's POSTs may change (optics, guide, cam, darks): back after each job
 
@@ -429,6 +499,7 @@ def reset_sim():
     FRAME.update(loop="off", t0=0.0, exp=2.0, gain=8, keep=True, centre=None, slew=0.0, arrived=True, mark="")
     CAL["t"] = 0.0
     PM.update(body=dict(PM_FIT), last=None)
+    check_reset()
     STATE["overrides"].pop("/api/cam/session", None)  # a Moon start's status (sim_post)
     for k in ("/api/optics", "/api/guide", "/api/cam", "/api/cam/darks"):
         API[k] = json.loads(json.dumps(INITIAL[k]))
@@ -451,6 +522,8 @@ def api_body(api):
         return STATE["overrides"][api]
     if api == "/api/guide":
         return sim_guide()
+    if api == "/api/mount/check":
+        return sim_check()
     live = sim_solve() if api == "/api/cam/solve" else sim_af() if api == "/api/focus/auto" else \
         sim_frame() if api == "/api/cam/frame" else None
     body = live if live is not None else API.get(api, {})
@@ -788,6 +861,9 @@ class H(BaseHTTPRequestHandler):
             if "state" in q:
                 PM.update(body=dict(PM_STATES[q["state"]]), last=None)
             return self.send(200, json.dumps({"last": PM["last"], "pm": PM["body"]}).encode(), "application/json")
+        if path == "/mockcheck":  # ?state=<CHECK_STATES name>
+            check_reset(dict(p.split("=", 1) for p in query.split("&") if "=" in p).get("state", "normal"))
+            return self.send(200, b"ok", "text/plain")
         if path == "/mockupload":
             if "cut=" in query:
                 UP["cut"] = int(query.split("cut=")[1])
@@ -931,6 +1007,9 @@ class H(BaseHTTPRequestHandler):
         except ValueError:  # not JSON (an upload)
             body = {}
         sim_post(path, body)
+        if path == "/api/mount/check":
+            check_post(body)
+            return self.send(200, b'{"ok":true}', "application/json")
         d = API["/api/cam/darks"]
         if path == "/api/cam/darks" and ("pairs" in body or "frames" in body):  # a list change: 200 with the new state
             d["pairs"] = re.sub(r"\s+", "", body.get("pairs", d["pairs"])) or "10x2,10x4,20x2,20x4,25x2,25x4"

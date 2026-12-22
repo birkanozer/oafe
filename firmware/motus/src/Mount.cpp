@@ -2529,6 +2529,13 @@ void Mount::stopTracking()
 #if OAC_STM32
     _manual.resumed();
 #endif
+#if MOUNT_DRIVER_CHECK
+    if (_loadCheck.running())  // it stopped tracking itself and would bring it back at its end
+    {
+        _compensateForTrackerOff   = false;
+        _suppressTrackingOnArrival = true;
+    }
+#endif
 }
 
 void Mount::suppressTrackingOnArrival()
@@ -2621,6 +2628,10 @@ Mount::CheckAxis Mount::checkAxis(uint8_t axis) const
 
 void Mount::startDriverCheck()
 {
+    if (_loadCheck.running())
+    {
+        return;
+    }
     _drvStop = false;
     _drvCheck.start();
 }
@@ -2753,6 +2764,166 @@ int32_t Mount::testSteps(uint8_t axis)  // the sequencer calls it as each axis b
     const CheckAxis a = checkAxis(axis);
     _drvTarget        = INT32_MIN;  // no own move on this axis yet: any motion on it is foreign
     return a.drv == nullptr ? 0 : kCheckFullSteps * a.microsteps;
+}
+
+/////////////////////////////////
+//
+// Load check (m20, core/LoadCheck.hpp). Axis ids 0 RA, 1 DEC; the + direction as on every surface (RA + east).
+//
+/////////////////////////////////
+static constexpr float loadSpeed(int32_t microsteps)
+{
+    return static_cast<float>(core::kLoadFullStepsPerSec * microsteps);
+}
+
+bool Mount::startLoadCheck(uint8_t mask)
+{
+    if (mask < 1 || mask > 3 || _loadCheck.running() || _drvCheck.running() || _drvRestore != 0xFF || _driverFault != 0
+        || ((mask & 1) && checkAxis(0).drv == nullptr) || ((mask & 2) && checkAxis(1).drv == nullptr))
+    {
+        return false;
+    }
+    stopGuiding();
+    const float raDeg = core::raFromHomeDeg(inNorthernHemisphere, _stepperRA->currentPosition() / _stepsPerRADegree, getTrackedHours());
+    const float decDeg = _stepperDEC->currentPosition() / _stepsPerDECDegree;
+    const float latDeg = latitude().getTotalSeconds() / 3600.0f;
+    core::LoadStart at = core::loadStart((_homeSet & 3) == 3, raDeg, decDeg, latDeg, inNorthernHemisphere);
+    at.fpd[0]          = static_cast<uint16_t>(lroundf(10.0f * _stepsPerRADegree / RA_SLEW_MICROSTEPPING));
+    at.fpd[1]          = static_cast<uint16_t>(lroundf(10.0f * _stepsPerDECDegree / DEC_SLEW_MICROSTEPPING));
+    at.supply          = _supplyVolts;
+    // The whole run is one step move (moveStepperBy): tracking stops here for DEC too, loop() holds the arrival, which
+    // catches it up and resumes it, until the check is over. shortcut: that catch-up blocks loop() (0.8 s after 19 s) and a
+    // STOP waits for it, as after every GoTo; to split it, see BACKLOG.
+    _suppressTrackingOnArrival = !moveResumesTracking();
+    _stepRun                   = core::ManualSlewGate::stepRunStarts(isSlewingRAorDEC(), _stepRun);
+    if (isSlewingTRK())
+    {
+        stopSlewing(TRACKING);
+        _trackerStoppedAt        = millis();
+        _compensateForTrackerOff = true;
+    }
+    setStatusFlag(STATUS_SLEWING | STATUS_SLEWING_TO_TARGET);
+    _stepperWasRunning = true;
+    _drvStop           = false;
+    return _loadCheck.start(mask, at);
+}
+
+// From loop() only, as driverCheckLoop().
+void Mount::loadCheckLoop()
+{
+    if (!_loadCheck.running())
+    {
+        return;
+    }
+    if (_drvStop)
+    {
+        _loadCheck.cancel('s', *this, millis());
+    }
+    // Not TRK's isRunning(): stopped by the start, it keeps a speed until the arrival.
+    bool foreign = FINE_ANY()
+                   || (_mountStatus
+                       & (STATUS_TRACKING | STATUS_GUIDE_PULSE | STATUS_SLEWING_MANUAL | STATUS_PARKING | STATUS_PARKING_POS
+                          | STATUS_FINDING_HOME));
+    #if FOCUS_STEPPER_TYPE != STEPPER_TYPE_NONE
+    foreign = foreign || _stepperFocus->isRunning();
+    #endif
+    #if AZ_STEPPER_TYPE != STEPPER_TYPE_NONE
+    foreign = foreign || _stepperAZ->isRunning();
+    #endif
+    #if ALT_STEPPER_TYPE != STEPPER_TYPE_NONE
+    foreign = foreign || _stepperALT->isRunning();
+    #endif
+    for (uint8_t ax = 0; ax < 2; ++ax)
+    {
+        AccelStepper *s = ax == 0 ? _stepperRA : _stepperDEC;
+        const bool mine = ax == _loadCheck.axis();
+        foreign         = foreign || (mine ? _loadMotor.foreign(*s) : s->isRunning());
+    }
+    if (foreign)
+    {
+        _loadCheck.cancel('m', *this, millis());  // no effect after a STOP: the first reason stays
+    }
+    _loadCheck.step(*this, millis());
+}
+
+bool Mount::readLoad(uint8_t axis, uint16_t &sg)
+{
+    TMC2209Stepper *d = checkAxis(axis).drv;
+    sg                = d->SG_RESULT();
+    return !d->CRCerror;
+}
+
+void Mount::setLoadChopper(uint8_t axis, bool test)
+{
+    const CheckAxis a = checkAxis(axis);
+    if (test)
+    {
+        _loadMotor.take(*a.stepper);
+    }
+    else
+    {
+        _loadMotor.release(*a.stepper, _angleSpeed[axis]);
+    }
+    a.drv->en_spreadCycle(test ? false : a.spreadCycle);
+}
+
+void Mount::setLoadThreshold(uint8_t axis, bool test)
+{
+    checkAxis(axis).drv->TPWMTHRS(test ? 0 : TMC_TPWMTHRS);  // 0: stealthChop at every speed
+}
+
+// It may stay in stealthChop at slew speed and lose steps: no GoTo until a restart has set the driver up again.
+void Mount::restoreFailed(uint8_t axis)
+{
+    if (_driverFault == 0)
+    {
+        _driverFault = axis + 1;  // as testUART finds it at boot
+    }
+}
+
+// Checked before anything moves: past the RA ring end or a DEC limit the leg does not start (moveStepperBy would run into
+// the first and clamp at the second). A leg from outside one does not start either: the way back would be refused.
+bool Mount::startLeg(uint8_t axis, int dir)
+{
+    const CheckAxis a = checkAxis(axis);
+    const long base   = stepMoveBase(a.stepper);
+    const long sign   = axis == 0 ? core::raCounterSign(inNorthernHemisphere) : 1;
+    if (dir > 0)
+    {
+        _loadStart = base;
+    }
+    const long steps  = dir > 0 ? sign * core::kLoadLegSteps * a.microsteps : _loadStart - base;
+    const long target = base + steps;
+    const auto inDec   = [this](long p) {
+        return (_decUpperLimit == 0 || p <= _decUpperLimit) && (_decLowerLimit == 0 || p >= _decLowerLimit);
+    };
+    const bool allowed = axis == 0 ? raStepMoveAllowed(0) && raStepMoveAllowed(steps) : inDec(base) && inDec(target);
+    if (!allowed)
+    {
+        return false;
+    }
+    const bool pending = _homeReferencePending;  // an out-and-back is not a locate
+    _loadMotor.slow(*a.stepper, loadSpeed(a.microsteps));
+    _loadFrom = a.stepper->currentPosition();
+    moveStepperBy(axis == 0 ? RA_STEPS : DEC_STEPS, steps);
+    _homeReferencePending = pending;
+    _loadMotor.aimed(*a.stepper);
+    return a.stepper->isRunning();
+}
+
+void Mount::stopLeg(uint8_t axis)
+{
+    AccelStepper *s = checkAxis(axis).stepper;
+    if (s->isRunning() && _loadMotor.aims(*s) && !_slewingToHome)
+    {
+        s->stop();
+    }
+}
+
+int32_t Mount::legSteps(uint8_t axis)
+{
+    const CheckAxis a = checkAxis(axis);
+    return labs(a.stepper->currentPosition() - _loadFrom) / a.microsteps;
 }
 #endif
 
@@ -4526,6 +4697,10 @@ void Mount::loop()
 #endif
 #if MOUNT_DRIVER_CHECK
     driverCheckLoop();  // before the guiding early return below
+    loadCheckLoop();
+    const bool checkHolds = _loadCheck.running();  // its legs are one move: no arrival (tracking back on) between them
+#else
+    const bool checkHolds = false;
 #endif
 
     if (_parkPending && !_stepperRA->isRunning() && !_stepperDEC->isRunning() && !FINE_RUNNING(0) && !FINE_RUNNING(1))
@@ -4627,7 +4802,7 @@ void Mount::loop()
         raStillRunning = true;
     }
 
-    if (raStillRunning || decStillRunning)
+    if (raStillRunning || decStillRunning || checkHolds)
     {
         displayStepperPositionThrottled();
     }
@@ -4854,7 +5029,7 @@ void Mount::loop()
     _decEndSwitch->checkSwitchState();
 #endif
 
-    _stepperWasRunning = raStillRunning || decStillRunning;
+    _stepperWasRunning = raStillRunning || decStillRunning || checkHolds;
 #if INFO_DISPLAY_TYPE != INFO_DISPLAY_TYPE_NONE
     updateInfoDisplay();
 #endif

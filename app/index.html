@@ -93,11 +93,12 @@
   </section>
 
   <section data-page="adjust">
-    <!-- Sub-tabs (adjust.js): Step (exact moves), Hold (press to move) and Align (the automatic alignment, solve.js). -->
+    <!-- Sub-tabs (adjust.js): Step (exact moves), Hold (press to move), Align (solve.js) and Check (mntcheck.js). -->
     <div class="tabs" id="adSub">
       <button type="button" data-sub="step" data-t="adTabStep"></button>
       <button type="button" data-sub="hold" data-t="adTabHold"></button>
       <button type="button" data-sub="align" data-t="pAlign"></button>
+      <button type="button" data-sub="check" data-t="adTabCheck" id="adCheckTab" hidden></button>
     </div>
     <p id="adLock" class="warn"></p>
     <h2 data-t="alHome" data-help="help_alHome"></h2>
@@ -203,6 +204,22 @@
       <button id="slvUseScale" data-help="help_slvUseScale" type="button" hidden></button>
       <p id="slvAdvMsg" class="msg" role="status"></p>
       </details>
+    </div>
+    <!-- Check (mntcheck.js): the motor load check of RA and DEC. -->
+    <div data-sub="check" hidden>
+      <h2 data-t="mcTitle" data-help="help_mcTitle"></h2>
+      <p data-t="mcIntro"></p>
+      <div class="row"><button id="mcRun" type="button" data-t="mcRun"></button></div>
+      <progress id="mcBar" max="2" value="0" hidden></progress>
+      <p id="mcState" class="hint" role="status"></p>
+      <p id="mcMsg" class="msg" role="status"></p>
+      <p id="mcLast" class="hint"></p>
+      <div id="mcAxes"></div>
+      <p id="mcBase" class="hint" data-help="help_mcSave"></p>
+      <div class="row"><button id="mcSave" type="button" data-t="mcSave"></button></div>
+      <label class="inline"><input id="mcAuto" type="checkbox" data-help="help_mcAuto"> <span data-t="mcAuto"></span></label>
+      <h2 id="mcHistT" data-t="mcHist" hidden></h2>
+      <ul id="mcHist" class="list mcHist" hidden></ul>
     </div>
     <div id="adRateBox">
       <h2 data-t="adSpeed" data-help="help_rate"></h2>
@@ -333,6 +350,7 @@
         <p class="hint" data-help="help_gdGraph"><span data-t="gdLegend"></span> <span id="gdScale"></span></p>
         <label class="inline"><input id="gdPfix" data-help="help_gdPfix" type="checkbox"> <span data-t="gdPfix"></span></label>
         <p id="gdDrift" class="hint" role="status"></p>
+        <p id="gdMount" class="warn" hidden><span id="gdMountText"></span> <a id="gdMountGo" href="#adjust" data-t="gdMountGo"></a></p>
         <p id="gdMsg" class="msg" role="status"></p>
       </div>
     </div>
@@ -384,13 +402,6 @@
         <label><span data-t="suLon"></span><input id="suLon" data-help="help_suLon" autocapitalize="none" spellcheck="false" placeholder="28.9784"></label>
         <button type="submit" data-t="suTyped"></button>
       </form>
-      <div id="suConfirm" class="card" hidden>
-        <p id="suAsk"></p>
-        <div class="row">
-          <button id="suYes" type="button" data-t="apply"></button>
-          <button id="suNo" type="button" data-t="cancel"></button>
-        </div>
-      </div>
       <p id="suMsg" class="msg" role="status"></p>
     </div>
 

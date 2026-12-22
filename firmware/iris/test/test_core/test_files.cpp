@@ -50,13 +50,14 @@ TEST(FilesTest, Files)
                           "OAC/NIGHTS/NODATE/DARKRUNS/S0001_1s_x1_n1/0001.fits", "OAC/DARKS/20s_x2.fits",
                           "OAC/DARKS/20s_x2.txt", "OAC/BACKUP/motus-settings-20261201-213000.json",
                           "OAC/FIRMWARE/motus-robin_e3-firmware.bin", "OAC/FIRMWARE/motus-robin_e3-firmware.bin.sig",
-                          "OAC/NIGHTS/2026-12-05/SKY.txt", "OAC/NIGHTS/NODATE/SKY.txt"})
+                          "OAC/NIGHTS/2026-12-05/SKY.txt", "OAC/NIGHTS/NODATE/SKY.txt",
+                          "OAC/NIGHTS/2026-12-05/MOUNT.txt"})
         EXPECT_TRUE(fileOk(p)) << p;
     for (const char *p : {"OAC/DARKS/../NIGHTS/x.jpg", "OAC/DARKS/a/b.fits", "/OAC/DARKS/x.fits", "OAC/DARKS/.jpg",
                           "OAC/DARKS/a b.fits", "OAC/DARKS/x..fits", "OAC/DARKS/x.", "OAC/DARKS/", "OAC/DARKS",
                           "x.jpg", "OAC/CATALOG/stars.bin", "OAC/boot-check.txt", "DCIM/OAE_0001.jpg",
                           "OAC/STACK/x_stack.jpg", "OAC/NIGHTS/2026-12-05/x.jpg", "OAC/NIGHTS/x.jpg",
-                          "OAC/NIGHTS/SKY.txt", "OAC/NIGHTS/2026-12-05/sky.txt",
+                          "OAC/NIGHTS/SKY.txt", "OAC/NIGHTS/2026-12-05/sky.txt", "OAC/NIGHTS/MOUNT.txt",
                           "OAC/NIGHTS/2026-12-05/SHOTS/213012_SHOT.jpg", "OAC/NIGHTS/2026-12-05/SHOTS/shots.txt",
                           "OAC/NIGHTS/2026-12-05/RAWS/213000_M42_20s_x2_n20/a/b.fits", "", "OAC/DARKS/x\\y.fits"})
         EXPECT_FALSE(fileOk(p)) << p;

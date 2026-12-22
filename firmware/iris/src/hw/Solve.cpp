@@ -3,12 +3,14 @@
 
 #include <Arduino.h>
 #include <Preferences.h>
+#include <dirent.h>
 #include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
 #include <sys/stat.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstdio>
@@ -18,6 +20,7 @@
 #include "IrisConfig.hpp"
 #include "core/Frame.hpp"
 #include "core/Lease.hpp"
+#include "core/MountCheck.hpp"
 #include "core/Nights.hpp"
 #include "core/ReplyShape.hpp"
 #include "core/MotusFw.hpp"
@@ -28,6 +31,7 @@
 #include "hw/Autofocus.hpp"
 #include "hw/Bench.hpp"
 #include "hw/Cam.hpp"
+#include "hw/CamTemp.hpp"
 #include "hw/Catalog.hpp"
 #include "hw/Darks.hpp"
 #include "hw/Frame.hpp"
@@ -64,6 +68,7 @@ enum class Kind : uint8_t
     Step,   // a nudge of the Frame page (:XCM, core/Frame frameNudgeCmd): nothing in the solve status
     Sky,    // the sky meter's frame (m18, sky()): nothing in the solve status
     Zenith, // Measure sky (m27, runZenith): the zenith GoTo, one frame measured, SKY.txt, the return
+    Check,  // the mount's load check (m20, loadCheck): Motus moves, nothing in the solve status
 };
 struct Job
 {
@@ -84,6 +89,8 @@ struct Job
     bool fromFrame;
     uint32_t freshMs;
     int axis, sign;  // Step
+    int mask;        // Check: 1 RA, 2 DEC, 3 both
+    uint32_t stops, lcd;  // dstops and dlcd when queued: an LCD STOP or move since then drops the run's moves
     DarkPair zen;    // Zenith: the exposure (core/Zenith zenithPreset)
 };
 
@@ -170,11 +177,55 @@ const char *skyErr   = nullptr;
 SemaphoreHandle_t skySem = nullptr;
 float *expLum = nullptr;  // a sky frame's luminance cells from the camera task (exposureDone), until skyFrame takes them
 ZenithStatus zst;          // Measure sky: GET /api/sky/zenith
+// The mount's load check (m20, core/MountCheck): what the loop, httpd and the task share.
+bool mcRowsDue    = true;   // the baseline rows are read again (loadRows): at boot, after a run or a save, while a page looks
+uint32_t mcRowsMs = 0;      // when they were
+bool mcBaseErr    = false;  // the last save was refused, by Motus or as another run's (until the next run or save)
+int mcHas         = -1;     // Motus has :XK: 1 yes, 0 no ("#", or silent twice), -1 not known yet
+bool mcDue        = true;   // the task reads :XKR# (mcTake) when the mount rests: at boot, after a state 3, after our own run
+bool mcFirst      = true;   // the next :XKR# only tells the seq (a run from before Iris's or Motus's boot is not ours to log)
+bool mcMoved      = false;  // :XU# state 3 seen (a step move, a jog, a check): the end of it makes mcDue
+bool mcRunning    = false;  // a check of ours runs or is queued (the job, or the one after Align)
+const char *mcAxis = "";    // its axis
+bool mcHome       = false;  // Motus's last run can become the baseline (core loadSavable), and the page shows it
+bool mcBaseAsk    = false;  // POST {"base":true}: :XKB# at the task's next pass
+int mcBaseSeq     = -1;     // the run it means (mcSeq at the POST)
+int mcSeq         = 0;      // Motus's seq of the last run read
+bool mcAuto       = false;  // the check after Align (NVS "mntauto")
+bool mcAutoStore  = false;  // changed: the task stores it
+uint32_t phoneUtc = 0;      // the last phone time a job came with, at phoneMs: the clock of a run with no SNTP
+uint32_t phoneMs  = 0;
+struct LoadStore  // PSRAM (begin()); mcMtx but for `live` and `line` (the task's, lent to its own SD jobs)
+{
+    LoadRun live;  // Motus's last run
+    char line[kLoadLine];
+    LoadRun parsed;
+    LoadRun last;  // the last run, or why one did not start
+    bool hasLast;
+    LoadBase base;
+    int rows[4];  // Motus's baseline rows
+    LoadRun ring[kLoadRuns];
+    int n, head;  // head: the newest
+};
+LoadStore *mc             = nullptr;
+SemaphoreHandle_t mcMtx   = nullptr;
+struct LoadLock
+{
+    bool ok;
+    explicit LoadLock(TickType_t wait = portMAX_DELAY) : ok(xSemaphoreTake(mcMtx, wait) == pdTRUE) {}
+    ~LoadLock()
+    {
+        if (ok)
+            xSemaphoreGive(mcMtx);
+    }
+    LoadLock(const LoadLock &)            = delete;
+    LoadLock &operator=(const LoadLock &) = delete;
+};
 
 // ---- Task-only state ----
-uint32_t runStops  = 0;  // dstops when the job began
+uint32_t runStops  = 0;  // dstops when the job was queued
 uint32_t readStops = 0;  // dstops as of the last :XU# readXu returned
-uint32_t runLcd    = 0;  // dlcd when the job began
+uint32_t runLcd    = 0;  // dlcd when the job was queued
 uint32_t readLcd   = 0;  // dlcd as of the last :XU# readXu returned
 float nvsScale   = 0;  // arcsec/px of the last good solve, 0 = none
 float nvsDerived = 0;  // the optics' scale when it was stored (hw/Optics), 0 = stored before the optics settings
@@ -195,6 +246,10 @@ uint16_t ptsEpoch = 0;       // the epoch the points were read at: :XPA carries 
 bool pmDirty      = false;   // points changed since the last fit
 oac_pointing::Terms pmSent{};  // what Motus took with its last "1#" to :XPA (valid while pmOn)
 int pmSentSides = 0;
+bool mcShown = false;  // Motus's last run (mcSeq) went to the page: false for one from before Iris's or Motus's boot
+int mcKind = -1;  // the LoadKind of the run we started, -1: none (the next new one is the LCD's or a tool's)
+const char *mcEnd = "lost";  // why ours ended, should Motus have no result of it
+int mcLost = 0;   // :XKR# in a row with no answer
 
 void setState(SolveState s, const char *error = nullptr)
 {
@@ -1023,7 +1078,7 @@ const char *alignGate(uint32_t iv)
     return why;
 }
 
-// Measure sky's gate before its zenith GoTo and its return (m27, core/Zenith zenithMoveGate): as alignGate, but the
+// Measure sky's gate before its zenith GoTo and its return (m27, core/Zenith zenithMoveGate) and the load check's: as alignGate, but the
 // start from idle is allowed; an LCD STOP since the run began (Motus's STOP count) ends it, idle or not.
 const char *zenithGate(uint32_t iv)
 {
@@ -1034,7 +1089,7 @@ const char *zenithGate(uint32_t iv)
         return "stopped";
     const char *why = zenithMoveGate(read, state, movedSince(iv), read && motusStopped(), read && lcdTakenAt(r));
     if (why)
-        blog::printf("zenith: no move (%s, state %d)\n", why, state);
+        blog::printf("solve: no move (%s, state %d)\n", why, state);
     return why;
 }
 
@@ -1217,6 +1272,425 @@ const char *trueHome(const Job &j, uint32_t iv)
     return goHome(iv);
 }
 
+// One line at the end of a night's own log (SKY.txt, MOUNT.txt). The caller holds `line`; false: logged why.
+bool appendNight(uint32_t utc, const char *file, const char *line)
+{
+    struct Log
+    {
+        char dir[40];
+        char path[56];
+        const char *line;
+    } w;
+    nights::Stamp stamp{};
+    if (!nights::stampOf(utc, 0, netview::readSite(), stamp))
+    {
+        blog::printf("%s not written: no clock\n", file);
+        return false;
+    }
+    if (!sd::writable())
+    {
+        blog::printf("%s not written: card %s\n", file, sd::cardError());
+        return false;
+    }
+    w.line = line;
+    std::snprintf(w.dir, sizeof(w.dir), "/sd/OAC/NIGHTS/%s", stamp.night);
+    std::snprintf(w.path, sizeof(w.path), "%s/%s", w.dir, file);
+    const bool ok = sd::job(
+        [](void *p) {
+            auto *l = static_cast<Log *>(p);
+            mkdir(l->dir, 0775);  // the night's first file: its folder (SdCheck makes NIGHTS)
+            FILE *f = std::fopen(l->path, "a");
+            const bool put = f && std::fputs(l->line, f) >= 0;
+            return (f && std::fclose(f) == 0) && put;
+        },
+        &w);
+    blog::printf("%s %s: %.*s\n", w.path + 4, ok ? "appended" : "NOT written",
+                 static_cast<int>(std::min<size_t>(std::strcspn(line, "\n"), 200)), line);  // a load line's profiles stay out of the log
+    return ok;
+}
+
+// ---- The mount's load check (m20, core/MountCheck; plans/m20-mount-check/) ----
+// Motus runs and judges it; every finished run, whoever started it, is read and logged in one place (mcTake).
+
+uint32_t utcNow()  // SNTP, else the last phone time a job came with; 0: no clock (never the build date)
+{
+    const int64_t s = sntp::utcMs() / 1000;
+    if (s >= nights::kClockFrom)
+        return static_cast<uint32_t>(s);
+    portENTER_CRITICAL(&lock);
+    const uint32_t u = phoneUtc ? phoneUtc + (millis() - phoneMs) / 1000 : 0;
+    portEXIT_CRITICAL(&lock);
+    return u;
+}
+
+// The newest guiding calibration's DEC backlash, from the guider's own record (read only).
+Backlash newestBacklash()
+{
+    Backlash b;
+    uint8_t blob[sizeof(GuideStore)];
+    GuideStore g;
+    Preferences prefs;
+    if (!prefs.begin(cfg::kNvsNamespace, true))
+        return b;
+    const size_t n = prefs.getBytesLength("guide");
+    if (n <= sizeof(blob) && prefs.getBytes("guide", blob, n) == n)
+        guideStoreLoad(blob, n, optics::scale(), g);
+    prefs.end();
+    for (const GuidePosCal &p : g.pos)
+        if (p.cal.valid && (b.ms == kLoadNone || p.utc > b.utc))
+            b = Backlash{static_cast<int32_t>(std::lround(p.cal.backlashMs)), p.utc};
+    return b;
+}
+
+void storeBase()  // mc->base to NVS (this task is its only writer)
+{
+    Preferences prefs;
+    const bool ok = prefs.begin(cfg::kNvsNamespace, false) && prefs.putBytes("mntbase", &mc->base, sizeof(mc->base)) == sizeof(mc->base);
+    prefs.end();
+    if (!ok)
+        blog::printf("load check: the baseline was not stored\n");
+}
+
+void pushRun(const LoadRun &r)  // mcMtx held
+{
+    mc->head           = (mc->head + 1) % kLoadRuns;
+    mc->ring[mc->head] = r;
+    mc->n              = mc->n < kLoadRuns ? mc->n + 1 : kLoadRuns;
+}
+
+// The last runs from the card's MOUNT.txt files, once, before the first run of this boot goes into the list.
+// shortcut: only the newest 30 night folders are looked at, raise it if checks get rarer than that.
+void loadHistory()
+{
+    static bool done = false;
+    if (done || !sd::mounted())
+        return;
+    done = true;
+    if (mc->n)  // a card that came later: the list goes on from this boot's runs
+        return;
+    sd::job(
+        [](void *) {
+            constexpr int kNights = 30;
+            char night[kNights][nights::kNightMax];
+            int n = 0;
+            DIR *d = opendir("/sd/OAC/NIGHTS");
+            if (!d)
+                return false;
+            while (const dirent *e = readdir(d))  // the newest, oldest first
+            {
+                const uint32_t key = nights::nightKey(e->d_name);
+                if (!key || e->d_name[0] == 'N' || (n == kNights && key <= nights::nightKey(night[0])))  // NODATE holds none
+                    continue;
+                if (n == kNights)
+                    std::memmove(night[0], night[1], sizeof(night[0]) * static_cast<size_t>(--n));
+                int i = n++;
+                for (; i > 0 && nights::nightKey(night[i - 1]) > key; --i)
+                    std::memcpy(night[i], night[i - 1], sizeof(night[0]));
+                std::snprintf(night[i], sizeof(night[0]), "%.10s", e->d_name);  // YYYY-MM-DD (nightKey checked it)
+            }
+            closedir(d);
+            for (int i = 0; i < n; ++i)
+            {
+                char path[56];
+                std::snprintf(path, sizeof(path), "/sd/OAC/NIGHTS/%s/MOUNT.txt", night[i]);
+                FILE *f = std::fopen(path, "r");
+                while (f && std::fgets(mc->line, sizeof(mc->line), f))
+                    if (loadLineParse(mc->line, mc->parsed))
+                    {
+                        LoadLock l;
+                        pushRun(mc->parsed);
+                    }
+                if (f)
+                    std::fclose(f);
+            }
+            return true;
+        },
+        nullptr);
+    LoadLock l;
+    if (mc->n && !mc->hasLast)
+    {
+        mc->last    = mc->ring[mc->head];
+        mc->hasLast = true;
+    }
+}
+
+// A check that did not start: the page shows why; nothing was measured, so it is no run of the list or the card.
+void noRun(LoadKind kind, const char *why)
+{
+    LoadRun r;
+    r.kind = kind;
+    r.utc  = utcNow();
+    std::snprintf(r.why, sizeof(r.why), "%s", loadWhy(why));
+    LoadLock l;
+    mc->last    = r;
+    mc->hasLast = true;
+}
+
+// Motus's four baseline rows (:XCL). One that is not read keeps all as they were (the next look or run asks again): false.
+bool loadRows()
+{
+    portENTER_CRITICAL(&lock);
+    mcRowsDue = false;
+    mcRowsMs  = millis();
+    portEXIT_CRITICAL(&lock);
+    int rows[4];
+    for (int i = 0; i < 4; ++i)
+    {
+        char q[12], r[96];
+        std::snprintf(q, sizeof(q), ":XCL%d#", kLoadRowId + i);
+        if (!command(q, r, sizeof(r)) || !loadRowParse(r, std::strlen(r), i, rows[i]))
+            return false;
+    }
+    LoadLock l;
+    std::memcpy(mc->rows, rows, sizeof(rows));
+    return true;
+}
+
+// Motus's last run (:XKR#): one Iris has not seen is read whole (:XKP), judged and logged. False: no answer (or a stop).
+// The task, between jobs (mcWork) and at a check's start.
+bool mcTake()
+{
+    char r[96], c[12];
+    LoadReply x;
+    portENTER_CRITICAL(&lock);
+    mcDue = false;  // an :XU# that asks for another read meanwhile is kept
+    portEXIT_CRITICAL(&lock);
+    const bool got = command(":XKR#", r, sizeof(r));
+    if (!got || !lxParseXkr(r, std::strlen(r), x))
+    {
+        const bool none = got && std::strcmp(r, "#") == 0;     // built without it
+        const bool give = none || (!stopped() && ++mcLost >= 2);  // an older Motus is silent, a reply cap each: twice, then never again
+        portENTER_CRITICAL(&lock);
+        if (none || (give && !got && mcHas < 0))
+            mcHas = 0;
+        mcDue = mcDue || !give;  // a stop, or a reply cut on the way: again
+        portEXIT_CRITICAL(&lock);
+        if (give)
+        {
+            mcLost = 0;
+            blog::printf("load check: Motus %s\n", none ? "has none" : got ? "answers :XKR# wrong" : "does not answer :XKR#");
+        }
+        return false;
+    }
+    mcLost = 0;
+    portENTER_CRITICAL(&lock);
+    mcHas            = 1;
+    mcHome           = false;  // until this run's legs are here (`live`)
+    const bool first = mcFirst;
+    if (x.state == 1 || x.state == 2)
+        mcDue = true;  // still going: read again once the mount rests
+    portEXIT_CRITICAL(&lock);
+    if (x.state == 1 || x.state == 2)
+        return true;
+    const bool fresh = x.state != 0 && !first && x.seq != mcSeq;
+    LoadRun &run     = mc->live;
+    if (fresh)
+    {
+        static const char *const kLegs[4] = {"R+", "R-", "D+", "D-"};
+        run   = LoadRun{};
+        run.r = x;
+        for (int i = 0; i < 4; ++i)
+        {
+            std::snprintf(c, sizeof(c), ":XKP%s#", kLegs[i]);
+            for (int t = 0; t < 2 && !(command(c, r, sizeof(r)) && lxParseXkp(r, std::strlen(r), run.leg[i])); ++t)
+            {
+            }  // a reply lost on the way is asked for once more; then the leg stays empty
+            if (stopped())
+            {
+                portENTER_CRITICAL(&lock);
+                mcDue = true;  // the whole run again after this job
+                portEXIT_CRITICAL(&lock);
+                return false;
+            }
+        }
+    }
+    portENTER_CRITICAL(&lock);
+    mcSeq   = x.seq;
+    mcFirst = false;
+    mcShown = mcShown && !fresh && !first;
+    mcHome  = mcShown && loadSavable(x);  // a new one: once the page can see it (a save means the run it shows)
+    portEXIT_CRITICAL(&lock);
+    if (!fresh)
+    {
+        if (mcKind >= 0)  // ours left no result (its start never went out or was lost, or Motus restarted)
+            noRun(static_cast<LoadKind>(mcKind), mcEnd);
+        mcKind = -1;
+        return true;
+    }
+    run.ok   = x.state == 3;
+    run.kind = mcKind < 0 ? LoadKind::Lcd : static_cast<LoadKind>(mcKind);
+    run.utc  = utcNow();
+    run.why[0] = x.why;
+    run.why[1] = '\0';
+    const camtemp::Reading t = camtemp::read();
+    if (t.have)
+        run.temp10 = static_cast<int>(std::lround(t.celsius * 10));
+    mcKind = -1;
+    loadRows();  // what Motus judged it by
+    const Backlash now = newestBacklash();
+    {
+        LoadLock l;
+        loadJudge(run, mc->base, mc->rows, now);
+        pushRun(run);
+        mc->last    = run;
+        mc->hasLast = true;
+    }
+    portENTER_CRITICAL(&lock);
+    mcBaseErr = false;
+    mcShown   = true;
+    mcHome    = loadSavable(x);
+    portEXIT_CRITICAL(&lock);
+    if (loadLine(run, mc->line, sizeof(mc->line)))
+        appendNight(run.utc, "MOUNT.txt", mc->line);
+    return true;
+}
+
+// The check itself: gated as Iris's other moves, then Motus moves RA and DEC out and back on its own (:XKS, ~20 s)
+// and this waits for its end; mcTake reads the result after the job, a stopped one's too. Motus keeps the tracking.
+constexpr uint32_t kLoadCheckMs = 75000;  // four legs at Motus's own 15 s leg timeout, and the settles
+const char *loadCheck(int mask, LoadKind kind, uint32_t iv)
+{
+    guide::yieldNow();  // guiding pauses before the move, its queued pulses go
+    if (!mcTake())      // a run nobody read yet, and the seq before ours
+        return stopped() ? "stopped" : "lost";
+    if (const char *why = zenithGate(iv))
+        return why;
+    if (stopped())
+        return "stopped";
+    char r[96], cmd[8];
+    std::snprintf(cmd, sizeof(cmd), ":XKS%d#", mask);
+    mcKind = static_cast<int>(kind);
+    portENTER_CRITICAL(&lock);
+    mcDue = true;  // whatever comes of it, the result is read after the job
+    portEXIT_CRITICAL(&lock);
+    setTurning(true);  // from here a stop() owes the halt too
+    if (!command(cmd, r, sizeof(r)))
+        return halt(stopped() ? "stopped" : "lost");
+    if (std::strcmp(r, "1#") != 0)  // nothing moves: no halt, it would end the tracking
+    {
+        setTurning(false);
+        mcKind = -1;
+        return refusedWhy("refused");
+    }
+    guide::yieldNow();
+    const uint32_t t0 = millis();
+    for (int lost = 0; lost < 3;)
+    {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        if (stopped())
+            return halt("stopped");
+        if (millis() - t0 > kLoadCheckMs)
+            return halt("lost");
+        LoadReply x;
+        if (!command(":XKR#", r, sizeof(r)) || !lxParseXkr(r, std::strlen(r), x))
+        {
+            ++lost;
+            continue;
+        }
+        lost = 0;
+        if (x.state == 1 || x.state == 2)
+        {
+            portENTER_CRITICAL(&lock);
+            mcAxis = x.state == 1 ? "ra" : "dec";
+            portEXIT_CRITICAL(&lock);
+        }
+        else if (loadEnded(x, mcSeq))  // done, or cancelled (an LCD STOP, a client's move): the reason is in the result
+        {
+            setTurning(false);
+            return nullptr;
+        }
+    }
+    return halt("lost");
+}
+
+void runCheck(int mask, LoadKind kind, uint32_t iv)
+{
+    portENTER_CRITICAL(&lock);
+    mcRunning = true;
+    mcAxis    = "";
+    portEXIT_CRITICAL(&lock);
+    const char *e = loadCheck(mask, kind, iv);
+    blog::printf("load check: %s\n", e ? e : "ended");
+    mcEnd = e ? e : "lost";
+    if (!e)
+        mcTake();  // before the page sees the run end; a stopped one is read after the job (a stopped link sends nothing)
+    else if (mcKind < 0)  // never started: no result of Motus's will tell
+        noRun(kind, e);
+    portENTER_CRITICAL(&lock);
+    mcRunning = false;
+    portEXIT_CRITICAL(&lock);
+}
+
+// The load check's work between jobs: the setting to NVS, a result to read, the baseline asked for.
+void mcWork()
+{
+    if (!mc)
+        return;
+    portENTER_CRITICAL(&lock);
+    const bool idle = !running;
+    if (idle)
+        link.clearStop();  // as pmWork
+    const bool store = mcAutoStore, on = mcAuto;
+    mcAutoStore = false;
+    // Fresh and at rest: Motus may be deaf while it moves or brakes.
+    const bool rest = idle && pmXuState >= 0 && (pmXuState < 2 || pmXuState > 5) && millis() - pmXuMs < 5000;
+    const bool due  = mcDue && mcHas != 0;
+    const bool base = rest && mcBaseAsk;
+    const bool rows = mcRowsDue;
+    portEXIT_CRITICAL(&lock);
+    if (store)
+    {
+        Preferences prefs;
+        if (prefs.begin(cfg::kNvsNamespace, false))
+            prefs.putBool("mntauto", on);
+        prefs.end();
+    }
+    if (idle)
+        loadHistory();
+    if (!rest)
+    {
+        portENTER_CRITICAL(&lock);
+        if (mcBaseAsk)  // a run or another move is going, or Motus is not there: a save never waits for a later run
+        {
+            mcBaseAsk = false;
+            mcBaseErr = true;
+        }
+        portEXIT_CRITICAL(&lock);
+        return;
+    }
+    bool ok = (due || base) && mcTake();
+    portENTER_CRITICAL(&lock);
+    const bool has = mcHas == 1;
+    ok             = ok && mcHome && mcSeq == mcBaseSeq;  // the run the page showed, no newer one
+    portEXIT_CRITICAL(&lock);
+    if (!base)
+    {
+        if (rows && has)
+            loadRows();
+        return;
+    }
+    char r[16];
+    ok = ok && command(":XKB#", r, sizeof(r)) && std::strcmp(r, "1#") == 0;
+    const bool read = has && (loadRows() || loadRows());
+    if (ok && !read)
+        blog::printf("load check: the saved rows were not read: no profile kept with them\n");
+    else if (ok)
+    {
+        const Backlash now = newestBacklash();
+        const uint32_t utc = utcNow();
+        {
+            LoadLock l;
+            loadBaseTake(mc->base, mc->live, mc->rows, utc, now);
+        }
+        storeBase();
+    }
+    blog::printf("load check: baseline %s\n", ok ? "saved" : "NOT saved");
+    portENTER_CRITICAL(&lock);
+    mcBaseAsk = false;
+    mcBaseErr = !ok;
+    portEXIT_CRITICAL(&lock);
+}
+
 void runPolar(const Job &j)
 {
     siteLat = j.req.lat;
@@ -1237,6 +1711,13 @@ void runPolar(const Job &j)
     const char *e = j.kind == Kind::PolarAuto || j.kind == Kind::Align ? autoLoop(j, iv) : measure(j);
     if (!e && j.kind == Kind::Align)
         e = trueHome(j, iv);
+    // The load check after a good alignment, at home and in the same lease (off by default). Its end is its own (last run),
+    // never the alignment's; the status stays at "return" meanwhile: the page knows no later step.
+    portENTER_CRITICAL(&lock);
+    const bool check = !e && j.kind == Kind::Align && mcAuto && mcHas == 1;
+    portEXIT_CRITICAL(&lock);
+    if (check)
+        runCheck(3, LoadKind::Align, iv);
     portENTER_CRITICAL(&lock);
     if (e && leaseGone && std::strcmp(e, "stopped") == 0)
         e = "lease";  // nobody read the status for a while: the phone locked or left
@@ -1792,38 +2273,13 @@ struct ZenithTask : ZenithPort
         zst.sky    = c;
         portEXIT_CRITICAL(&lock);
         const uint32_t utc = static_cast<uint32_t>((jdNow(j) - 2440587.5) * 86400.0);
-        struct Log
-        {
-            char dir[40];
-            char path[56];
-            char line[256];
-        };
-        static Log w;  // this task only
-        char compact[24];
-        nights::Stamp stamp{};
-        if (!nights::compactOf(utc, compact, sizeof(compact)) || !nights::stampOf(utc, 0, netview::readSite(), stamp) ||
-            !zenithSkyLine(c, compact, w.line, sizeof(w.line)))
+        char compact[24], line[256];
+        if (!nights::compactOf(utc, compact, sizeof(compact)) || !zenithSkyLine(c, compact, line, sizeof(line)))
         {
             blog::printf("zenith: no clock, SKY.txt not written\n");
             return;
         }
-        if (!sd::writable())
-        {
-            blog::printf("zenith: card %s, SKY.txt not written\n", sd::cardError());
-            return;
-        }
-        std::snprintf(w.dir, sizeof(w.dir), "/sd/OAC/NIGHTS/%s", stamp.night);
-        std::snprintf(w.path, sizeof(w.path), "%s/SKY.txt", w.dir);
-        const bool ok = sd::job(
-            [](void *p) {
-                auto *l = static_cast<Log *>(p);
-                mkdir(l->dir, 0775);  // the night's first file: its folder (SdCheck makes NIGHTS)
-                FILE *f = std::fopen(l->path, "a");
-                const bool put = f && std::fputs(l->line, f) >= 0;
-                return (f && std::fclose(f) == 0) && put;
-            },
-            &w);
-        blog::printf("zenith: %s %s: %s", w.path + 4, ok ? "appended" : "NOT written", w.line);
+        appendNight(utc, "SKY.txt", line);
     }
     const char *back() override
     {
@@ -1981,12 +2437,13 @@ void run(void *)
         const bool have = jobQueued;
         const Job j     = job;
         jobQueued       = false;
-        runStops = readStops = dstops;
-        runLcd = readLcd = dlcd;
+        runStops = readStops = have ? j.stops : dstops;
+        runLcd = readLcd = have ? j.lcd : dlcd;
         portEXIT_CRITICAL(&lock);
         if (!have)
         {
             pmWork();
+            mcWork();
             continue;
         }
         if (j.kind == Kind::Sync)
@@ -2006,6 +2463,8 @@ void run(void *)
             portEXIT_CRITICAL(&lock);
             runZenith(j);
         }
+        else if (j.kind == Kind::Check)
+            runCheck(j.mask, LoadKind::Manual, j.iv);
         else if (j.kind == Kind::Centre)
         {
             portENTER_CRITICAL(&lock);
@@ -2031,7 +2490,7 @@ void run(void *)
             setState(e ? SolveState::Failed : SolveState::Done, e);
         }
         if (j.kind != Kind::Sync && j.kind != Kind::Alt && j.kind != Kind::Az && j.kind != Kind::Nudge &&
-            j.kind != Kind::Step)
+            j.kind != Kind::Step && j.kind != Kind::Check)
             mem::log("solve end");
         portENTER_CRITICAL(&lock);
         running = false;
@@ -2045,8 +2504,14 @@ void run(void *)
 
 bool queue(const Job &j)
 {
+    const uint32_t utc = j.req.time[0] ? nights::phoneUtc(j.req.time) : 0;
     portENTER_CRITICAL(&lock);
     const bool free = !running;
+    if (utc)
+    {
+        phoneUtc = utc;
+        phoneMs  = j.postMs;
+    }
     if (free)
     {
         running   = true;
@@ -2057,6 +2522,8 @@ bool queue(const Job &j)
             ++leaseRun;
         link.clearStop();
         job       = j;
+        job.stops = dstops;
+        job.lcd   = dlcd;
         jobQueued = true;
         if (j.kind == Kind::Sync)
         {
@@ -2071,6 +2538,11 @@ bool queue(const Job &j)
         }
         else if (j.kind == Kind::Step)
             stepErr = nullptr;
+        if (j.kind == Kind::Check)
+        {
+            mcRunning = true;  // the page's GET right after its POST already shows it
+            mcAxis    = "";
+        }
         if (j.kind == Kind::Zenith)
         {
             zst      = ZenithStatus{};
@@ -2086,7 +2558,7 @@ bool queue(const Job &j)
             cst.seq            = seq;
         }
         if (j.kind != Kind::Nudge && j.kind != Kind::Step && j.kind != Kind::Sync && j.kind != Kind::Alt &&
-            j.kind != Kind::Az && j.kind != Kind::Sky)  // a nudge (and the sky meter) leaves the status as it is
+            j.kind != Kind::Az && j.kind != Kind::Sky && j.kind != Kind::Check)  // these leave the status as it is
         {
             st.autoRound  = 0;
             st.autoRounds = j.kind == Kind::PolarAuto || j.kind == Kind::Align ? cfg::kPolarLoopRounds : 0;
@@ -2123,6 +2595,20 @@ bool begin()
         nvsDerived = prefs.getFloat("slvOpt", 0);
         nvsParity  = prefs.getChar("slvPar", 0);
         prefs.end();
+    }
+    mcMtx = xSemaphoreCreateMutex();
+    if (void *m = mcMtx ? heap_caps_malloc(sizeof(LoadStore), MALLOC_CAP_SPIRAM) : nullptr)
+    {
+        mc = new (m) LoadStore();  // never freed; nullptr: no load check
+        if (prefs.begin(cfg::kNvsNamespace, true))
+        {
+            mcAuto = prefs.getBool("mntauto", false);
+            uint8_t blob[sizeof(LoadBase)];
+            const size_t n = prefs.isKey("mntbase") ? prefs.getBytesLength("mntbase") : 0;
+            if (n == sizeof(blob) && prefs.getBytes("mntbase", blob, n) == n)
+                loadBaseLoad(blob, n, mc->base);
+            prefs.end();
+        }
     }
     if (!(nvsScale > 0 && nvsScale < 100))  // any optics' scale, not only the fixed search range
         nvsScale = 0;
@@ -2532,6 +3018,16 @@ void pointingXu(long epoch, int state)
         pmOn       = false;
     }
     pmKnown   = pmEpochOk = known;
+    // The load check: a state 3 that ended may have been one from the LCD, one in a gap too.
+    if (state == 3)
+        mcMoved = true;
+    else if (state >= 0 && mcMoved)
+    {
+        mcMoved = false;
+        mcDue   = true;
+    }
+    if (millis() - pmXuMs > 10000)
+        mcDue = mcRowsDue = true;  // mcHas stays: a silent :XKR# makes a gap itself (a restarted Motus: pointingMotusReset)
     pmXuEpoch = known ? static_cast<uint16_t>(epoch) : pmXuEpoch;
     pmXuState = state;
     pmXuMs    = millis();
@@ -2543,6 +3039,10 @@ void pointingMotusReset()
     portENTER_CRITICAL(&lock);
     pmClearAsk = true;  // its model is gone with it, and its epoch may be back at the points' number
     pmOn       = false;
+    mcDue = mcFirst = mcRowsDue = true;  // the load check: its seq starts again, and it may be another firmware
+    mcHas  = -1;
+    mcHome = false;  // its last run went with it, a save of it too
+    mcBaseSeq = -1;
     portEXIT_CRITICAL(&lock);
 }
 
@@ -2731,6 +3231,123 @@ esp_err_t postSolve(httpd_req_t *req)
     char reply[48];
     std::snprintf(reply, sizeof(reply), "{\"ok\":true,\"run\":%lu}", static_cast<unsigned long>(run));
     return http::sendJson(req, "202 Accepted", reply);
+}
+
+bool loadChecking()
+{
+    portENTER_CRITICAL(&lock);
+    const bool r = mcRunning;
+    portEXIT_CRITICAL(&lock);
+    return r;
+}
+
+void loadCheckStop()
+{
+    if (loadChecking())
+        stop();
+}
+
+const char *checkBody(bool runs, char *out, size_t cap)
+{
+    LoadView v;
+    portENTER_CRITICAL(&lock);
+    v.motus   = mc ? mcHas : 0;
+    v.run     = mcRunning;
+    v.axis    = mcAxis;
+    v.autoOn  = mcAuto;
+    v.baseErr = mcBaseErr;
+    if (millis() - mcRowsMs > 10000)
+        mcRowsDue = true;  // someone looks: a row changed on the LCD or in the settings shows within 10 s
+    portEXIT_CRITICAL(&lock);
+    if (!mc)
+        return loadJson(v, runs, out, cap) ? "200 OK" : nullptr;
+    LoadLock l(pdMS_TO_TICKS(100));  // held for copies only, never over a command or the card
+    if (!l.ok)
+        return nullptr;
+    v.last = mc->hasLast ? &mc->last : nullptr;
+    v.base = &mc->base;
+    std::memcpy(v.rows, mc->rows, sizeof(v.rows));
+    for (; v.nRuns < mc->n; ++v.nRuns)
+        v.runs[v.nRuns] = &mc->ring[(mc->head + kLoadRuns - v.nRuns) % kLoadRuns];
+    return loadJson(v, runs, out, cap) ? "200 OK" : nullptr;
+}
+
+esp_err_t getCheck(httpd_req_t *req)
+{
+    if (!http::requestAllowed(req, false))
+        return http::sendJson(req, "403 Forbidden", "{\"ok\":false,\"error\":\"host\"}");
+    // The controlling phone's read renews its run's lease: the route is the check's own, so it carries no run number.
+    portENTER_CRITICAL(&lock);
+    const bool leased  = running && job.kind == Kind::Check;
+    const uint32_t run = leaseRun;
+    portEXIT_CRITICAL(&lock);
+    if (leased && http::controlGet(req))
+        renew(run);
+    char *body = static_cast<char *>(heap_caps_malloc(kLoadBody, MALLOC_CAP_SPIRAM));
+    const esp_err_t e = http::sendBody(req, body ? checkBody(true, body, kLoadBody) : nullptr, body);
+    heap_caps_free(body);
+    return e;
+}
+
+esp_err_t postCheck(httpd_req_t *req)
+{
+    char body[96];
+    const int got = http::readPost(req, body, sizeof(body));  // the controlling phone only
+    if (got < 0)
+        return ESP_FAIL;
+    Job j{};
+    j.kind      = Kind::Check;
+    j.postMs    = millis();
+    j.req.lease = true;
+    bool on     = false;
+    const LoadPost p = loadPostParse(body, static_cast<size_t>(got), j.mask, on, j.req.time, sizeof(j.req.time));
+    if (p == LoadPost::Bad)
+        return http::sendJson(req, "400 Bad Request", "{\"ok\":false,\"error\":\"invalid\"}");
+    auto refuse = [&](const char *why) {
+        char reply[48];
+        std::snprintf(reply, sizeof(reply), "{\"ok\":false,\"error\":\"%s\"}", why);
+        return http::sendJson(req, "409 Conflict", reply);
+    };
+    portENTER_CRITICAL(&lock);
+    const bool none = !mc || mcHas == 0, home = mcHome, saving = mcBaseAsk;  // not known yet: the job finds out
+    portEXIT_CRITICAL(&lock);
+    if (none)
+        return refuse("nocheck");
+    if (p == LoadPost::Auto)
+    {
+        portENTER_CRITICAL(&lock);
+        mcAuto = on;
+        mcAutoStore = true;  // NVS in the solve task
+        portEXIT_CRITICAL(&lock);
+    }
+    else if (p == LoadPost::Base)
+    {
+        if (busy())
+            return refuse("busy");
+        if (!home)
+            return refuse("norun");
+        portENTER_CRITICAL(&lock);
+        mcBaseAsk = true;
+        mcBaseSeq = mcSeq;
+        mcBaseErr = false;
+        portEXIT_CRITICAL(&lock);
+        xTaskNotifyGive(task);
+    }
+    else
+    {
+        const netview::Mount m = netview::readMount();
+        XuMotors xu{};
+        const bool known = m.xuMs && millis() - m.xuMs < 5000 && lxParseXuMotors(m.xu, std::strlen(m.xu), xu);
+        // Guiding only pauses (loadCheck); a session, its stack (the sky measurement is a solve job), darks, a sky test, autofocus and a calibration would be spoiled.
+        const bool taken = saving || busy() || autofocus::running() || guide::calibrating() || session::imaging() ||
+                           session::stacking() || darks::running() || bench::running();
+        if (const char *why = loadRefusal(taken, known, xu.state, xu.lcd))
+            return refuse(why);
+        j.iv = intervNow();  // a client's move or STOP from here ends the run
+        if (!queue(j))
+            return refuse("busy");
+    }
+    return http::sendJson(req, "202 Accepted", "{\"ok\":true}");
 }
 
 esp_err_t getZenith(httpd_req_t *req)

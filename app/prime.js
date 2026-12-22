@@ -2,7 +2,7 @@
 // controls the mount, the others watch (read, STOP, ask to take control). GET /api/prime gives this phone's own role
 // (by its id, pid.js); the prm push says when anything changed (n) and carries the take countdown and the last
 // Stellarium move. An Iris before this rule answers 404: the page acts as the controlling phone.
-import { t } from "./text.js";
+import { t, errText } from "./text.js";
 import { $, on, emit, ask, closeAsk, fetchApi, postJson } from "./ui.js";
 import { onLink } from "./lx.js";
 import { pushed } from "./push.js";
@@ -17,6 +17,8 @@ let known = false; // Iris has told this phone its role (a push alone never open
 let dismissed = false; // the prime closed the prompt (Cancel): not asked again until this request ends
 
 export const watching = () => P.role === "watch";
+// Why a mount command got "0": Iris answers a watching phone's itself, Motus never saw it.
+export const refusedText = (key = "refused") => (watching() ? t("fail", errText("notprime")) : t(key));
 
 function apply(j) {
   const wasMine = P.mine;

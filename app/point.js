@@ -11,6 +11,7 @@ import * as A from "./astro.js";
 import { OBJECTS } from "./catalog.js";
 import { oneFrame, centreText, targetOf, utcNow, sesBusy } from "./cam.js";
 import { getOptics, presetName } from "./optics.js";
+import { refusedText } from "./prime.js";
 import { tonight, skyOf } from "./images.js";
 import { PLAN, opticsOf, rigKey, matrix, reachable, nightScan, pickPreset, planOf, fitsCard, parseObjects, pairsOf, idKey, byKey, byFit, tick, haveOf } from "./reachplan.js";
 
@@ -388,7 +389,7 @@ $("ptGo").onclick = async () => {
   const before = eye ? await getJson("/api/cam/frame") : null; // the automatic Centre's count before this GoTo
   // The kind of target, so Iris skips its automatic Centre for the Sun, Moon, planets and typed positions.
   await postJson("/api/cam/frame", { mark: tg.kind, ra: +p.ra.toFixed(5), dec: +p.dec.toFixed(5) });
-  if (!(await setTarget(p, m))) return void ($("ptMsg").textContent = stopped(m) ? t("fail", errText("stopped")) : t("ptRefused"));
+  if (!(await setTarget(p, m))) return void ($("ptMsg").textContent = stopped(m) ? t("fail", errText("stopped")) : refusedText("ptRefused"));
   const r = await send(":MS#");
   if (r === "0") S.goto = { label: tg.label || tg.name, id: tg.id || "", name: tg.name || "", ra: p.ra, dec: p.dec }; // cam.js
   $("ptMsg").textContent = r === "0" ? t("msOk", tg.name) : r === null ? t("noReply") :
@@ -403,7 +404,7 @@ $("ptSync").onclick = async () => {
   if (!target) return;
   const p = target.get(A.jdOf(new Date()));
   const r = await send(":SY" + A.fmtDec(p.dec) + "." + A.fmtRa(p.ra) + "#");
-  $("ptMsg").textContent = r === "1" ? t("syncOk", target.name) : lockText() || t("ptRefused");
+  $("ptMsg").textContent = r === "1" ? t("syncOk", target.name) : lockText() || refusedText("ptRefused");
 };
 $("ptCancel").onclick = () => {
   target = null;

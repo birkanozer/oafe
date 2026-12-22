@@ -183,6 +183,18 @@ void toSettings(Ui &u, int row)  // Status > Menu > Settings, cursor on `row`
         u.turn(static_cast<int8_t>(row));
 }
 
+// A finished load check of both axes at home, 15 V; RA means in SG counts x10.
+void loadDone(Ui &u, uint16_t raF, uint16_t raR)
+{
+    u.m.load.state = LoadState::Done;
+    ++u.m.load.seq;
+    u.m.load.legs = 0xF;
+    u.m.load.mean[0] = raF, u.m.load.mean[1] = raR, u.m.load.mean[2] = 700, u.m.load.mean[3] = 690;
+    u.m.load.at = loadStart(true, 0, 0, 41, true);
+    u.m.load.at.supply = 15;
+    u.tick();
+}
+
 const std::vector<Scene> &scenes()
 {
     static const std::vector<Scene> s = {
@@ -265,6 +277,25 @@ const std::vector<Scene> &scenes()
                  u.m.drvHealth[i] = static_cast<uint8_t>(h[i]);
              u.m.drvN[0] = 60, u.m.drvN[2] = 60, u.m.drvOlaN[2] = 60;
              u.tick(), toSettings(u, 6), u.click();
+         }},
+        {"drivers-2", [](Ui &u) {  // the load check's rows
+             u.m.state = MountState::Idle, u.tick(), loadDone(u, 1220, 1210);
+             toSettings(u, 6), u.click(), u.turn(5);
+         }},
+        {"load-check", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), toSettings(u, 6), u.click(), u.turn(4), u.click(); }},
+        {"load-running", [](Ui &u) {
+             u.m.state = MountState::Idle, u.tick(), toSettings(u, 6), u.click(), u.turn(4), u.click();
+             u.m.state = MountState::Jogging, u.m.load.state = LoadState::Ra, u.tick();
+         }},
+        {"load-result", [](Ui &u) {  // a saved baseline, then an RA that runs heavier than it
+             u.m.state = MountState::Idle, u.tick(), toSettings(u, 6), u.click(), u.turn(4), u.click();
+             loadDone(u, 1220, 1210);
+             u.ui.saveLoadBaseline();
+             loadDone(u, 900, 1180), u.settle();
+         }},
+        {"load-save", [](Ui &u) {
+             u.m.state = MountState::Idle, u.tick(), loadDone(u, 1220, 1210);
+             toSettings(u, 6), u.click(), u.turn(5), u.click();
          }},
         {"motors", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), toSettings(u, 7), u.click(); }},
         {"motor-ra", [](Ui &u) { u.m.state = MountState::Idle, u.tick(), toSettings(u, 7), u.click(), u.click(); }},

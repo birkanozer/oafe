@@ -206,6 +206,27 @@ const char *stepError();
 esp_err_t getZenith(httpd_req_t *req);
 esp_err_t postZenith(httpd_req_t *req);
 
+// ---- The mount's load check (m20, plans/m20-mount-check/; core/MountCheck) ----
+// Motus turns RA and DEC a few degrees and back and judges the motor load (:XKS / :XKR# / :XKP / :XKB#). Kind::Check starts
+// it for the controlling phone, always leased (its GETs renew it), from idle or tracking with no client move or STOP
+// since the POST (zenithGate); any STOP ends it. With the setting on, Align runs it as its last step, at home, and never
+// fails by it. Every new result (:XKR# seq: ours, the LCD's after an :XU# state 3 ended, a tool's) is read between jobs, judged with
+// the guider's DEC backlash and appended to /OAC/NIGHTS/<night>/MOUNT.txt; the list starts from the card's at boot. A Motus
+// without :XK ("#", or silent twice) is not asked again until it restarts. The baseline's means are Motus's rows (:XCL50-53),
+// read after each run and save and, while a page looks, every 10 s.
+// - GET /api/mount/check -> core/MountCheck loadJson; push topic mchk the same without "runs".
+//   "motus" null: not known yet. "baseErr":"refused": the last save was refused: by Motus, or it has a
+//   newer run than at the POST, or a run or move was going.
+// - POST {"start":1|2|3} | {"base":true} | {"auto":true|false}, each with "time":"YYYYMMDDTHHMMSSZ" if the phone likes (the
+//   clock when Iris has no SNTP: without one a run gets no MOUNT.txt line) -> 202 {"ok":true} | 409 {"error":"busy"|
+//   "moving"|"nocheck"|"refused"|"norun"|"notprime"} | 400 invalid. A start Motus refuses later shows in "last" ("why").
+//   "norun": Motus's last run is no baseline (core loadSavable), or it is from before this boot and the page never got it.
+bool loadChecking();   // any task: a check of ours is queued or runs (the job's, or Align's)
+void loadCheckStop();  // any task: ends it (nothing else)
+const char *checkBody(bool runs, char *out, size_t cap);  // httpd task: the GET body, its status line
+esp_err_t getCheck(httpd_req_t *req);
+esp_err_t postCheck(httpd_req_t *req);
+
 // ---- The pointing model (m25, plans/archive/m25-pointing-model/design.md; core/Pointing) ----
 // Points: every good solve but a session frame's, the mount tracking at the read (a fresh :XU#) and unmoved until the
 // solve's end (no client move, a second :XPR# alike): Motus's raw position (:XPR#, read right after :GR/:GD) and the
@@ -218,6 +239,7 @@ esp_err_t postZenith(httpd_req_t *req);
 //   between jobs). Off lasts until Iris reboots.
 // - GET /api/cam/solve: "pm" (core/Pointing pmBody) while Motus has the model.
 void pointingXu(long epoch, int state);  // loop task, every :XU# reply: field 18 (-1 none) and the state
+                                              // (the load check watches it too: a state 3 that ended)
 void pointingMotusReset();               // loop task: Motus restarted (ClockSync::observeXu)
 void pointingClear();                    // any task: the points go and Motus's model is cleared (Clear, position change)
 

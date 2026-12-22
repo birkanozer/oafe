@@ -115,12 +115,23 @@ function closeView() {
   $("fsCanvas").width = $("fsCanvas").height = 0; // frees the ~20 MB bitmap of a full-size frame
   view++;
 }
-async function openView(path) {
+// iPhone and iPad (only their browsers know -webkit-touch-callout): a download lands in Files there, and only the share sheet
+// puts a JPEG in Photos. So it is opened and saved with Share; Android and PCs keep Download, their gallery sees that folder.
+export const savesByShare = (name) => {
+  try {
+    return /\.jpg$/i.test(name) && CSS.supports("-webkit-touch-callout", "none") && !!navigator.canShare
+      && navigator.canShare({ files: [new File(["x"], "a.jpg", { type: "image/jpeg" })] });
+  } catch (e) { return false; }
+};
+export async function openView(path) {
   const name = path.split("/").pop(), my = ++view;
   $("fsViewName").textContent = name;
   $("fsViewDl").href = fileUrl(path);
   $("fsViewDl").download = name;
   $("fsViewShare").hidden = true;
+  const sh = $("fsViewShare");
+  sh.textContent = t(sh.dataset.t = savesByShare(name) ? "fsSavePhoto" : "fsShare"); // data-t: a language change writes it again
+  $("fsViewDl").hidden = false;
   shareFile = null;
   $("fsViewMsg").textContent = t("fsLoading");
   $("fsCanvas").hidden = true;
@@ -135,12 +146,13 @@ async function openView(path) {
     });
     if (my !== view) return;
     // Share (the phone's share sheet: Photos, Files, ...) takes the bytes already here, so the tap shares at once, whatever
-    // the size; Download stays beside it (no sheet may be the only way to the file).
+    // the size; Download stays beside it, but not for an iPhone's JPEG (the sheet saves to Photos and to Files).
     try {
       const file = new File([body], name, { type: jpg ? "image/jpeg" : "application/fits" });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         shareFile = file;
         $("fsViewShare").hidden = false;
+        $("fsViewDl").hidden = savesByShare(name);
       }
     } catch (e) { /* no File or canShare here: Download only; the preview goes on */ }
     if (jpg) {
@@ -158,7 +170,10 @@ async function openView(path) {
 }
 $("fsViewShare").onclick = () => {
   // a cancelled sheet is AbortError: not an error
-  if (shareFile) navigator.share({ files: [shareFile] }).catch((e) => { if (e.name !== "AbortError") $("fsViewMsg").textContent = t("fsShareFail"); });
+  if (shareFile) navigator.share({ files: [shareFile] }).catch((e) => { if (e.name === "AbortError") return;
+    $("fsViewMsg").textContent = t("fsShareFail");
+    $("fsViewDl").hidden = false; // the sheet failed: the download is the way left
+  });
 };
 $("fsViewClose").onclick = closeView;
 on("stop", closeView);
@@ -207,7 +222,7 @@ function fileRow(dir, e, { onDir, canDelete, onDeleted, msg }) {
   if (e.dir) acts.append(el("button", { type: "button", onclick: () => onDir(path) }, t("fsOpen")));
   else {
     if (viewable(e.name)) acts.append(el("button", { type: "button", onclick: () => openView(path) }, t("fsView")));
-    acts.append(el("a", { class: "hbtn", href: fileUrl(path), download: e.name }, t("fsDownload")));
+    if (!savesByShare(e.name)) acts.append(el("a", { class: "hbtn", href: fileUrl(path), download: e.name }, t("fsDownload")));
   }
   if (canDelete && !e.dir) // the SD card's BACKUP and FIRMWARE files
     acts.append(btn(t("fsDelete"), () => del(path, t("fsDelFile", e.name), msg, onDeleted, () => S.page === "settings"), "danger"));

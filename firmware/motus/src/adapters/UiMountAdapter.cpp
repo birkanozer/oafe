@@ -44,10 +44,10 @@ core::MountState UiMountAdapter::state()
         _goingHome = false;
     if (_goingHome)
         return MountState::Homing;
-    // A driver check reports a move for its whole run, also between its legs: a click anywhere is STOP (which ends it), and
+    // A driver or load check reports a move for its whole run, also between its legs: a click anywhere is STOP (which ends it), and
     // nothing else (moves, Supply Auto) can start meanwhile.
     #if MOUNT_DRIVER_CHECK
-    if (_mount.driverCheck().running())
+    if (_mount.driverCheck().running() || _mount.loadCheck().running())
         return MountState::Jogging;
     #endif
     // The mount sets STATUS_SLEWING_MANUAL for a manual (LX200) jog: report it as Jogging so Slewing->Tracking never beeps ARRIVED.
@@ -159,6 +159,7 @@ void UiMountAdapter::fill(core::MountSnapshot &s)
         s.drvOlbN[i]   = dc.flaggedB(i);
         s.drvGstat[i]  = dc.rawGstat(i);
     }
+    s.load = _mount.loadCheck().run();
     #endif
 }
 
@@ -272,6 +273,11 @@ bool UiMountAdapter::apply(const core::UiAction &a)
             _lcd.start(millis());
     #endif
             break;
+        case Kind::LoadCheck:
+            if (!startLoadCheck(static_cast<uint8_t>(a.a)))
+                return false;
+            _lcd.start(millis());
+            break;
         case Kind::SetSupplyVoltage:
             _mount.applySupplyVoltage(static_cast<uint8_t>(a.a));
             break;
@@ -289,6 +295,18 @@ bool UiMountAdapter::apply(const core::UiAction &a)
             break;
     }
     return true;
+}
+
+bool UiMountAdapter::startLoadCheck(uint8_t mask)
+{
+    #if MOUNT_DRIVER_CHECK
+    using core::MountState;
+    const MountState st = state();
+    return (st == MountState::Idle || st == MountState::Tracking) && _mount.startLoadCheck(mask);  // not parked, as Iris
+    #else
+    (void) mask;
+    return false;
+    #endif
 }
 
 bool UiMountAdapter::moveAngle(int axis, long size, uint8_t rate)

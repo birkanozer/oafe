@@ -27,7 +27,7 @@ NAMES = {"help_stState": "State (big line)", "help_stFlags": "Synced / Target li
          "help_sdCheck": "Folder check", "help_gdGraph": "Guide graph", "help_optPresets": "Preset list",
          "help_gdBlApply": "Use as DEC backlash", "help_camMode": "Frame / Live", "help_hist": "Histogram", "help_gdRms": "RMS line", "help_slvUseScale": "Use measured", "help_pmOff": "Turn off / Turn on"}
 BLOCKS = {"ptConfirm": "Target card",
-          "adFocus": "Step: Focus", "suConfirm": "Site confirm", "camAll": "View", "camCtl": "Live video settings", "vsFrame": "Frame settings",
+          "adFocus": "Step: Focus", "camAll": "View", "camCtl": "Live video settings", "vsFrame": "Frame settings",
           "apForm": "Own WiFi"}
 # Layers outside the page sections that belong to one page: id -> (page, heading).
 LAYERS = {"vset": ("camera", None), "sesAdvBox": ("camera", "Custom session")}

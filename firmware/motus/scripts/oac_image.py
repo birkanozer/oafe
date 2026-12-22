@@ -50,7 +50,7 @@ if env.GetProjectOption("custom_oac_loader", "0").strip() == "1":  # noqa: F821
         exe = os.path.join(pkg, "bin", "openocd.exe" if os.name == "nt" else "openocd")
         cmd = [exe, "-s", os.path.join(pkg, "openocd", "scripts"), "-f", "interface/stlink.cfg", "-c",
                "transport select swd", "-f", "target/stm32f1x.cfg", "-c",
-               "init; mdw 0x%08X 2; shutdown" % LOADER_ID_AT]
+               "init", "-c", "mdw 0x%08X 2" % LOADER_ID_AT, "-c", "shutdown"]  # in one -c, OpenOCD 0.12+dev prints no value
         try:
             out = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
             text = out.stdout + out.stderr

@@ -285,6 +285,11 @@ class Guider
     // The mean time between the history's samples (their frames' ends), seconds; 0 with fewer than two. The page
     // labels the graph's time marks from it.
     float historyPeriodS() const;
+    // The newest sample's frame end (millis; 0 without one): core/MountWatch tells a new one by it.
+    uint32_t historyEndMs() const
+    {
+        return histN_ ? histMs_[(histHead_ + cfg::kGuideHistory - 1) % cfg::kGuideHistory] : 0;
+    }
     void rms(float &ra, float &dec, float &total) const;
     int calStep() const { return step_; }
 
@@ -604,7 +609,7 @@ void guideApplyPrefs(const GuideRequest &r, GuidePrefs &p);  // the Set keys pre
 // arcmin of this Iris boot, the last nudge). False when it does not fit cap.
 // With info (v0.21) also "auto":{"state","reason"} (GuideAuto), "position":"eyepiece|finder", "cals":{"eyepiece":{"present",
 // "date" (ISO UTC, "" unknown),"scale" (made at),"dec" (the mount's DEC made at, null unknown),"rotated" (v0.22: recalibrate)},"finder":{...}} and in "set" the prefs: "exp","gain","auto","settle",
-// "centreGoto". "calibrated" and the rates are the guider's calibration: the active position's, rescaled.
+// "centreGoto", and "mountHint": "" | "raPeriod" (core/MountWatch). "calibrated" and the rates are the guider's calibration: the active position's, rescaled.
 struct GuideInfo
 {
     GuideAutoState state;
@@ -614,6 +619,7 @@ struct GuideInfo
     GuidePrefs prefs;
     bool rotated[2];       // v0.22: the last solve at that position says the camera turned (guideRotated)
     GuidePosMeta meta[2];  // v0.22: the DEC each was made at ("dec")
+    const char *mountHint = "";  // m20: core/MountWatch hint()
 };
 bool guideStatusJson(const Guider &g, char *out, size_t cap, const GuideInfo *info = nullptr);
 }  // namespace iris

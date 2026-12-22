@@ -37,6 +37,8 @@ Pure C++17, no Arduino includes, host-tested (`test/test_core/`). New logic goes
 - `core/Lx200Framer`: splits a client's byte stream into LX200 commands (`:...#`, at most 31 characters) and the lone ACK byte 0x06 (the layout list's "framer").
 - `core/MemBudget`: the imaging runs' buffer sizes, the stack's strip rows `memStackRows` and its peak over every frame count, the loose `lowmem` check before a run, the heap line, `BufSet`: one owner per run's buffers, handed on with `take`/`adopt`.
 - `core/Moon`: m23: the Moon meter's ladder and next step, the disc finder with its refusals, the per-frame sharpness and the frame-drop verdict, all on the plain binned luminance.
+- `core/MountCheck`: the mount's load check, m20: Motus's `:XKR#` and `:XKP` replies, the belt tension, the binding spots, the NVS baseline record, the `MOUNT.txt` line, `/api/mount/check` bodies.
+- `core/MountWatch`: the guiding watch, m20: a period in the uncorrected RA error while guiding sets `mountHint` (fed by `hw/Guide`; it moves nothing).
 - `core/MotusFw`: the controller update: `:XNV#`, asset names, offer and refusals, settings backup and diff, `/api/motus/update` body, the settings restore plan and backup list; the loader protocol itself is the shared `firmware/common/oac_loader`, also built here.
 - `core/Nights`: the card's nights tree: night folders from 10:00 local solar time at the site, noon UTC with none (`nightOf`), the `:Gg#` longitude parser, `NODATE`, run and master names, the files inside a run folder by its name, `runFile`, a RAWS run's STACKED JPEG, `stackJpg`, the order inside a night.
 - `core/Objects`: reading `objects.bin` (built by `app/catwork.js` or `make_objects.py`): header and records; version 2 since m22: 19 fixed bytes with the minor axis and SurfBr, `checkHead` takes 1 and 2, `fixedBytes(version)` sizes the walk; `GET /api/objects?raw=1` sends the whole file as a worker download with the catalog's SHA-256 as ETag, the phone's `app/reachplan.js` parses it; the `/api/objects` search, its ranking and body, the record walk every read and upload goes through.
@@ -105,7 +107,7 @@ ESP32 glue for the board: tasks, drivers, the card.
 - `hw/Optics`: the optics settings in NVS, `OPT7`, an `OPT6`, `OPT5`, `OPT4`, `OPT3` or `OPT2` copy migrated at boot, saved by a short task of its own; `optics::get()` / `scale()` / `finder()` for any task; `GET/POST /api/optics`, refusing a pixel scale or camera position change while an imaging session, a solve or a guide calibration runs.
 - `hw/Sd`: microSD task: probe, mount, the folder check at every mount, `BayerFix`'s steps after it, format, jobs for sessions, `net/Files`' one posted read (`sd::post`/`posted`: a download's next block while it sends); `GET /api/sd`, `POST /api/sd/format`.
 - `hw/Session`: imaging sessions: RAW exposures in the camera task, the master prep in the settle and the live calibration per frame, FITS to the card, the stack task; `/api/cam/session`, `/api/cam/stack`; its files go out through `net/Files`.
-- `hw/Solve`: its own task: plate solve and polar alignment, the RAW exposure through the camera task, the catalog through `sd::job`, its LX200 commands through the loop; `GET/POST /api/cam/solve`; also the quiet `Kind::Sky` job a light session runs at its end, see "The sky meter is a quiet solve job" below, and Measure sky's `Kind::Zenith`, `GET/POST /api/sky/zenith`, see "Measure sky" below.
+- `hw/Solve`: its own task: plate solve and polar alignment, the RAW exposure through the camera task, the catalog through `sd::job`, its LX200 commands through the loop; `GET/POST /api/cam/solve`; also the quiet `Kind::Sky` job a light session runs at its end, see "The sky meter is a quiet solve job" below, Measure sky's `Kind::Zenith`, `GET/POST /api/sky/zenith`, see "Measure sky" below, and the mount's load check, `Kind::Check`, `GET/POST /api/mount/check`, see "The load check" below.
 - `hw/TempLog`: with `core/TempLog`, m30: the temperature log; `add()` in the loop task at the 10 s die timer never waits (a busy ring mutex skips the ring push), a PSRAM ring of 2160 samples, a writer task appending `/OAC/LOGS/TEMP_<yyyymmdd>.csv` through `sd::job`, `GET /api/temps` sends 360 one-minute slots placed by UTC time (null = gap, empty arrays with no clock) in chunks from httpd-only snapshot and slot buffers; the loop stamps this boot's unclocked samples when the clock first turns valid and the writer task backfills the ring once from the card's CSV tail; the writer's stack is in PSRAM.
 
 ## `src/main.cpp`
@@ -329,6 +331,16 @@ Same headings as the rules in `firmware/iris/CLAUDE.md`.
 - Idle after the zenith GoTo: within 1° of the zenith (`zenithIdleArrival`) no frame (`notrack`) and the return runs with `zenithGate`/`before=-1`, no Centre while idle; farther it is a STOP.
 - A STOP, a client's move or the lapsed lease ends it where the mount is.
 
+### The load check runs on Motus; one place in Iris reads its results (m20)
+
+- `Kind::Check` only gates (`zenithGate`), starts (`:XKS`) and waits; always leased, and `GET /api/mount/check` renews the lease (it carries no run number). Align runs the same check after the return home when NVS `mntauto` is on; it never fails the alignment, and the polar status stays at `return`.
+- `mcTake`, in the solve task between jobs, reads `:XKR#` and records a run whose `seq` is new: ours, the LCD's (an `:XU#` state 3 that ended asks for a read), a stopped one. The first `seq` after Iris's or Motus's boot is only noted, never logged again.
+- Motus judges the load against its own baseline. Iris adds the belt tension (with the newest guiding calibration's DEC backlash), the binding spots, and the `MOUNT.txt` line.
+- The baseline's means have one owner, Motus's rows `raloadf` ... `decloadr` (`:XCL50#`-`:XCL53#`), read after each run and save and every 10 s while a page looks. NVS `mntbase` adds the profiles, the backlash and the time, and counts only while the rows are the ones it was saved beside (`loadBaseHolds`).
+- A Motus without `:XK` (`#`, or silent twice) is not asked again until `pointingMotusReset`: a silent command costs the arbiter a whole reply cap.
+- The list of runs lives in PSRAM and starts from the newest 30 nights' `MOUNT.txt`. A night that holds nothing else is not listed on Images (`net/Files onlyLoadLog`).
+- A save (`:XKB#`) means the run at the POST (`mcBaseSeq`): refused (`baseErr`) when a newer one is read or the mount moves, and at the POST (`norun`) for a run from before Iris's boot, which the page never got, or one Motus would not take (core `loadSavable`).
+
 ### A plate solve holds the camera for its exposure
 
 - `hw/Solve` asks the camera task for one RAW frame (`session::snapStars`, live view restored on every path); sessions and autofocus are refused while it runs and it is refused while they run (a `"source":"session"` solve only reads the session's last stars).
@@ -457,7 +469,7 @@ Same headings as the rules in `firmware/iris/CLAUDE.md`.
 ### The card's tree is the SD check's, and Iris writes only to a card that is its own
 
 - At every mount `core/SdCheck` runs before anything else sees the card.
-- A card without the marker `/OAC/LAYOUT` is scanned: only what Iris makes may be under `/OAC` (`NIGHTS/<night>/{STACKED/<run>.jpg, RAWS/<run>/, DARKRUNS/<run>/, SKY.txt}`, `DARKS/*.fits|*.txt`, `DARKS/RUNS/<run>/`, files in `CATALOG`, `FIRMWARE`, `BACKUP`, `LOGS`, `boot-check.txt`, `*.part`; files outside `/OAC` are never looked at).
+- A card without the marker `/OAC/LAYOUT` is scanned: only what Iris makes may be under `/OAC` (`NIGHTS/<night>/{STACKED/<run>.jpg, RAWS/<run>/, DARKRUNS/<run>/, SKY.txt, MOUNT.txt}`, `DARKS/*.fits|*.txt`, `DARKS/RUNS/<run>/`, files in `CATALOG`, `FIRMWARE`, `BACKUP`, `LOGS`, `boot-check.txt`, `*.part`; files outside `/OAC` are never looked at).
 - Anything else, or a folder it cannot read, makes the layout unknown: nothing is written, not even the folders or `boot-check.txt`; `sd::writable()` stays false (`sd::layoutUnknown()`) while `sd::mounted()` stays true, so reads go on (solves, catalogs, lists, downloads, backups, the Motus image) and every writer (sessions, re-stack, darks, catalog builds and uploads, Motus update downloads and backups, deletes) asks `sd::writable()` and refuses with `"layout"` (`sd::cardError()` / `cardErrorJson()`; a new writer does the same, a new reader asks `mounted()` and says `"nocard"`).
 - The phone offers Format or Use anyway (`POST /api/sd/layout`: `sdcheck::check(..., true)` writes the marker first, then checks the card as Iris's; a marker that cannot be written leaves it unknown and shows `"error":"marker"`).
 - The unknown entries stay untouched and are never listed.

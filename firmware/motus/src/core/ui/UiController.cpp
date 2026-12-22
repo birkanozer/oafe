@@ -91,6 +91,8 @@ int UiController::loadSettings(const uint8_t *block)
     const bool ok = _settings.load(block);
     _stepsMirrored = false;  // the steps rows show the mount's values again at the next tick, not the loaded ones
     _decLimMirrored = false;  // so do the DEC limit rows
+    _loadStale = true;  // :XFR: a run from before it is no baseline
+    _loadStaleSeq = _m.load.seq;
     const int8_t supply = _settings.get(SettingId::Supply);
     return ok && supply ? kSupplyVolts[supply - 1] : 0;
 }
@@ -103,8 +105,11 @@ bool UiController::applySetting(SettingId id, int v)
         return false;
     if (settingRow(id).group == SettingGroup::Motors)
     {
-        if ((isBacklashRow(id) || isLimitRow(id)) ? moving() : motorLocked())
-            return false;  // drivers and speeds change only on a mount at rest; backlash and limits also while it tracks
+        if ((isBacklashRow(id) || isLimitRow(id) || isLoadRow(id)) ? moving() : motorLocked())
+            return false;  // drivers and speeds change only on a mount at rest; backlash, limits and loads also while it tracks
+        const bool ra = id == SettingId::RaCurrent || id == SettingId::RaSteps || id == SettingId::RaInvert;
+        if ((ra || id == SettingId::DecCurrent || id == SettingId::DecSteps || id == SettingId::DecInvert) && v != _settings.get(id))
+            clearLoadBaseline(ra ? 0 : 1);
         if (id == SettingId::RaSteps || id == SettingId::DecSteps)
             push(UiAction::Kind::SetStepsPerDeg, v, id == SettingId::DecSteps ? 1 : 0);
         if (id == SettingId::DecLimitUp || id == SettingId::DecLimitDown)
@@ -118,6 +123,50 @@ bool UiController::applySetting(SettingId id, int v)
             push(UiAction::Kind::SetSupplyVoltage, kSupplyVolts[v - 1]);
     }
     _settings.set(id, v);
+    return true;
+}
+
+LoadBase UiController::loadBase() const
+{
+    LoadBase b;
+    for (uint8_t i = 0; i < 4; ++i)
+        b.sg[i] = _settings.get(static_cast<SettingId>(static_cast<uint8_t>(SettingId::RaLoadF) + i));
+    b.supply = _settings.get(SettingId::LoadSupply);
+    return b;
+}
+
+void UiController::clearLoadBaseline(uint8_t axis)
+{
+    for (uint8_t i = 0; i < 2; ++i)
+        _settings.set(static_cast<SettingId>(static_cast<uint8_t>(SettingId::RaLoadF) + 2 * axis + i), 0);
+    _loadStale = true;
+    _loadStaleSeq = _m.load.seq;
+}
+
+bool UiController::canSaveLoadBaseline() const
+{
+    const LoadRun &r = _m.load;
+    const LoadReport rep = loadReport();
+    return r.state == LoadState::Done && r.at.atHome && !(_loadStale && r.seq == _loadStaleSeq)
+           && rep.verdict[0] != LoadVerdict::NearStall && rep.verdict[1] != LoadVerdict::NearStall;
+}
+
+bool UiController::saveLoadBaseline()
+{
+    if (!canSaveLoadBaseline())
+        return false;
+    const LoadRun &r = _m.load;
+    const int was = _settings.get(SettingId::LoadSupply);
+    const bool otherSupply = was != 0 && was != r.at.supply;
+    for (uint8_t i = 0; i < 4; ++i)
+    {
+        const SettingId id = static_cast<SettingId>(static_cast<uint8_t>(SettingId::RaLoadF) + i);
+        if (r.measured(i / 2))
+            _settings.set(id, (r.mean[i] + 5) / 10);
+        else if (otherSupply)  // one voltage for all four: the axis not in this run has none at this one
+            _settings.set(id, 0);
+    }
+    _settings.set(SettingId::LoadSupply, r.at.supply);
     return true;
 }
 
@@ -140,7 +189,7 @@ void UiController::push(UiAction::Kind k, int32_t a, int32_t b)
     }
     _queue[_qCount++] = {k, a, b};
     using K = UiAction::Kind;
-    if (k == K::Goto || k == K::GoHome || k == K::Park || k == K::MoveAngle)
+    if (k == K::Goto || k == K::GoHome || k == K::Park || k == K::MoveAngle || k == K::LoadCheck)
         _motionPushed = true;
 }
 
@@ -173,6 +222,11 @@ void UiController::moveRefused(uint32_t nowMs)
 {
     _stepLatch = false;
     showMessage(TextId::MsgPastLimit, kMessageMs, nowMs);
+}
+
+void UiController::loadRefused(uint32_t nowMs)
+{
+    showMessage(TextId::LoadRefused, kMessageMs, nowMs);
 }
 
 void UiController::gotoRefused(uint32_t nowMs)
@@ -481,6 +535,26 @@ void UiController::clickScreen(uint32_t nowMs)
                 _settings.set(SettingId::OwnWifi, _settings.next(SettingId::OwnWifi));
             break;
         case Screen::Drivers:  // a running check reports Jogging: a click there is the global STOP, not this
+            if (_sel == kLoadRow)
+            {
+                clickTick();
+                _loadPage = 0;
+                _screen = Screen::LoadCheck;
+                break;
+            }
+            if (_sel == kLoadSaveRow)
+            {
+                if (!canSaveLoadBaseline())
+                {
+                    push(UiAction::Kind::BeepError);
+                    showMessage(TextId::LoadNothing, kMessageMs, nowMs);
+                    break;
+                }
+                clickTick();
+                _loadAskSeq = _m.load.seq;
+                _screen = Screen::LoadSaveConfirm;
+                break;
+            }
             if (driversLock() != TextId::Count)
             {
                 push(UiAction::Kind::BeepError);
@@ -489,6 +563,38 @@ void UiController::clickScreen(uint32_t nowMs)
             }
             clickTick();
             push(UiAction::Kind::DriverCheck);
+            break;
+        case Screen::LoadCheck:  // the mount judges the start (idle or tracking); running, a click is the global STOP
+            if (faultActive())
+            {
+                push(UiAction::Kind::BeepError);
+                showMessage(faultText(), kMessageMs, nowMs);
+                break;
+            }
+            clickTick();
+            _loadPage = 0;
+            push(UiAction::Kind::LoadCheck, 3);
+            break;
+        case Screen::LoadSaveConfirm:  // yes
+            if (_m.load.seq != _loadAskSeq)  // another run ended while the question stood: show it, save nothing
+            {
+                push(UiAction::Kind::BeepError);
+                showMessage(TextId::LoadNewRun, kMessageMs, nowMs);
+                _loadPage = 0;
+                _screen = Screen::LoadCheck;
+                break;
+            }
+            if (saveLoadBaseline())
+            {
+                clickTick();
+                showMessage(TextId::LoadSaved, kMessageMs, nowMs);
+            }
+            else  // the run stopped being saveable while the question stood
+            {
+                push(UiAction::Kind::BeepError);
+                showMessage(TextId::LoadNothing, kMessageMs, nowMs);
+            }
+            _screen = Screen::Drivers;
             break;
         case Screen::ClearsSync:  // yes
             clickTick();
@@ -594,6 +700,10 @@ void UiController::holdScreen()
             _screen = Screen::Settings;
             _sel = kDriversRow - rowShift();
             break;
+        case Screen::LoadCheck:  // back to its row (_sel kept it)
+        case Screen::LoadSaveConfirm:
+            _screen = Screen::Drivers;
+            break;
         case Screen::Motors:  // back to its row
             _screen = Screen::Settings;
             _sel = motorsRow() - rowShift();
@@ -673,12 +783,15 @@ void UiController::turnScreen(int8_t detents, uint32_t nowMs)
             _sel = static_cast<uint8_t>(s < 0 ? 0 : (s >= n ? n - 1 : s));
             break;
         }
-        case Screen::Drivers:  // RA, DEC, AZ, ALT
+        case Screen::Drivers:  // RA, DEC, AZ, ALT, Load check, Save as baseline
         {
             const int s = _sel + detents;
-            _sel = static_cast<uint8_t>(s < 0 ? 0 : (s >= kDriverRows ? kDriverRows - 1 : s));
+            _sel = static_cast<uint8_t>(s < 0 ? 0 : (s > kLoadSaveRow ? kLoadSaveRow : s));
             break;
         }
+        case Screen::LoadCheck:  // RA, DEC
+            _loadPage = detents > 0 ? 1 : (detents < 0 ? 0 : _loadPage);
+            break;
         default:
             break;
     }
@@ -803,8 +916,13 @@ bool UiController::tick(uint32_t nowMs, const MountSnapshot &m)
     for (uint8_t a = 0; a < 2; ++a)
     {
         const int16_t v = static_cast<int16_t>(steps[a] > 9999 ? 9999 : steps[a]);
+        const SettingId id = a ? SettingId::DecSteps : SettingId::RaSteps;
         if (v > 0 && (!_stepsMirrored || v != _stepsSeen[a]))
-            _settings.set(a ? SettingId::DecSteps : SettingId::RaSteps, v);
+        {
+            if (_stepsMirrored && v != _settings.get(id))  // :XSR / :XSD (a set of the row cleared it already)
+                clearLoadBaseline(a);
+            _settings.set(id, v);
+        }
         _stepsSeen[a] = v;
     }
     _stepsMirrored = true;
@@ -1010,6 +1128,12 @@ void UiController::renderScreen(Canvas &c) const
         case Screen::Drivers:
             renderDrivers(c);
             break;
+        case Screen::LoadCheck:
+            renderLoadCheck(c);
+            break;
+        case Screen::LoadSaveConfirm:
+            renderSmallConfirm(c, TextId::HdrLoadCheck, t(TextId::LoadSaveAsk));
+            break;
     }
 }
 
@@ -1160,11 +1284,11 @@ void UiController::renderMenu(Canvas &c) const
 
 // List screen: header, up to five 6x10 rows (four while the bottom bar shows), selection bar,
 // locked rows dotted, scrollbar when the rows do not fit.
-void UiController::list(Canvas &c, TextId title, const Item *it, uint8_t n, uint8_t sel, const char *right) const
+void UiController::list(Canvas &c, TextId title, const Item *it, uint8_t n, uint8_t sel, const char *right, bool hint) const
 {
     header(c, t(title), right);
     const bool barShown = stopBar() || messageActive();
-    const int vis = barShown ? 4 : 5;  // the bottom bar covers the fifth row
+    const int vis = barShown || hint ? 4 : 5;  // the bottom bar or the footer covers the fifth row
     const int top = sel < vis ? 0 : sel - vis + 1;
     for (int i = 0; i < vis && top + i < n; ++i)
     {
@@ -1179,7 +1303,7 @@ void UiController::list(Canvas &c, TextId title, const Item *it, uint8_t n, uint
     }
     if (n > vis)  // scrollbar
     {
-        const int bottom = barShown ? 52 : 63, len = bottom - 11;
+        const int bottom = barShown || hint ? 52 : 63, len = bottom - 11;
         const int h = (2 * len * vis + n) / (2 * n);
         const int y0 = 12 + ((len - h) * top * 2 + (n - vis)) / (2 * (n - vis));
         c.frame(124, 12, 127, static_cast<int16_t>(bottom));

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include "core/AngleMove.hpp"
+#include "core/LoadCheck.hpp"
 #include "core/ui/Canvas.hpp"
 #include "core/ui/FieldEditor.hpp"
 #include "core/ui/SkyMath.hpp"
@@ -119,6 +120,7 @@ struct MountSnapshot
     uint8_t drvHealth[5];
     uint16_t drvN[5], drvOlaN[5], drvOlbN[5];
     uint8_t drvGstat[5];
+    LoadRun load;  // the load check's state and last run (core/LoadCheck); loadReport() judges it
     NetStatus net;
 };
 
@@ -147,6 +149,7 @@ struct UiAction
         SetSupplyVoltage,  // a = volts (12, 15, 20 or 24)
         MoveAngle,  // a = signed size (arc-seconds, Focus micrometres; core/AngleMove), b = axis (0 RA, 1 DEC, 2 AZ, 3 Focus, 4 ALT)
         DriverCheck,  // start the driver check of RA, DEC, AZ and ALT
+        LoadCheck,  // start the load check, a = mask (1 RA, 2 DEC, 3 both); idle or tracking
         StopFocus,  // stop the focus motor only (Iris's, or Motus's own); the mount keeps tracking
         SetStepsPerDeg,  // a = the steps row's value (RA 0.1 steps/deg, DEC whole steps/deg), b = axis (0 RA, 1 DEC)
         SetDecLimit,  // a = degrees from home, b = 0 up, 1 down (the mount stores it, as :XSDLU/:XSDLL)
@@ -201,6 +204,15 @@ class UiController
     {
         _haveTarget = true, _tgtRa = raSeconds, _tgtDec = decArcSec;
     }
+    // The last load check against the saved baseline (the load rows). saveLoadBaseline(): the last run becomes the baseline
+    // (:XKB, the LCD); false, and nothing changes, unless it is done, was at home and is newer than the last change of a
+    // Current, Steps or Invert row.
+    LoadReport loadReport() const { return core::loadReport(_m.load, loadBase()); }
+    LoadBase loadBase() const;
+    bool canSaveLoadBaseline() const;
+    bool saveLoadBaseline();
+    // The mount refused the LCD's load check (Kind::LoadCheck): the footer says so.
+    void loadRefused(uint32_t nowMs);
     bool belowMinAlt() const { return _low; }  // the BELOW MIN ALT warning (tracking, 1 degree hysteresis)
     // The firmware's release version, board name and build (official release or custom): the boot splash and
     // Settings > System. The strings must outlive the controller.
@@ -230,7 +242,9 @@ class UiController
         SetHomeConfirm,
         Network,  // under Settings: what Iris reports; the knob picks the click bar: Own WiFi (click cycles it) or Saved networks
         Saved,  // under Network: Iris's saved networks (click: join one), Back
-        Drivers,  // under Settings: result of the driver check per axis (click runs it)
+        Drivers,  // under Settings: result of the driver check per axis (click runs it), then the load check's two rows
+        LoadCheck,  // under Drivers: the load check's last run, one page per axis (the knob); click runs it
+        LoadSaveConfirm,  // under Drivers: the last run becomes the baseline
         Motors,  // under Settings: RA, DEC, AZ, ALT
         MotorAxis,  // one motor's Motors rows: a click cycles a choice or edits a number (turn, click saves, hold cancels)
         System  // under Settings: the System rows (a click cycles them), then the firmware's version, board and build
@@ -260,7 +274,7 @@ class UiController
         char s[32];
         bool lock;
     };
-    static constexpr uint8_t kItems = 14;  // the longest list (Motors > RA: 7 rows, Backlash, 4 limits, Back) has 13; items() drops any past this
+    static constexpr uint8_t kItems = 16;  // the longest list (Motors > RA: 7 rows, Backlash, 4 limits, 2 loads, Back) has 15; items() drops any past this
     // Settings rows: Setup, Language .. Supply (row = SettingId + 1), Network, Drivers, Back.
     static constexpr uint8_t kNetworkRow = static_cast<uint8_t>(SettingId::Supply) + 2;
     static constexpr uint8_t kDriversRow = kNetworkRow + 1;
@@ -352,7 +366,9 @@ class UiController
     bool linkUp() const { return _m.net.seen && within(_now, _m.net.atMs, kNoIrisMs); }  // :XNM within 5 s
     TextId netsLock() const { return linkUp() ? TextId::NetIrisOld : TextId::NetNoIris; }  // why no list / channel
     SettingId motorRow(uint8_t row) const;  // the Motors row on line `row` of the MotorAxis page
-    uint8_t motorPageRows() const { return kMotorRows[_motor] + 1 + kMotorLimitRows[_motor]; }  // rows, backlash, limits
+    // its rows, backlash, limits, loads
+    uint8_t motorPageRows() const { return kMotorRows[_motor] + 1 + kMotorLimitRows[_motor] + (_motor < 2 ? 2 : 0); }
+    void clearLoadBaseline(uint8_t axis);  // RA 0, DEC 1: its motor changed
     // Not after an unplanned reset (watchdog, software, low power: `rebooted`): only a power-on or the reset pin shows it
     // (an update's reset is planned: the loader clears the reset flags).
     bool splash() const
@@ -374,6 +390,7 @@ class UiController
     static constexpr uint8_t kAxes = 5;
     static constexpr uint8_t kAxisOrder[kAxes] = {0, 1, 2, 4, 3};  // display order RA, DEC, AZ, ALT, Focus (axis ids)
     static constexpr uint8_t kDriverRows = 4;  // Drivers page: the first four of kAxisOrder (Focus is never checked)
+    static constexpr uint8_t kLoadRow = kDriverRows, kLoadSaveRow = kDriverRows + 1;  // the rows after them
     int32_t stepSize() const;  // the size per detent on the current axis: arc-seconds, Focus micrometres
     int supplyVolts() const
     {
@@ -404,7 +421,8 @@ class UiController
     void renderScreen(Canvas &c) const;
     void renderStatus(Canvas &c) const;
     void renderMenu(Canvas &c) const;
-    void list(Canvas &c, TextId title, const Item *it, uint8_t n, uint8_t sel, const char *right = nullptr) const;
+    // hint: the page draws its own footer, so the list keeps off the bottom row
+    void list(Canvas &c, TextId title, const Item *it, uint8_t n, uint8_t sel, const char *right = nullptr, bool hint = false) const;
     void renderRebooted(Canvas &c) const;
     void renderFault(Canvas &c) const;
     void renderSaver(Canvas &c) const;
@@ -420,6 +438,7 @@ class UiController
     void renderSmallConfirm(Canvas &c, TextId hdr, const char *msg) const;
     void renderNetwork(Canvas &c) const;
     void renderDrivers(Canvas &c) const;
+    void renderLoadCheck(Canvas &c) const;
     void header(Canvas &c, const char *left, const char *right, bool inverted = false) const;
     void footer(Canvas &c, const char *hint) const;
     void bar(Canvas &c, int16_t y0, int16_t y1, int16_t ty, const char *s) const;
@@ -490,6 +509,10 @@ class UiController
     uint8_t _motor = 0;  // Motors page: 0 RA, 1 DEC, 2 AZ, 3 ALT (MotorConfig order)
     bool _rowEdit = false;  // MotorAxis: the selected number row is being edited
     int16_t _rowVal = 0;
+    uint8_t _loadPage = 0;  // LoadCheck: 0 RA, 1 DEC
+    uint16_t _loadAskSeq = 0;  // LoadSaveConfirm: the run the question is about
+    bool _loadStale = false;  // a motor row changed after run _loadStaleSeq: that one is no baseline any more
+    uint16_t _loadStaleSeq = 0;
     int16_t _stepsSeen[2] = {};  // the mount's RA / DEC steps rows as last mirrored (the mount owns them)
     bool _stepsMirrored = false;
     int16_t _decLimSeen[2] = {};  // the same for the DEC limit rows (up, down)

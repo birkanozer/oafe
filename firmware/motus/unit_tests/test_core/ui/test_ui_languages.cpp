@@ -107,6 +107,73 @@ TEST(UiLanguagesTest, MotorPagesFitEveryRowAndEdit)
     }
 }
 
+TEST(UiLanguagesTest, LoadCheckScreensFitEveryText)
+{
+    for (const core::LangTable *xx : kOthers)
+    {
+        LangGuard g(xx);
+        Ui u;
+        const auto text = [xx](core::TextId id) { return xx->text[static_cast<int>(id)]; };
+        u.m.state = MountState::Idle;
+        u.tick();
+        settingsRow(u, 6);
+        u.turn(4);  // Load check
+        u.turn(1);  // Save as baseline, nothing to save
+        u.click(600);
+        EXPECT_TRUE(u.drew(text(core::TextId::LoadNothing)));
+        u.turn(-1, 2500);
+        u.click(600);  // the Load check page, no run yet
+        u.ui.loadRefused(u.t);
+        u.tick(10);
+        u.m.load.state = core::LoadState::Ra;
+        u.tick(2500);
+        u.m.load.state = core::LoadState::Done;
+        u.m.load.legs = 0xF;
+        for (uint16_t &m : u.m.load.mean)
+            m = 1220;
+        u.m.load.at = core::loadStart(true, 0, 0, 41, true);
+        u.tick(10);  // no baseline
+        ASSERT_TRUE(u.ui.saveLoadBaseline());
+        for (uint16_t mean : {1220, 90, 900, 1600, 65535})  // normal, near stall, high, low, the widest percent
+        {
+            u.m.load.mean[0] = mean;
+            u.tick(10);
+        }
+        u.m.load.at.supply = 24;  // other supply
+        u.tick(10);
+        u.m.load.at.atHome = false;  // profile only
+        u.tick(10);
+        u.m.load.at.pose[0] = true;
+        for (uint16_t mean : {1220, 900, 1600})  // the three balance words
+        {
+            u.m.load.mean[0] = mean;
+            u.tick(10);
+        }
+        u.m.load.state = core::LoadState::Cancelled;
+        for (char why : {'s', 'm', 't', 'l', 'f'})
+        {
+            u.m.load.why = why;
+            u.tick(10);
+        }
+        EXPECT_TRUE(u.drew(text(core::TextId::HdrLoadCheck)));
+        u.hold();
+        u.turn(1);
+        u.m.load.state = core::LoadState::Done;
+        u.m.load.at.atHome = true;
+        u.tick(10);
+        u.click(600);  // the question
+        EXPECT_TRUE(u.drew(text(core::TextId::LoadSaveAsk)));
+        u.click(600);
+        EXPECT_TRUE(u.drew(text(core::TextId::LoadSaved)));
+        u.click(2500);  // ask again, and another run ends meanwhile
+        ++u.m.load.seq;
+        u.tick(10);
+        u.click(600);
+        EXPECT_TRUE(u.drew(text(core::TextId::LoadNewRun)));
+        EXPECT_EQ(0, u.c.violations) << static_cast<int>(xx->lang);
+    }
+}
+
 // The phone's rows stay ASCII and complete whatever the LCD languages: English labels, the Turkish slot English when
 // Turkish is not built, the language names in ASCII.
 TEST(UiLanguagesTest, SettingRowsStayAsciiInEveryBuild)

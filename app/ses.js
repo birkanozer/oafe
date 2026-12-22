@@ -12,6 +12,7 @@ import { $, S, on, emit, el, ask, getJson, postJson, stopMark, stopped, sleep, r
 import { pushed, wantPush } from "./push.js";
 import { stopLoop, holdLoop, closeSet, utcNow, sesBusy, targetOf, alertMsg } from "./cam.js";
 import { commonName } from "./catalog.js";
+import { openView, savesByShare } from "./images.js";
 import { planFor, HINT } from "./point.js";
 import { PLAN, pairsOf, fitsCard, haveOf as marksOf } from "./reachplan.js";
 
@@ -178,7 +179,8 @@ function renderStack() {
     el("span", { class: "path" }, "/" + dir + "/"));
   showStack(ses.stack, key);
   const link = (path, label) => el("a", { href: "/api/cam/file?path=" + encodeURIComponent(path), download: path.split("/").pop() }, label);
-  $("sesFiles").replaceChildren(...[ses.stack && link(ses.stack, t("sesStackJpg")), ses.fits && link(ses.fits, t("sesStackFits")),
+  $("sesFiles").replaceChildren(...[ses.stack && (savesByShare(ses.stack)
+    ? el("button", { type: "button", onclick: () => openView(ses.stack) }, t("sesStackJpg")) : link(ses.stack, t("sesStackJpg"))), ses.fits && link(ses.fits, t("sesStackFits")),
     link(dir + "/" + runFile(ses.id, "txt"), "session.txt")].filter(Boolean));
   $("lsCard").hidden = false;
 }

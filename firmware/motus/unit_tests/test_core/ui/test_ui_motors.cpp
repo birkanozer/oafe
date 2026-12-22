@@ -89,7 +89,7 @@ TEST(UiMotorsTest, TableRowsAndWireFormat)
         }
         EXPECT_LE(xcl(static_cast<SettingId>(i), s).size(), 126u);  // Iris's kReply too (127 with the '#')
     }
-    EXPECT_EQ(38, motors);  // + the RA (4), DEC (2), AZ (1) and ALT (1) limit rows
+    EXPECT_EQ(42, motors);  // + the RA (4), DEC (2), AZ (1) and ALT (1) limit rows, the RA and DEC load rows (2 each)
     EXPECT_EQ("9,I,100,707,707,707,M,racur,mA|RA Current|RA Akim|||0", xcl(SettingId::RaCurrent, s));
     EXPECT_EQ("8,I,1000,9999,8812,8812,M,rasteps,st/deg|RA Steps|RA Adim|||1", xcl(SettingId::RaSteps, s));
     EXPECT_EQ("18,E,0,1,0,0,M,decchop,|DEC Mode|DEC Mod|Stealth/Spread|Sessiz/Guclu|0", xcl(SettingId::DecChop, s));
@@ -108,7 +108,10 @@ TEST(UiMotorsTest, TableRowsAndWireFormat)
     // AZ and ALT software limits, degrees from home (v0.20, appended).
     EXPECT_EQ("48,I,1,15,5,5,M,azlim,deg|AZ Limit|AZ Sinir|||0", xcl(SettingId::AzLimit, s));
     EXPECT_EQ("49,I,1,15,5,5,M,altlim,deg|ALT Limit|ALT Sinir|||0", xcl(SettingId::AltLimit, s));
-    EXPECT_EQ(103, UiSettings::kStoreBytes);  // of the 182-byte EEPROM slot (UI_SETTINGS_BYTES): room for 39 more rows
+    EXPECT_EQ("50,I,0,510,0,0,M,raloadf,|RA Load +|RA Yuk +|||0", xcl(SettingId::RaLoadF, s));
+    EXPECT_EQ("53,I,0,510,0,0,M,decloadr,|DEC Load -|DEC Yuk -|||0", xcl(SettingId::DecLoadR, s));
+    EXPECT_EQ("54,I,0,24,0,0,L,loadsupply,V|||||0", xcl(SettingId::LoadSupply, s));
+    EXPECT_EQ(113, UiSettings::kStoreBytes);  // of the 182-byte EEPROM slot (UI_SETTINGS_BYTES): room for 34 more rows
 }
 
 TEST(UiMotorsTest, MotorConfigFollowsTheRows)
@@ -366,6 +369,148 @@ TEST(UiMotorsTest, AzAltLimitIsTheRowAfterBacklashOnTheirPages)
     EXPECT_FALSE(v.ui.applySetting(SettingId::AltLimit, 0));
     v.state(MountState::Slewing);
     EXPECT_FALSE(v.ui.applySetting(SettingId::AltLimit, 6));  // limits change at rest or while tracking, not while moving
+}
+
+namespace {
+// A finished load check of both axes at home, 15 V: 122.4 / 121.6 and 69.5 / 70.4 counts.
+void loadRun(Ui &u, uint16_t seq)
+{
+    u.m.load = core::LoadRun();
+    u.m.load.state = core::LoadState::Done;
+    u.m.load.seq = seq;
+    u.m.load.legs = 0xF;
+    u.m.load.mean[0] = 1224, u.m.load.mean[1] = 1216, u.m.load.mean[2] = 695, u.m.load.mean[3] = 704;
+    u.m.load.at = core::loadStart(true, 0, 0, 41, true);
+    u.m.load.at.supply = 15;
+    u.tick();
+}
+std::vector<int> loads(const Ui &u)
+{
+    std::vector<int> v;
+    for (SettingId id : {SettingId::RaLoadF, SettingId::RaLoadR, SettingId::DecLoadF, SettingId::DecLoadR, SettingId::LoadSupply})
+        v.push_back(u.ui.settings().get(id));
+    return v;
+}
+using Loads = std::vector<int>;
+}  // namespace
+
+TEST(UiMotorsTest, LoadRowsEndTheRaAndDecPages)
+{
+    for (const int motor : {0, 1})
+    {
+        Ui u;
+        idleUi(u);
+        motorPage(u, motor);
+        u.state(MountState::Tracking);
+        u.tick(600);
+        u.turn(motor == 0 ? 12 : 10);  // 7 rows, Backlash, 4 or 2 limits
+        EXPECT_TRUE(u.inv(row("Load +", "0").c_str())) << motor;
+        u.turn(1);
+        u.click();  // allowed while tracking
+        u.turn(3);
+        u.click();
+        EXPECT_EQ(3, u.ui.settings().get(motor == 0 ? SettingId::RaLoadR : SettingId::DecLoadR));
+        u.turn(1);
+        EXPECT_TRUE(u.inv("Back"));
+        EXPECT_EQ(0, u.c.violations);
+    }
+}
+
+TEST(UiMotorsTest, ALoadCheckAtHomeBecomesTheBaseline)
+{
+    Ui u;
+    u.tick();
+    EXPECT_FALSE(u.ui.saveLoadBaseline());  // no run
+    loadRun(u, 1);  // tracking, as after Align
+    EXPECT_EQ(core::LoadVerdict::NoBaseline, u.ui.loadReport().verdict[0]);
+    EXPECT_TRUE(u.ui.saveLoadBaseline());
+    EXPECT_EQ((Loads{122, 122, 70, 70, 15}), loads(u));
+    EXPECT_EQ(core::LoadVerdict::Normal, u.ui.loadReport().verdict[1]);
+
+    u.m.load.at.atHome = false;
+    u.tick();
+    EXPECT_FALSE(u.ui.saveLoadBaseline());
+    u.m.load.at.atHome = true;
+    u.m.load.state = core::LoadState::Cancelled;
+    u.tick();
+    EXPECT_FALSE(u.ui.saveLoadBaseline());
+
+    loadRun(u, 1);  // near stall: a baseline of it would call every stall normal
+    u.m.load.mean[3] = 99;
+    u.tick();
+    EXPECT_FALSE(u.ui.saveLoadBaseline());
+
+    // RA alone: DEC's rows stay at the same voltage, and go at another one
+    loadRun(u, 2);
+    u.m.load.legs = 0x3, u.m.load.mean[0] = 1000;
+    u.tick();
+    EXPECT_TRUE(u.ui.saveLoadBaseline());
+    EXPECT_EQ((Loads{100, 122, 70, 70, 15}), loads(u));
+    u.m.load.at.supply = 24;
+    u.tick();
+    EXPECT_EQ(core::LoadVerdict::OtherSupply, u.ui.loadReport().verdict[0]);
+    EXPECT_TRUE(u.ui.saveLoadBaseline());
+    EXPECT_EQ((Loads{100, 122, 0, 0, 24}), loads(u));
+}
+
+TEST(UiMotorsTest, AMotorChangeClearsThatAxisBaseline)
+{
+    const Loads all{122, 122, 70, 70, 15}, noRa{0, 0, 70, 70, 15}, noDec{122, 122, 0, 0, 15};
+    const struct
+    {
+        SettingId id;
+        int v;
+        const Loads &want;
+    } cases[] = {
+        {SettingId::RaCurrent, 600, noRa}, {SettingId::RaSteps, 8800, noRa},   {SettingId::RaInvert, 1, noRa},
+        {SettingId::DecCurrent, 600, noDec}, {SettingId::DecSteps, 2100, noDec}, {SettingId::DecInvert, 1, noDec},
+        {SettingId::RaCurrent, 707, all},  // the value it has
+        {SettingId::RaHold, 20, all},      {SettingId::RaSpeed, 1000, all},    {SettingId::AzCurrent, 100, all},
+    };
+    for (const auto &k : cases)
+    {
+        Ui u;
+        idleUi(u);
+        loadRun(u, 1);
+        ASSERT_TRUE(u.ui.saveLoadBaseline());
+        ASSERT_TRUE(u.ui.applySetting(k.id, k.v));
+        u.tick();
+        EXPECT_EQ(k.want, loads(u)) << int(k.id);
+        EXPECT_EQ(&k.want == &all, u.ui.saveLoadBaseline()) << int(k.id);  // that run is old now
+        loadRun(u, 2);
+        EXPECT_TRUE(u.ui.saveLoadBaseline());
+    }
+    // Typed in, no voltage known: a save of RA keeps DEC's
+    {
+        Ui u;
+        idleUi(u);
+        ASSERT_TRUE(u.ui.applySetting(SettingId::DecLoadF, 71));
+        ASSERT_TRUE(u.ui.applySetting(SettingId::DecLoadR, 72));
+        loadRun(u, 1);
+        EXPECT_EQ(core::LoadVerdict::Normal, u.ui.loadReport().verdict[1]);
+        u.m.load.legs = 0x3;
+        u.tick();
+        ASSERT_TRUE(u.ui.saveLoadBaseline());
+        EXPECT_EQ((Loads{122, 122, 71, 72, 15}), loads(u));
+        // :XFR: that run is no baseline any more
+        const uint8_t blank[UiSettings::kStoreBytes] = {};
+        u.ui.loadSettings(blank);
+        u.tick();
+        EXPECT_FALSE(u.ui.saveLoadBaseline());
+    }
+    // :XSR / :XSD past the row; the mirror of an unchanged value, also right after a load, clears nothing
+    Ui u;
+    idleUi(u);
+    loadRun(u, 1);
+    ASSERT_TRUE(u.ui.saveLoadBaseline());
+    uint8_t block[UiSettings::kStoreBytes];
+    u.ui.settings().save(block);
+    u.ui.loadSettings(block);
+    u.tick();
+    EXPECT_EQ(all, loads(u));
+    u.m.stepsPerDeg[1] = 2100;
+    u.tick();
+    EXPECT_EQ(noDec, loads(u));
 }
 
 TEST(UiMotorsTest, XcsMotorRowsOnlyWhileIdle)

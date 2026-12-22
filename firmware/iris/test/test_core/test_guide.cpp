@@ -279,11 +279,11 @@ TEST(GuideTest, CommandClasses)
     EXPECT_EQ(c(":MHDU#"), GuideCmd::Home);
     // Pause: GoTo, jogs, manual slew, step moves, move by angle, AZ/ALT, hold runs, drift alignment
     for (const char *m : {":MS#", ":Mn#", ":Ms#", ":Me#", ":Mw#", ":XSM1#", ":XSX0.5#", ":XSY-1#", ":MXr100#",
-                          ":MXd-50#", ":MAZ+1.0#", ":MAL-0.5#", ":MAAH#", ":XCM0,5,1#", ":XCM4,-60,3#", ":XCR2+1#",
+                          ":MXd-50#", ":MAZ+1.0#", ":MAL-0.5#", ":MAAH#", ":XCM0,5,1#", ":XCM4,-60,3#", ":XKS3#", ":XCR2+1#",
                           ":XD#", ":MSe#"})
         EXPECT_EQ(c(m), GuideCmd::Pause) << m;
     // None: guide pulses, the focuser, reads, sets, the silent hold-run stop, a zero speed
-    for (const char *m : {":Mgw0100#", ":MGn0100#", ":F+#", ":FM100#", ":XCM3,500,2#", ":XCI0#", ":XSQ2#", ":GX#",
+    for (const char *m : {":Mgw0100#", ":MGn0100#", ":F+#", ":FM100#", ":XCM3,500,2#", ":XCI0#", ":XSQ2#", ":XKR#", ":XKB#", ":GX#",
                           ":Sr12:00:00#", ":XSX0#", ":XLH#", ":CM#", ":XU#", ":GR#"})
         EXPECT_EQ(c(m), GuideCmd::None) << m;
     EXPECT_STREQ(guideCmdError(GuideCmd::Stop), "stopped");
@@ -2209,8 +2209,10 @@ TEST(GuidePos, StatusJsonFitsAFullHistoryWithTheAutomaticState)
     info.rotated[0] = info.rotated[1] = true;
     info.prefs.loopExp = 9.9f;
     info.prefs.settleS = 120;
+    info.mountHint     = "raPeriod";
     char body[2048];  // hw/Guide's GET buffer; the push frame (cfg::kWsPushBytes) holds it with its header
     ASSERT_TRUE(guideStatusJson(g, body, sizeof(body), &info)) << body;
+    EXPECT_NE(std::strstr(body, "\"mountHint\":\"raPeriod\""), nullptr);
     std::printf("guide status, full history and the automatic state: %zu bytes of %zu\n", std::strlen(body), sizeof(body));
 }
 

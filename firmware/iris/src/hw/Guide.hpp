@@ -32,7 +32,8 @@
 //   "auto", "settle", "centreGoto") -> 200. 400 invalid, 403 origin, 409 {"error":"busy"} (calibrating already,
 //   guiding a session or a solve, or for the loop a session, its stacking or autofocus holds
 //   the camera), 503 {"error":"nocam"}, {"error":"lowmem"}, {"error":"off"} (the guide task did not start: also for GET).
-// - GET /api/guide -> core/Guide guideStatusJson with the automatic state, the position and both calibrations.
+// - GET /api/guide -> core/Guide guideStatusJson with the automatic state, the position and both calibrations, and
+//   "mountHint" (core/MountWatch, fed here: "raPeriod" suggests the mount check; it moves nothing).
 // Polar correction from the DEC drift (opt-in "polarFix", default off, kept in NVS; core/Guide Guider::takeNudge). A
 // nudge due is taken by the camera task between frames (nudgeHold): hw/Solve reads the hour angle and latitude from
 // Motus (:XGL# LST, :GR# RA, :Gt#; "nosite" when they do not come), splits the nudge into ALT and AZ (core driftNudge)
@@ -56,6 +57,8 @@ void loopEnded(const char *error);  // the loop source stopped; nullptr when loo
 // The guider's RMS (arcsec) over its last n corrections (at most cfg::kGuideHistory; a run's start clears them), for the
 // session text: false with fewer than 2. Takes the mutex (never from the loop).
 bool rms(float &ra, float &dec, float &total, int &n);
+// The guiding watch's line for the session text (core/MountWatch); false without a suggestion. Takes the mutex.
+bool mountLine(char *out, size_t cap);
 void sessionEnded();                // an imaging session's exposures ended: session-source guiding ends
 // Camera task, a session with "dither" (core/Guide Guider::ditherNext): asks for dither n with the frame it hands over
 // next (false: not guiding the session now, no dither); then dithering() until its pulse ended and settled (false at

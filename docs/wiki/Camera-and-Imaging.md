@@ -533,6 +533,7 @@ The **Guiding** card on the Camera page:
 | **RMS** | The typical wobble of the star in arc-seconds, RA, DEC and total. Smaller is better. |
 | Graph | The star's offset over the last 60 frames: solid RA, dashed DEC, with time marks (−3, −2, −1 min, now) from the measured frame spacing. |
 | **Correct the polar error from the guide drift** | Opt-in, off by default (below). |
+| Mount check line | Only when the RA guiding error repeats with a period, which suggests a mechanical problem, with a link to [Mount check](Iris-and-Phone-Guide#mount-check). |
 
 **One calibration per camera position.** The eyepiece and the finder each keep their own calibration on Iris, made
 at the pixel scale of the preset in use then. Switching to another preset of the same position rescales it; a preset

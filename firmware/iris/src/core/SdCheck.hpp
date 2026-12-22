@@ -9,8 +9,8 @@
 // else uses the card (hw/Sd). Pure: it sees the card only through Fs (POSIX on /sd on Iris, an in-memory fake in
 // the tests). It never renames or moves anything the user has (no migration of older layouts, 2026-12-07).
 // - The layout: a card with the marker /OAC/LAYOUT is Iris's. Without it, everything under /OAC is looked at
-//   (scan): only what Iris makes may be there (NIGHTS/<night>/{STACKED/<run>.jpg, RAWS/<run>/, DARKRUNS/<run>/, SKY.txt},
-//   DARKS/*.fits|*.txt, DARKS/RUNS/<run>/, files in CATALOG, FIRMWARE, BACKUP and LOGS, boot-check.txt; *.part
+//   (scan): only what Iris makes may be there (NIGHTS/<night>/{STACKED/<run>.jpg, RAWS/<run>/, DARKRUNS/<run>/, SKY.txt,
+//   MOUNT.txt}, DARKS/*.fits|*.txt, DARKS/RUNS/<run>/, files in CATALOG, FIRMWARE, BACKUP and LOGS, boot-check.txt; *.part
 //   too; run folders' own files are not looked into). Anything else (an older layout's SESSIONS, SHOTS, RAW, STACK, DARK,
 //   another tool's files), or a folder that cannot be read, makes the layout unknown: the report says so with the
 //   first names (the scan stops after more than kMaxSessions), and nothing is written to the card, not even the

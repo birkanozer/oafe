@@ -9,7 +9,7 @@
 import { t, getLang, errText } from "./text.js";
 import { link, send } from "./lx.js";
 import { $, S, L, on, emit, el, fillGrid, fmtDeg, getJson, postJson, stopMark, stopped, lockText, sleep, lingering, ask } from "./ui.js";
-import { watching } from "./prime.js";
+import { watching, refusedText } from "./prime.js";
 import { wantPush } from "./push.js";
 import * as A from "./astro.js";
 import { BODIES, position, rank } from "./align.js";
@@ -84,12 +84,12 @@ function readiness() {
 }
 async function startTracking() {
   if (lingering()) return; // just after a STOP: a second tap starts nothing (the bar waits the same time)
-  msg = (await send(":MT1#")) === "1" ? "" : lockText() || t("refused");
+  msg = (await send(":MT1#")) === "1" ? "" : lockText() || refusedText();
   render();
 }
 // Motus's stored site sent back (setup.js, as the banner's one tap): Motus counts it as set since this boot.
 async function useSite() {
-  msg = (await confirmSite()) ? "" : t("refused");
+  msg = (await confirmSite()) ? "" : refusedText();
   render();
 }
 function renderReady() {

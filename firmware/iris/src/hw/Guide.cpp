@@ -7,10 +7,12 @@
 #include <freertos/task.h>
 
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 
 #include "IrisConfig.hpp"
+#include "core/MountWatch.hpp"
 #include "hw/Autofocus.hpp"
 #include "hw/Cam.hpp"
 #include "hw/Mem.hpp"
@@ -48,6 +50,9 @@ Guider g;                 // g.set is the live copy of store.set; g.cal the acti
 GuideStore store{};       // the settings, the prefs, one calibration per camera position (NVS)
 GuideMeta meta{};         // per position: the DEC its calibration was made at, the hint's baseline (NVS, own key)
 GuideAuto sup;            // automatic guiding (core/Guide)
+WatchSample (&watchRing)[kWatchRing] = mem::psramArray<WatchSample, kWatchRing>();
+MountWatch watch{watchRing};  // the guiding watch (core/MountWatch): reads the guider, suggests the mount check
+bool watchSession = false;    // an imaging session ran at the last pass (its start: a new hint allowed)
 bool ran          = false;  // the guider's run was started by sup (a calibration is the user's)
 bool runFinder    = false;  // what that run started with: a change of position or scale restarts it
 double runScale   = 0;
@@ -309,6 +314,7 @@ void run(void *)
                 boxFull       = false;
                 g.arcsecPerPx = static_cast<float>(w.scale);  // px -> arcsec of the graph and RMS
                 g.onFrame(box);
+                watch.feed(g, guideAngleKnown(runDec) && std::fabs(runDec) > cfg::kGuideDecCompMaxDeg);
             }
             if (g.takeNewCal())  // into the position it was made at, with the scale it was made at
             {
@@ -319,6 +325,10 @@ void run(void *)
                 save = true;
             }
             tick(w, sesBusy, millis());
+            if (w.session && !watchSession)
+                watch.newSession();
+            watchSession = w.session;
+            watch.step();  // one trial period a pass (core/MountWatch: its cost)
             save        = save || settingsNew;
             settingsNew = false;
             if (save)
@@ -451,6 +461,14 @@ bool rms(float &ra, float &dec, float &total, int &n)
     return true;
 }
 
+bool mountLine(char *out, size_t cap)
+{
+    if (!mtx)
+        return false;
+    Lock l;
+    return watch.line(out, cap);
+}
+
 bool ditherNext(int n)
 {
     if (!mtx)
@@ -512,6 +530,7 @@ bool settle(GuidePulse &p)
         return false;
     }
     g.sent(answer.id, millis());  // it goes now
+    watch.sent(asked);
     p = asked;
     return true;
 }
@@ -728,6 +747,7 @@ const char *statusBody(char *out, size_t cap, bool wait)
         info.rotated[1] = rotated[1];
         info.meta[0]    = meta.pos[0];
         info.meta[1]    = meta.pos[1];
+        info.mountHint  = watch.hint();  // a static token
     }
     copy.arcsecPerPx = static_cast<float>(optics::scale());
     return guideStatusJson(copy, out, cap, &info) ? "200 OK" : nullptr;
