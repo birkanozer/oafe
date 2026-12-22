@@ -230,7 +230,7 @@ file. Slices and their order: `docs/architecture.md` §8.
   except the Iris settings (NVS `oae` copied to `oac` by a custom build before the switch, user 2026-12-22).
   Trademark registers not checked. m26's image repo waits for this.
 
-### m32-https — the phone page over HTTPS with a self-signed certificate · status: planned ([design](plans/m32-https/design.md), [plan](plans/m32-https/plan.md)), after m28, waiting for the user's review · est. 3-5 h + bench
+### m32-https — the phone page over HTTPS with a self-signed certificate · status: planned ([design](plans/m32-https/design.md), [plan](plans/m32-https/plan.md)), after m28, approved 2026-12-22 · est. 3-5 h + bench
 - [x] t01 phone spike (2026-12-22, a PC server, iPhone, iOS browsers version 27.2): after a clicked-through certificate
   Safari and Brave both give a secure context, `wss`, wake lock, file share, geolocation (with the phone's own permission)
   and a cross-origin fetch; after closing and reopening Safari the warning did not come back. Android not tested.
@@ -253,7 +253,8 @@ file. Slices and their order: `docs/architecture.md` §8.
     stay at or above 20 KB free in the worst case, or HTTPS does not ship.
   - Settled 2026-12-22: one fixed certificate per device, handshakes in their own task, the live view on the page's port.
 
-### m29-phone-catalogs — the phone page builds stars.bin, stars.ids and objects.bin and sends them to the Link · status: to design · est. tbd
+### m29-phone-catalogs — the phone page builds stars.bin, stars.ids and objects.bin and sends them to the Link · status: planned ([design](plans/m29-phone-catalogs/design.md), [plan](plans/m29-phone-catalogs/plan.md)), after m32 · est. 2-3 h + bench
+- [x] phone spike (2026-12-22): 149 MB, 2.0 million stars, about 1 to 2.5 min on an iPhone, files equal to the PC script's.
 - Notes: user 2026-12-21 (during the bench): building the catalogs on the ESP32 is too laborious. The phone page (the
   Link's web UI, not the Pages site: either way it needs internet) fetches both sources live, converts them to our
   `.bin` files in the browser and uploads only the finished files to the Link. The Link's own builders
@@ -270,14 +271,12 @@ file. Slices and their order: `docs/architecture.md` §8.
     (`vizier.cfa.harvard.edu/viz-bin/asu-tsv?-source=I/259/tyc2`) sends `*`: Tycho-2 can come as chunked queries
     (e.g. by Dec band, only the needed columns, plus `I/259/suppl_1`); the CDS primary paths answered 404. This does
     not need m32: a plain-HTTP page may fetch an HTTPS source that sends CORS (only the reverse is blocked).
-  - To settle in the design: a spike first (full Tycho-2 through asu-tsv on a phone: rows 2 539 913 + 17 588, bytes,
-    time, memory, the column precision, rate limits; resume after a dropped link, by band); byte-identical output with
-    the Link's current builders and `make_catalog.py` / `make_objects.py` (one JS builder, a test against fixtures);
-    the upload path to the card (chunked, checked, written to a temp name and renamed only when complete); whether the
-    PC scripts stay as the card-reader route and the test oracle; changes the 2026-12-06 decision ("built on the Link
-    or a PC"); a Gaia DR3 option later (Later list).
+  - Settled 2026-12-22 in the design; a Gaia DR3 option stays on the Later list.
 
 ## Fixes
+- [ ] (m29 spike, 2026-12-22) Unknown star colour is stored as -32767, but the reader takes only -32768 as unknown:
+  `make_catalog.py` and `core/Tycho.cpp` clamp the marker, `core/Solve.cpp` then reads a colour of -32.767 mag (2 182 of
+  2 008 703 stars). It reaches the sky meter's colour term. Fix: write -32768, and let the reader take both.
 - [ ] (review 2026-12-22, deferred) The sky test ends "tracking" when an LCD move takes the mount; "lcd" needs a new
   card word, page text and a card-format change (patch)
 - [ ] (review 2026-12-22) `Arbiter::drop()` leaves the slot's phone id (`ident_`) until the next adopt: harmless today

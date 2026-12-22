@@ -1,6 +1,6 @@
 # m32: the phone page over HTTPS
 
-Status: design complete, waiting for the user's review. H1 to H6 are the user's rulings; the rest are defaults.
+Status: approved (user, 2026-12-22). H1 to H6 are the user's rulings; the rest are defaults.
 Starts after m28.
 Names are the ones after m28 (Iris = today's Link).
 
