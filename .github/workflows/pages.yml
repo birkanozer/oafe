@@ -1,6 +1,6 @@
 # The Pages site: the imaging
 # calculator and explainer (calc.html, explain.html; their object table ngc.json is built here, never committed) and
-# the image compare page (compare.html).
+# the image compare page (compare.html), behind a home page (index.html).
 # Deploys from the default branch (dev) when pages/ or this file change, or by hand. One-time setup by the repo owner:
 # Settings > Pages > Source: GitHub Actions. Nothing else is needed when deploying from the default branch (the
 # github-pages environment allows it by default).
@@ -13,6 +13,8 @@ on:
       - "pages/**"
       - ".github/workflows/pages.yml"
       - "tools/make_pages_ngc.py"
+      - "tools/pages_images.py"
+      - "docs/wiki/images/**"
       - "firmware/iris/tools/reach_estimate.py"
       - "firmware/iris/tools/make_objects.py"
   workflow_dispatch:
@@ -35,6 +37,8 @@ jobs:
           persist-credentials: false
       # OpenNGC (CC BY-SA 4.0), reduced for the calculator; a download or hash failure stops the deploy (the old site stays)
       - run: python3 tools/make_pages_ngc.py --cache "$RUNNER_TEMP/openngc" --out pages/ngc.json
+      # the home page shows the wiki's own screenshots (index.html, img/)
+      - run: python3 tools/pages_images.py
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9  # v5.0.0
         with:
           path: pages

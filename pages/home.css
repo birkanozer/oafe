@@ -1,0 +1,41 @@
+/* The home page (index.html): pages.css's night red on black. The sky is the one loud thing; the rest is plain text. */
+.home { overflow-x:hidden; }
+.home header strong { font-size:1.15rem; flex:1 1 auto; } .home nav { display:flex; flex-wrap:wrap; gap:4px 18px; } .home nav a { padding:8px 0; }
+.home header label { margin:0; }
+.home main { max-width:none; padding:0; }
+.home section { max-width:68rem; margin:0 auto; padding:48px 20px 24px; }
+.home h1 { font-size:clamp(2.1rem, 5.4vw, 4rem); line-height:1.06; letter-spacing:-.02em; font-weight:700; margin:0 0 20px; text-wrap:balance; }
+.home h2 { font-size:clamp(1.4rem, 2.6vw, 1.9rem); line-height:1.2; margin:0 0 20px; text-wrap:balance; }
+.home p, .home li, .home dd { max-width:62ch; }
+.home a:focus-visible, .home button:focus-visible, .home select:focus-visible { outline:2px solid var(--fg); outline-offset:3px; }
+
+.home .hero { position:relative; max-width:none; padding:0; display:grid; }
+#sky { display:block; width:100%; height:min(92vw, 52vh); }
+.lead { padding:20px; font-size:1.08rem; } .lead p { margin:0 0 16px; }
+.go { display:flex; flex-wrap:wrap; gap:12px 24px; align-items:center; }
+.go a { padding:12px 0; } .go .main { padding:12px 22px; border-radius:6px; background:var(--fg); color:#000; font-weight:600; text-decoration:none; }
+.track { grid-row:2; padding:12px 20px 0; } .track p { min-height:3em; margin:10px 0 0; color:var(--dim); font-size:.9rem; }
+#track { min-width:14rem; border-color:var(--fg); background:#5a0000; color:#ff5555; font-weight:600; }
+
+.shots { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:32px; }
+.shots figure { margin:0; } .shots img { display:block; width:100%; height:auto; border:1px solid var(--bd); border-radius:18px; }
+.shots figcaption { margin-top:14px; font-size:1rem; color:var(--fg); }
+.lcd { display:grid; grid-template-columns:minmax(0, 26rem) 1fr; gap:24px 48px; align-items:center; }
+.lcd img { width:100%; height:auto; image-rendering:pixelated; border:10px solid #1f3bd6; border-radius:4px; }
+.home dl { margin:0; } .home dl div { display:grid; grid-template-columns:14rem 1fr; gap:4px 32px; padding:14px 0; border-top:1px solid var(--line); }
+.home dt { font-weight:600; font-size:1.1rem; } .home dd { margin:0; }
+.home li { margin:10px 0; } .home ul { padding-left:1.2rem; margin:0; }
+.home footer { max-width:68rem; margin:24px auto 0; padding:20px; color:var(--dim); font-size:.9rem; }
+
+@media (min-width:56rem) {
+  .home .hero { min-height:min(46rem, calc(100vh - 62px)); align-content:space-between; }
+  #sky { position:absolute; inset:0; height:100%; }
+  .lead { position:relative; box-sizing:content-box; max-width:33rem; padding:9vh 0 0 max(20px, calc(50vw - 33rem)); }
+  .track { position:relative; grid-row:auto; padding:32px 20px 32px max(20px, calc(50vw - 33rem)); } .track p { max-width:33rem; }
+}
+@media (max-width:44rem) {
+  .home header label { order:1; } .home header nav { order:2; flex-basis:100%; gap:0 16px; font-size:.95rem; }
+  .shots { display:flex; gap:20px; overflow-x:auto; scroll-snap-type:x proximity; margin:0 -20px; padding:0 20px 8px; }
+  .shots figure { flex:0 0 72%; scroll-snap-align:center; }
+  .lcd, .home dl div { grid-template-columns:1fr; }
+}

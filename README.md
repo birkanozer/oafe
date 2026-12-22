@@ -65,7 +65,7 @@ Everything else lives in the [wiki](https://github.com/birkanozer/openastrocam/w
 | | [Updates](https://github.com/birkanozer/openastrocam/wiki/Updates) | [Contributing](https://github.com/birkanozer/openastrocam/wiki/Contributing) |
 | | [Troubleshooting](https://github.com/birkanozer/openastrocam/wiki/Troubleshooting) · [FAQ](https://github.com/birkanozer/openastrocam/wiki/FAQ) · [Glossary](https://github.com/birkanozer/openastrocam/wiki/Glossary) | |
 
-Web pages (GitHub Pages, no install, any phone or computer):
+Web pages ([home](https://birkanozer.github.io/openastrocam/); GitHub Pages, no install, any phone or computer):
 
 - [Imaging calculator](https://birkanozer.github.io/openastrocam/calc.html): what your telescope, eyepieces, Barlows and camera
   can reach from your site, tonight and over the year, and a session planner with the Moon.

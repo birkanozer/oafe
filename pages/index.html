@@ -1,0 +1,90 @@
+<!doctype html>
+<!-- The Pages site's home. Text in pages/lang/ (ho...), the sky at the top is home.js. The pictures in img/ are the wiki's own,
+     copied by pages.yml (locally: tools/pages_images.py), never committed twice. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="OpenAstroCam runs an OpenAstroExplorer mount from your phone's browser: point, track, guide and take stacked images.">
+<title>OpenAstroCam</title>
+<link rel="stylesheet" href="pages.css">
+<link rel="stylesheet" href="home.css">
+</head>
+<body class="home" data-title="hoTitle">
+<header>
+  <strong>OpenAstroCam</strong>
+  <nav>
+    <a href="calc.html" data-t="navCalc"></a>
+    <a href="explain.html" data-t="navExplain"></a>
+    <a href="compare.html" data-t="navCompare"></a>
+    <a href="https://github.com/birkanozer/openastrocam">GitHub</a>
+  </nav>
+  <label><span class="vh" data-t="langPick"></span><select id="lang"></select></label>
+</header>
+<main>
+  <section class="hero">
+    <canvas id="sky" aria-hidden="true"></canvas>
+    <div class="lead">
+      <h1 data-t="hoH"></h1>
+      <p data-t="hoSub"></p>
+      <p class="go">
+        <a class="main" href="https://github.com/birkanozer/openastrocam#quick-install" data-t="hoInstall"></a>
+        <a href="https://github.com/birkanozer/openastrocam/wiki" data-t="hoGuide"></a>
+      </p>
+    </div>
+    <div class="track">
+      <button id="track" type="button"></button>
+      <p id="skyNote" role="status"></p>
+    </div>
+  </section>
+
+  <section>
+    <h2 data-t="hoPhoneH"></h2>
+    <div class="shots">
+      <figure><img src="img/web-02-point-04-arrived.png" width="750" height="1624" loading="lazy" alt=""><figcaption data-t="hoShotPoint"></figcaption></figure>
+      <figure><img src="img/web-04-camera-00.png" width="750" height="1624" loading="lazy" alt=""><figcaption data-t="hoShotCamera"></figcaption></figure>
+      <figure><img src="img/web-03-adjust-02-hold.png" width="750" height="1624" loading="lazy" alt=""><figcaption data-t="hoShotAdjust"></figcaption></figure>
+    </div>
+    <p class="dim" data-t="hoShotsNote"></p>
+  </section>
+
+  <section class="lcd">
+    <img src="img/lcd-02-status-00-tracking.png" width="512" height="256" loading="lazy" alt="">
+    <div>
+      <h2 data-t="hoLcdH"></h2>
+      <p data-t="hoLcd"></p>
+    </div>
+  </section>
+
+  <section>
+    <h2 data-t="hoPartsH"></h2>
+    <dl>
+      <div><dt>OAC Motus</dt><dd data-t="hoMotus"></dd></div>
+      <div><dt>OAC Iris</dt><dd data-t="hoIris"></dd></div>
+    </dl>
+  </section>
+
+  <section>
+    <h2 data-t="hoToolsH"></h2>
+    <dl>
+      <div><dt><a href="calc.html" data-t="navCalc"></a></dt><dd data-t="hoCalc"></dd></div>
+      <div><dt><a href="explain.html" data-t="navExplain"></a></dt><dd data-t="hoExplain"></dd></div>
+      <div><dt><a href="compare.html" data-t="navCompare"></a></dt><dd data-t="hoCompare"></dd></div>
+    </dl>
+  </section>
+
+  <section>
+    <h2 data-t="hoBeforeH"></h2>
+    <ul>
+      <li data-t="hoBeta"></li>
+      <li><span data-t="hoBoards"></span> <a href="https://github.com/birkanozer/openastrocam/wiki/Supported-Boards" data-t="hoBoardsLink"></a></li>
+      <li><span data-t="hoSafe"></span> <a href="https://github.com/birkanozer/openastrocam#safety" data-t="hoSafeLink"></a></li>
+    </ul>
+  </section>
+</main>
+<footer><p data-t="hoFoot"></p></footer>
+<script type="module" src="home.js"></script>
+</body>
+</html>

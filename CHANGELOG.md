@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **A home page for the Pages site** (five languages): what OpenAstroCam does, screenshots, the three tools, and what to know
+  before building one. The address answered 404 before.
+
 ## [v0.24.0-beta.4] - 2026-12-22
 
 Gets the compare page ready for a shared image database; it is not open yet. Tested on the board: a session of five real
