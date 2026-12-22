@@ -277,6 +277,11 @@ file. Slices and their order: `docs/architecture.md` §8.
   select first, then the step size, then the move.
 
 ## Fixes
+- [ ] **Telescope type (user, 2026-12-22):** Settings > Optics > Telescope gets a Type: mirror (Newtonian), refractor or
+  mirror + corrector (SCT, Mak); default mirror, as the stock 76/700. Uses: the clear aperture in the reach model (a refractor
+  has no central obstruction; `app/reach.js`, `pages/reach.js` and the Pages calculator's rig), a FITS and EXIF value
+  beside the other optics, and one help line (a refractor shows colour fringes, more so without an IR filter; a mirror
+  needs collimation). `core/Optics`, the phone page in five languages, wiki. Done together with m33. (small)
 - [ ] (m29 spike, 2026-12-22) Unknown star colour is stored as -32767, but the reader takes only -32768 as unknown:
   `make_catalog.py` and `core/Tycho.cpp` clamp the marker, `core/Solve.cpp` then reads a colour of -32.767 mag (2 182 of
   2 008 703 stars). It reaches the sky meter's colour term. Fix: write -32768, and let the reader take both.
