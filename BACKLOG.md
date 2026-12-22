@@ -6,6 +6,9 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Incoming
 <!-- The maintainer adds anything here, in any form. Claude empties it at every triage. -->
+- (user 2026-12-22) Shorten the CLAUDE.md files. Proposed: in the root file keep rules, traps and the decisions still in
+  force as one line each; move the dated history to `docs/DECISIONS.md`; check `firmware/link/CLAUDE.md` the same way. Best
+  just before m28 t06, which rewrites the names in these files anyway.
 
 ## Milestones
 ### m12-prime-phone — one controlling phone, the others watch and STOP · status: benched 2026-12-21 (v0.22.0-beta.19) · est. 2 d
