@@ -6,12 +6,6 @@ file. Slices and their order: `docs/architecture.md` §8.
 
 ## Incoming
 <!-- The maintainer adds anything here, in any form. Claude empties it at every triage. -->
-- (user 2026-12-21) HTTPS on the Link page with a self-signed certificate (reverses the 2026-12-07 "no HTTPS" decision
-  and D1). Weigh in the design: `ws://` must become `wss://` (mixed content); the TLS cost (~40 KB internal RAM per
-  session, 1-2 s handshake, measured 2026-12-07) against lwIP's 16 sockets, all spoken for; the certificate warning on
-  every phone and how `oafe.local` and `http://<ip>` are handled (redirect?); Stellarium and the console stay plain TCP;
-  whether a click-through certificate gives a secure context on iOS Safari, Chrome and Firefox (Wake Lock,
-  geolocation: then the Pages GPS hop and the keep-awake video trick may go).
 
 ## Milestones
 ### m12-prime-phone — one controlling phone, the others watch and STOP · status: benched 2026-12-21 (v0.22.0-beta.19) · est. 2 d
@@ -232,6 +226,22 @@ file. Slices and their order: `docs/architecture.md` §8.
 - Notes: user 2026-12-22, `plans/m28-project-name/`. No old name is kept, wire and disk formats included; no migration.
   Trademark registers not checked. m26's image repo waits for this.
 
+### m32-https — the phone page over HTTPS with a self-signed certificate · status: to design (phone side proven, board side to measure) · est. tbd
+- [x] t01 phone spike (2026-12-22, a PC server, iPhone, iOS browsers version 27.2): after a clicked-through certificate
+  Safari and Brave both give a secure context, `wss`, wake lock, file share, geolocation (with the phone's own permission)
+  and a cross-origin fetch; after closing and reopening Safari the warning did not come back. Android not tested.
+- [ ] t02 board spike, before the design (asks before the flash): internal RAM low mark, handshake time, STOP delay while
+  another phone's handshake runs (one httpd task serves all), download speed (~390 KB/s today) and live view rate over
+  TLS, with a camera session running
+- Notes: user 2026-12-21; reverses the 2026-12-07 "no HTTPS" decision and D1. Gains: the screen stays on in long jobs,
+  the location without the Pages hop, images into Photos through the share sheet (three Later items).
+  - All or nothing per page: an HTTPS page may not open `ws://` or the plain `:81` live stream, so page, socket, stream
+    and downloads move together. Stellarium (:4030) and the console stay plain.
+  - Known limits: internal RAM (one outbound HTTPS session already takes the live view down to borrow its DMA block),
+    16 lwIP sockets all spoken for, sends that bypass httpd's TLS layer (`shutdown(fd)`, `:81`'s own server).
+  - To settle: port 80 keeps the full app or only redirects; the certificate (made on the device, its names: the mDNS
+    name and the changing hotspot IP, a warning per address, lifetime without a clock); the origin check for `https://`.
+
 ### m29-phone-catalogs — the phone page builds stars.bin, stars.ids and objects.bin and sends them to the Link · status: to design · est. tbd
 - Notes: user 2026-12-21 (during the bench): building the catalogs on the ESP32 is too laborious. The phone page (the
   Link's web UI, not the Pages site: either way it needs internet) fetches both sources live, converts them to our
@@ -247,8 +257,8 @@ file. Slices and their order: `docs/architecture.md` §8.
   - Checked 2026-12-21: OpenNGC on raw.githubusercontent.com sends `Access-Control-Allow-Origin: *`; the CfA VizieR
     mirror's FTP files (`/ftp/cats/I/259/*.gz`) send no CORS header, but its query interface
     (`vizier.cfa.harvard.edu/viz-bin/asu-tsv?-source=I/259/tyc2`) sends `*`: Tycho-2 can come as chunked queries
-    (e.g. by Dec band, only the needed columns, plus `I/259/suppl_1`); the CDS primary paths answered 404. The page
-    will get HTTPS with a self-signed certificate (user 2026-12-21, Incoming item), so the fetches are HTTPS to HTTPS.
+    (e.g. by Dec band, only the needed columns, plus `I/259/suppl_1`); the CDS primary paths answered 404. This does
+    not need m32: a plain-HTTP page may fetch an HTTPS source that sends CORS (only the reverse is blocked).
   - To settle in the design: a spike first (full Tycho-2 through asu-tsv on a phone: rows 2 539 913 + 17 588, bytes,
     time, memory, the column precision, rate limits; resume after a dropped link, by band); byte-identical output with
     the Link's current builders and `make_catalog.py` / `make_objects.py` (one JS builder, a test against fixtures);
