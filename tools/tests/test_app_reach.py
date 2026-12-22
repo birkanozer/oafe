@@ -53,6 +53,12 @@ out.adapter = {
   p: { d: a0.p.d, fl: a0.p.fl, pixUm: a0.p.pixUm, camFl: a0.p.camFl, sky: a0.p.sky, noise: a0.p.noise, exp: a0.p.exp },
   prime: a2.o, finder: ad(3), none: ad(9), notel: P.opticsOf({ ...C.optics, tel: 0 }, 0, 20.5),
 };
+const rf = P.opticsOf({ ...C.optics, type: "refractor" }, 0, 20.5);
+out.refractor = {
+  type: rf.p.type, mirrorType: a0.p.type, light: rf.o.light === a0.o.light,
+  frames: M.frames(rf.p, rf.o, 21, 10, 1), mirror: M.frames(a0.p, a0.o, 21, 10, 1),
+  keys: [P.rigKey(C.optics, 20.5), P.rigKey({ ...C.optics, type: "mirror" }, 20.5), P.rigKey({ ...C.optics, type: "refractor" }, 20.5)],
+};
 const pairs = (l) => l.map(([exp, gain]) => ({ exp, gain }));
 const neb = { id: "N1", group: M.NEB, ra: 10, dec: 40, mag: 9, sb: 21 };
 const ocl = { id: "O1", group: M.OCL, ra: 10, dec: 40, mag: 6, sb: null };
@@ -257,6 +263,13 @@ class ReachPlan(unittest.TestCase):
         self.assertEqual(o["light"], 1)
         self.assertAlmostEqual(o["fw"], 2556 * scale / 60, places=9)
         self.assertAlmostEqual(o["fh"], 1920 * scale / 60, places=9)
+
+    def test_refractor_reaches_the_result_and_the_cache_key(self):
+        r = self.out["refractor"]
+        self.assertEqual((r["type"], r.get("mirrorType")), ("refractor", None))
+        self.assertTrue(r["light"])  # same optics otherwise: only the clear area differs
+        self.assertLess(r["frames"], r["mirror"])  # full area 45.4 cm2 against the kit's 42
+        self.assertEqual(len(set(r["keys"][1:])), 2)  # the type changes the rig key (a mirror is not a refractor)
 
     def test_adapter_refusals(self):
         a = self.out["adapter"]

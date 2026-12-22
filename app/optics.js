@@ -87,7 +87,7 @@ function render() {
   if (!o) return;
   // Step 1 and the camera.
   const val = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
-  val("optName", o.name); val("optTel", o.tel || ""); val("optAp", o.ap || "");
+  val("optName", o.name); val("optType", o.type || "mirror"); val("optTel", o.tel || ""); val("optAp", o.ap || "");
   val("optLens", o.lens); val("optPitch", o.pitch); val("optMode", o.camMode); val("optWbR", o.wbR); val("optWbB", o.wbB); val("optLoc", o.location || "off");
   // The camera cannot report its lens: afocal presets with the lens still at the default (core/Optics opticsDefaults
   // 3.6 mm, never unset) ask for it, since it goes into every image as CAMLENS (m18), until this page has saved the
@@ -308,7 +308,7 @@ $("optBarlowForm").onsubmit = async (e) => {
 // Step 1.
 $("optTelForm").onsubmit = (e) => {
   e.preventDefault();
-  post({ name: bytes23($("optName").value), tel: num(+$("optTel").value, 3), ap: num(+$("optAp").value, 3) }, $("optMsg1"));
+  post({ name: bytes23($("optName").value), type: $("optType").value, tel: num(+$("optTel").value, 3), ap: num(+$("optAp").value, 3) }, $("optMsg1"));
 };
 $("optNew").onclick = async () => {
   if (!(await ask(t("optAskNew"), t("optNew")))) return;

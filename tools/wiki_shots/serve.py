@@ -143,7 +143,7 @@ API = {
                    "gear": 4.0, "mmTurn": 20.0, "perMm": 819.2},
     "/api/focus/auto": {"state": "done", "best": 2480, "samples": [[1500, 9.1], [1700, 7.4], [1900, 5.6], [2100, 4.2], [2300, 3.3],
                                                                    [2500, 3.0], [2700, 3.4], [2900, 4.4], [3100, 5.9], [3300, 7.6], [3500, 9.4]]},
-    "/api/optics": {"name": "76/700", "tel": 700, "ap": 76, "pitch": 1.4, "lens": 3.6, "mode": "afocal", "camMode": "afocal",
+    "/api/optics": {"name": "76/700", "tel": 700, "ap": 76, "type": "mirror", "pitch": 1.4, "lens": 3.6, "mode": "afocal", "camMode": "afocal",
                     "eyes": [[25, 52], [12.5, 52], [8, 52]], "barlows": [2, 3, 0.5],
                     "presets": [{"e": 0, "b": -1, "n": "Wide", "scale": 2.86, "fovW": 2.03, "fovH": 1.53, "mag": 28, "warn": ["pupil"], "pos": "eyepiece", "ffl": 0},
                                 {"e": 1, "b": -1, "n": "", "scale": 1.43, "fovW": 1.02, "fovH": 0.76, "mag": 56, "warn": [], "pos": "eyepiece", "ffl": 0},
@@ -339,7 +339,7 @@ def optics_post(body):
         o["presets"][k].update(pos=body["pos"], ffl=body.get("ffl", 0) if body["pos"] == "finder" else 0)
         if k == o["active"]:
             o["position"] = API["/api/guide"]["position"] = body["pos"]
-    for key in ("name", "tel", "ap", "pitch", "wbR", "wbB", "location"):  # stored as sent; the derived numbers are not recomputed
+    for key in ("name", "tel", "ap", "type", "pitch", "wbR", "wbB", "location"):  # stored as sent; the derived numbers are not recomputed
         if key in body:
             o[key] = body[key]
     if body.get("mode") in ("afocal", "prime"):

@@ -23,7 +23,7 @@ struct FitsOptics
     double aperture;     // APTDIA, mm; 0 = not known (a finder preset): no card
     double pixelUm;      // XPIXSZ, YPIXSZ, um
     double scale;        // PIXSCALE, arcsec/px
-    char telescope[32];  // TELESCOP, e.g. "76/700 mm" (room for two %g of any size)
+    char telescope[48];  // TELESCOP, e.g. "76/700 mm Newtonian" (room for two %g of any size and "catadioptric")
     char note[128];      // one COMMENT card "optics: <note>", cut to 63 characters in the card (eyepiece, Barlow, camera lens)
     // The optics as separate values (m18), written only when telFocal > 0 (a re-stack of a frame from before has none):
     double telFocal = 0;   // TELFOCAL, mm: the telescope's own focal length, or the finder's

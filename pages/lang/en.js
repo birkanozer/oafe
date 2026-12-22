@@ -9,6 +9,7 @@ export default {
   navCompare: "Compare images",
   assume: "Estimates, not measurements: every brightness constant below is an assumption (about ±1 to 1.5 mag) until a calibrated sky session measures the camera. The model is the one OAC Iris (the camera module) is to use.",
   fTel: "Telescope", aperture: "Aperture (mm)", focal: "Focal length (mm)",
+  telType: "Type", type_mirror: "Mirror (Newtonian)", type_refractor: "Refractor (lens)", type_catadioptric: "Mirror with a corrector (SCT, Maksutov)",
   fEye: "Eyepieces and Barlows", eyeName: "Name (optional)", eyeF: "Focal length (mm)", afov: "Apparent field (°)",
   eyeDel: "Remove", eyeAdd: "Add an eyepiece", assumedAfov: "Field assumed: check the eyepiece's specs.",
   noEyes: "Eyepieces (add at least one)",
@@ -72,7 +73,7 @@ export default {
   qual: ["too faint", "faint", "clear", "good"],
   planNote: "Estimates. The sky's noise is counted: background extraction removes the glow's level and gradient but not its noise, so a bright or moonlit sky still needs more frames. Moonlight follows Krisciunas & Schaefer (1991).",
   assumedH: "Assumptions",
-  assumed: "{2} % of the light reaches the sensor (the camera's throughput, an estimate); {3} e- of read noise per pixel per frame; 42 cm² clear aperture for 76 mm, scaled with the aperture; frames of {0} s (the camera's longest), at most {1} per session; faint, clear and good mean a signal-to-noise of 5, 10 and 20 per binned pixel; galaxies out of reach are tried by their core (2.5 mag brighter, a guess) when mag 12 or brighter; open clusters count by their total magnitude (11 or brighter); the Moon's light (Krisciunas & Schaefer 1991) is in the counts, averaged over the time each object is up in the dark, and frame by frame in the session planner.",
+  assumed: "{2} % of the light reaches the sensor (the camera's throughput, an estimate); {3} e- of read noise per pixel per frame; 42 cm² clear aperture for a 76 mm mirror telescope, scaled with the aperture (a refractor uses its full aperture); frames of {0} s (the camera's longest), at most {1} per session; faint, clear and good mean a signal-to-noise of 5, 10 and 20 per binned pixel; galaxies out of reach are tried by their core (2.5 mag brighter, a guess) when mag 12 or brighter; open clusters count by their total magnitude (11 or brighter); the Moon's light (Krisciunas & Schaefer 1991) is in the counts, averaged over the time each object is up in the dark, and frame by frame in the session planner.",
   credit: "Object data: OpenNGC by Mattia Verga (release v20260501), licence CC BY-SA 4.0; this site's reduced table (ngc.json) is under the same licence.",
   // The explainer (explain.html)
   exTitle: "OpenAstroCam imaging explained",

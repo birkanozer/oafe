@@ -281,6 +281,7 @@ enforces them.
 | Field | Section | What it is | Values |
 | --- | --- | --- | --- |
 | Name (optional) | 1 · Telescope | Any name for the telescope, shown in the list. Optional. | up to 23 characters |
+| Telescope type | 1 · Telescope | What gathers the light. A refractor counts its full aperture (no central obstruction) in the reach estimate and shows colour fringes on bright stars, stronger without an IR filter. A mirror telescope needs collimation. The type is added to the TELESCOP card of every image. | choice |
 | Telescope focal length (mm) | 1 · Telescope | The telescope's focal length, printed on the tube (700 mm for the 76/700). | 100 to 5000 |
 | Aperture (mm) | 1 · Telescope | The main mirror or lens diameter (76 mm). Used for the exit pupil and the f-ratio. | 20 to 500 |
 | New telescope | 1 · Telescope | Starts empty: deletes the eyepieces, Barlows and presets so you can enter another telescope. |  |

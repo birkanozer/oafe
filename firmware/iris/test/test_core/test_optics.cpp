@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstddef>
 #include <cstring>
 #include <string>
 
@@ -106,7 +107,7 @@ TEST(OpticsTest, EmptyConfigHasNoScaleAndNothingToUse)
     // The GET body is valid and says so: tel 0, no lists, nothing active, scale 0.
     char buf[1024];
     ASSERT_TRUE(opticsJson(o, 1.5, false, buf, sizeof(buf)));
-    EXPECT_NE(std::string(buf).find("\"name\":\"\",\"tel\":0,\"ap\":0,\"pitch\":1.4,\"lens\":3.6,\"mode\":\"\","
+    EXPECT_NE(std::string(buf).find("\"name\":\"\",\"tel\":0,\"ap\":0,\"type\":\"mirror\",\"pitch\":1.4,\"lens\":3.6,\"mode\":\"\","
                                     "\"camMode\":\"afocal\",\"eyes\":[],\"barlows\":[],\"presets\":[],\"active\":-1,"),
               std::string::npos)
         << buf;
@@ -522,7 +523,7 @@ TEST(OpticsTest, Json)
     char buf[4096];  // hw/Optics kMaxJson
     ASSERT_TRUE(opticsJson(kit(), 1.5, true, buf, sizeof(buf)));
     const std::string j = buf;
-    EXPECT_NE(j.find("{\"name\":\"76/700 Newtonian\",\"tel\":700,\"ap\":76,\"pitch\":1.4,\"lens\":3.6,"
+    EXPECT_NE(j.find("{\"name\":\"76/700 Newtonian\",\"tel\":700,\"ap\":76,\"type\":\"mirror\",\"pitch\":1.4,\"lens\":3.6,"
                      "\"mode\":\"afocal\",\"camMode\":\"afocal\",\"eyes\":[[25,50],[12.5,50],[8,50]],"
                      "\"barlows\":[2,3,0.5],\"presets\":[{\"e\":0,\"b\":-1,\"n\":\"\",\"pos\":\"eyepiece\",\"ffl\":0,\"scale\":2.865,"),
               std::string::npos)
@@ -570,10 +571,12 @@ TEST(OpticsTest, JsonFullest)
     o.activeIdx = 0;
     o.wbR       = 3.333f;
     o.wbB       = 0.333f;
+    o.type      = kTelCatadioptric;  // the longest type value
     ASSERT_TRUE(opticsValid(o));
     char buf[4096];
     ASSERT_TRUE(opticsJson(o, 1.5, true, buf, sizeof(buf)));
     EXPECT_LT(std::strlen(buf), 3600u);
+    EXPECT_NE(std::string(buf).find("\"type\":\"catadioptric\""), std::string::npos);
 }
 
 TEST(OpticsTest, FitsAndText)
@@ -586,7 +589,7 @@ TEST(OpticsTest, FitsAndText)
     EXPECT_NEAR(f.focalLen, 604.8, 1e-3);
     EXPECT_NEAR(f.scale, 206.265 * 1.4 / 604.8, 1e-4);
     EXPECT_DOUBLE_EQ(f.pixelUm, 1.4f);
-    EXPECT_STREQ(f.telescope, "76/700 mm");
+    EXPECT_STREQ(f.telescope, "76/700 mm Newtonian");
     EXPECT_STREQ(f.note, "afocal, eyepiece 12.5 mm, Barlow 3x, camera lens 3.60 mm");
     ASSERT_EQ(apply(o, "{\"addPreset\":true,\"pe\":-1,\"pb\":2}"), nullptr);
     ASSERT_EQ(apply(o, "{\"mode\":\"prime\"}"), nullptr);
@@ -594,7 +597,7 @@ TEST(OpticsTest, FitsAndText)
     EXPECT_STREQ(f.note, "prime focus, reducer 0.5x");
     char line[200];
     opticsText(kit(), line, sizeof(line));
-    EXPECT_STREQ(line, "optics: 76/700 mm, afocal, eyepiece 12.5 mm, no Barlow, camera lens 3.60 mm, pixels 1.4 um: "
+    EXPECT_STREQ(line, "optics: 76/700 mm Newtonian, afocal, eyepiece 12.5 mm, no Barlow, camera lens 3.60 mm, pixels 1.4 um: "
                        "focal length 201.6 mm (f/2.65), 1.432 arcsec/px, field 1.017 x 0.764 deg\n");
 }
 
@@ -905,6 +908,61 @@ TEST(OpticsTest, MigratesTheOpt4WithLocationOff)
     EXPECT_EQ(std::memcmp(&o, &k, sizeof(v)), 0);
     v.nPresets = kOpticsMaxPresets + 1;  // not a valid copy: the caller keeps its own
     EXPECT_FALSE(opticsFromV4(v, o));
+}
+
+TEST(OpticsTest, TelescopeTypeInTheJsonTheFitsAndTheClear)
+{
+    Optics o = kit();
+    char buf[4096];
+    ASSERT_TRUE(opticsJson(o, 1.5, false, buf, sizeof(buf)));
+    EXPECT_NE(std::string(buf).find("\"type\":\"mirror\""), std::string::npos) << buf;  // the default
+    ASSERT_EQ(apply(o, "{\"type\":\"refractor\"}"), nullptr);
+    EXPECT_EQ(o.type, kTelRefractor);
+    ASSERT_TRUE(opticsJson(o, 1.5, false, buf, sizeof(buf)));
+    EXPECT_NE(std::string(buf).find("\"type\":\"refractor\""), std::string::npos) << buf;
+    FitsOptics f;
+    opticsFits(o, f);
+    EXPECT_STREQ(f.telescope, "76/700 mm refractor");
+    ASSERT_EQ(apply(o, "{\"type\":\"catadioptric\",\"tel\":1500,\"ap\":127}"), nullptr);  // beside the telescope's values
+    opticsFits(o, f);
+    EXPECT_STREQ(f.telescope, "127/1500 mm catadioptric");
+    // Refused like any bad value, nothing changes; a missing "type" keeps the stored one.
+    EXPECT_STREQ(apply(o, "{\"type\":\"dobson\"}"), "invalid");
+    EXPECT_STREQ(apply(o, "{\"type\":2}"), "invalid");
+    EXPECT_EQ(o.type, kTelCatadioptric);
+    ASSERT_EQ(apply(o, "{\"tel\":1200}"), nullptr);
+    EXPECT_EQ(o.type, kTelCatadioptric);
+    // A finder preset keeps its own telescope text.
+    ASSERT_EQ(apply(o, "{\"addPreset\":true,\"pe\":0,\"pb\":-1,\"pos\":\"finder\",\"ffl\":200}"), nullptr);
+    ASSERT_EQ(apply(o, "{\"preset\":3}"), nullptr);
+    opticsFits(o, f);
+    EXPECT_STREQ(f.telescope, "finder 200 mm");
+    // "clear" resets it to a mirror, and no telescope has no other type.
+    ASSERT_EQ(apply(o, "{\"clear\":true}"), nullptr);
+    EXPECT_EQ(o.type, kTelMirror);
+    EXPECT_STREQ(apply(o, "{\"type\":\"refractor\"}"), "invalid");
+    o.type = 3;
+    EXPECT_FALSE(opticsValid(o));
+}
+
+TEST(OpticsTest, MigratesTheOpt5WithAMirror)
+{
+    Optics k = kit();
+    k.type   = kTelRefractor;  // never in an OPT5 blob: the byte was padding (any value)
+    OpticsV5 v;
+    std::memcpy(&v, &k, sizeof(v));
+    Optics o{};
+    ASSERT_TRUE(opticsFromV5(v, o));
+    EXPECT_EQ(o.type, kTelMirror);
+    EXPECT_EQ(std::memcmp(&o, &k, offsetof(Optics, type)), 0);
+    v.nPresets = kOpticsMaxPresets + 1;  // not a valid copy: the caller keeps its own
+    EXPECT_FALSE(opticsFromV5(v, o));
+    // An older layout reads as a mirror too.
+    k.location = kLocExact;
+    OpticsV4 v4;
+    std::memcpy(&v4, &k, sizeof(v4));
+    ASSERT_TRUE(opticsFromV4(v4, o));
+    EXPECT_EQ(o.type, kTelMirror);
 }
 
 TEST(OpticsTest, SiteByTheLocationSetting)

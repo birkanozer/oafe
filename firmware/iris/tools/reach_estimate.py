@@ -12,7 +12,7 @@ Stdlib only. The GitHub Pages calculator (pages/reach.js) is the same model in J
 (tools/tests/test_pages_reach.py runs both on the same inputs).
 
 Model:
-  signal per pixel (e-/s) = F0 * area * throughput * light * (arcsec/px)^2 * 10^(-0.4 SB)
+  signal per pixel (e-/s) = F0 * area (the kit's 42 cm2, the central obstruction counted; a refractor's full aperture) * throughput * light * (arcsec/px)^2 * 10^(-0.4 SB)
   light = min(1, (camera lens entrance pupil / exit pupil)^2) (afocal: a wide exit pupil overfills the lens)
   noise per pixel per frame: 13 e- (session logs) plus the sky's shot noise; frames are read-noise limited
   frames for an SNR per 2x2-binned pixel: faint 5, clear 10, good 20; 26 s frames (Iris's longest,
@@ -32,6 +32,7 @@ import argparse, csv, datetime as dt, math, os
 
 D, TEL_FL, CAM_FL, PIX_UM, W, H = 76.0, 700.0, 3.6, 1.4, 2556, 1920
 CLEAR_CM2, THROUGHPUT, F0_PER_CM2 = 42.0, 0.25, 1.0e6
+TYPE = 'mirror'  # 'refractor': its full area, no central obstruction (a catadioptric's larger obstruction is ignored)
 NOISE_E, SKY, LENS_PUPIL, AFOV = 13.0, 20.5, 1.4, 50.0
 EXP, MAX_FRAMES, MIN_ALT, SUN_ALT, STEP_MIN = 26.0, 999, 30.0, -18.0, 10
 CORE_GAIN, CORE_MAG, OCL_MAG = 2.5, 12.0, 11.0
@@ -83,7 +84,8 @@ def optics(e, bl, afov=None):
 
 def snr_one(o, sb, exp, moon=1.0):
     """SNR of one frame of exp s per binned pixel; moon multiplies the sky's light (moon_factor)."""
-    k = F0_PER_CM2 * CLEAR_CM2 * THROUGHPUT * o['light'] * (o['scale'] * o['scale'])
+    area = math.pi / 4 * (D / 10) ** 2 if TYPE == 'refractor' else CLEAR_CM2
+    k = F0_PER_CM2 * area * THROUGHPUT * o['light'] * (o['scale'] * o['scale'])
     r, rs = k * 10 ** (-0.4 * sb), k * 10 ** (-0.4 * SKY) * moon
     return r * exp * BIN / math.sqrt((r + rs) * exp + NOISE_E * NOISE_E)
 

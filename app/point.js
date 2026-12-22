@@ -12,7 +12,7 @@ import { OBJECTS } from "./catalog.js";
 import { oneFrame, centreText, targetOf, utcNow, sesBusy } from "./cam.js";
 import { getOptics, presetName } from "./optics.js";
 import { tonight, skyOf } from "./images.js";
-import { PLAN, opticsOf, matrix, reachable, nightScan, pickPreset, planOf, fitsCard, parseObjects, pairsOf, idKey, byKey, byFit, tick, haveOf } from "./reachplan.js";
+import { PLAN, opticsOf, rigKey, matrix, reachable, nightScan, pickPreset, planOf, fitsCard, parseObjects, pairsOf, idKey, byKey, byFit, tick, haveOf } from "./reachplan.js";
 
 const SUN_LIMIT = 15; // the firmware's GoTo check (core/ui/SkyMath.cpp)
 let target = null; // {name, meta, label, id, kind: object|solar|typed, get: (jd) => {ra, dec} of date, j2000?}
@@ -155,8 +155,7 @@ async function loadTable(cat) {
 function rigOf() {
   const op = getOptics(), sky = skyNow();
   if (!R.table) return null;
-  // what the model reads of the optics: an optics reload with the same values keeps the rig (and the nights worked out)
-  const key = op ? JSON.stringify([op.presets[op.active], op.tel, op.ap, op.pitch, op.lens, op.eyes, op.barlows, sky]) : "";
+  const key = rigKey(op, sky);
   if (!rig || rig.key !== key || rig.table !== R.table) {
     const po = op ? opticsOf(op, op.active, sky) : null;
     rig = { key, o: op, sky, table: R.table, po, mx: po && po.p ? matrix(R.table.objs, po.p, po.o) : null };

@@ -40,6 +40,8 @@ ROWS = [
 ]
 DEFAULT = dict(d=76, fl=700, eyepieces=[25, 12.5, 8], barlows=[1, 2, 3, 0.5], camFl=3.6, pixUm=1.4, w=2556, h=1920,
                pupil=1.4, afov=50, sky=20.5)
+REFRACTOR = dict(d=80, fl=400, eyepieces=[20, 6], barlows=[1, 2], camFl=3.6, pixUm=1.4, w=2556, h=1920, pupil=1.4, afov=50,
+                 sky=20.5, type="refractor")
 OTHER = dict(d=102, fl=600, eyepieces=[20, 6], barlows=[1, 2.5], camFl=4.0, pixUm=2.0, w=1600, h=1200, pupil=2.0,
              afov=62, sky=19.3)
 # Another camera profile (tp, noise, exp, bin as the page passes them): the camera numbers reach the model the same way.
@@ -79,9 +81,10 @@ CAMERA_KEYS = {"tp": "THROUGHPUT", "noise": "NOISE_E", "exp": "EXP", "bin": "BIN
 
 def python_case(p, sites=SITES):
     saved = {k: getattr(R, k) for k in ("D", "TEL_FL", "CAM_FL", "PIX_UM", "W", "H", "LENS_PUPIL", "AFOV", "SKY",
-                                         "CLEAR_CM2", *CAMERA_KEYS.values())}
+                                         "CLEAR_CM2", "TYPE", *CAMERA_KEYS.values())}
     R.D, R.TEL_FL, R.CAM_FL, R.PIX_UM, R.W, R.H = p["d"], p["fl"], p["camFl"], p["pixUm"], p["w"], p["h"]
     R.LENS_PUPIL, R.AFOV, R.SKY, R.CLEAR_CM2 = p["pupil"], p["afov"], p["sky"], 42.0 * (p["d"] / 76.0) ** 2
+    R.TYPE = p.get("type", "mirror")
     for k, g in CAMERA_KEYS.items():
         if k in p:
             setattr(R, g, p[k])
@@ -119,7 +122,7 @@ def python_case(p, sites=SITES):
 @unittest.skipUnless(shutil.which("node"), "node not found: the JS half of the cross-check cannot run")
 class CrossCheck(unittest.TestCase):
     def test_same_numbers(self):
-        cases = [DEFAULT, OTHER, CAMERA]
+        cases = [DEFAULT, OTHER, CAMERA, REFRACTOR]
         with tempfile.TemporaryDirectory() as d:
             shutil.copy(os.path.join(ROOT, "pages", "reach.js"), os.path.join(d, "reach.mjs"))
             with open(os.path.join(d, "drive.mjs"), "w") as f:

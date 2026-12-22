@@ -72,11 +72,15 @@ export function opticsOf(op, presetIdx, sky) {
   if (pr.pos === "finder") return { finder: true };
   const b = pr.b < 0 ? 1 : op.barlows[pr.b], eye = pr.e < 0 ? null : op.eyes[pr.e];
   if (!(op.tel > 0 && op.ap > 0 && b > 0) || (pr.e >= 0 && !eye)) return null;
-  const p = { ...CAMERAS.ov5640, d: op.ap, fl: op.tel, pixUm: op.pitch, camFl: op.lens, sky };
+  const p = { ...CAMERAS.ov5640, d: op.ap, fl: op.tel, type: op.type, pixUm: op.pitch, camFl: op.lens, sky };
   if (eye) return { p, o: optics(p, eye[0], b, eye[1] || 50) };
   const scale = 206.265 * p.pixUm / (p.fl * b);
   return { p, o: { e: 0, b, mag: 0, light: 1, scale, fw: p.w * scale / 60, fh: p.h * scale / 60 } };
 }
+
+// What the reach model reads of the optics (point.js keys its rig on it): an optics reload with the same values keeps
+// the rig and the nights worked out. "" without optics.
+export const rigKey = (op, sky) => (op ? JSON.stringify([op.presets[op.active], op.tel, op.ap, op.type, op.pitch, op.lens, op.eyes, op.barlows, sky]) : "");
 
 // Frames of the clear preset (SNR 10, no Moon) per object id; reachable: the model's own rule (at most K.maxFrames).
 // One macrotask's wait: the page's events (a STOP tap) run before the next piece of work.

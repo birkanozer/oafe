@@ -861,7 +861,8 @@ share (below):
   stack JPEG white balance, and the location setting (`off` by default, `fuzzy` whole degrees, `lat` latitude only,
   `exact`: how much of Motus's site the images and session texts carry, `core/Optics opticsSite`). One preset is active, always of the camera mode's kind (afocal presets have an eyepiece),
   or none (`active` -1: scale 0, so plate solving and polar alignment are refused with `nooptics`, the guider uses its
-  calibration's scale and the FITS get no optics cards). Stored as one NVS blob (layout `OPT5` since v0.22: `OPT4` plus
+  calibration's scale and the FITS get no optics cards). Stored as one NVS blob (layout `OPT6`: `OPT5` plus the
+  telescope type, an `OPT5` blob migrates as a mirror; `OPT5` since v0.22: `OPT4` plus
   the location setting, an `OPT4` blob migrates with it off; `OPT4` since v0.21: each preset
   carries its camera position and a finder's focal length; an `OPT3` blob migrates with every preset on the eyepiece;
   an `OPT2` blob from v0.13.0 is read once by `opticsFromV2`:
@@ -897,7 +898,7 @@ share (below):
     window), then `kSolveScaleMin..Max` stretched to hold that window (the catalog margin follows the largest scale).
     After a solve 1-30 % off the optics scale the phone offers **Use measured**: `{"measured":"/px}` sets the lens
     focal length that gives it (afocal, active preset only). Guiding converts px to arcsec with the optics scale (the
-    calibration's DEC-rate scale stays as `calScale`). Session frames and stacks get `TELESCOP`, `APTDIA`, `FOCALLEN`
+    calibration's DEC-rate scale stays as `calScale`). Session frames and stacks get `TELESCOP` ("76/700 mm Newtonian", the type after the sizes), `APTDIA`, `FOCALLEN`
     (effective), `XPIXSZ`/`YPIXSZ`, `PIXSCALE` and `COMMENT optics: <eyepiece, Barlow, lens>` (lights only; the optics
     at the session's start; a re-stack copies them from frame 1), session.txt one `optics:` line (names stay out of
     FITS: ASCII only). The live view and autofocus show the full RAW frame's field and scale (not checked: whether
@@ -915,13 +916,14 @@ share (below):
     `KEY=value` text in UserComment, and a GPS IFD only with a site.
   - **`POST /api/optics`** a flat body, all or nothing -> 200 with the GET body; 400 `invalid`, 409 `full` / `notel`
     (no telescope yet) / `dup` (that preset exists) / `prime` / `nopreset` / `inuse`. Keys: `{"name":"..","tel":mm,
-    "ap":mm}`, `{"clear":true}`; `"pitch":um,"lens":mm,"mode":"afocal|prime","wbR":x,"wbB":x` (stack
+    "ap":mm,"type":"mirror|refractor|catadioptric"}` (`type` alone is fine; no `type` keeps the stored one; `clear` resets it to
+    `mirror`; stored layout `OPT6`, older blobs read as mirror), `{"clear":true}`; `"pitch":um,"lens":mm,"mode":"afocal|prime","wbR":x,"wbB":x` (stack
     JPEG white balance gains, 0 and 0 = grey world, else both 0.25..4), `"location":"off|fuzzy|lat|exact"`, `"measured":"/px`; `"addEye":mm[,"afov":deg]`,
     `"setEye":i,"fl":mm[,"afov":deg]`, `"delEye":i`, `"addBarlow":x`, `"setBarlow":i,"factor":x`, `"delBarlow":i`
     (never 1); `{"addPreset":true,"pe":i|-1,"pb":i|-1[,"pname":"..","pos":"eyepiece|finder","ffl":mm]}`, `"delPreset":i`,
     `"preset":i` (active), `{"namePreset":i,"pname":".."}`, `{"posPreset":i,"pos":"eyepiece|finder"[,"ffl":mm]}` (`ffl`
     only and always with the finder).
-    **`GET /api/optics`** -> `{"name","tel","ap","pitch","lens","mode" (the active preset's: "afocal"|"prime"|"" for
+    **`GET /api/optics`** -> `{"name","tel","ap","type","pitch","lens","mode" (the active preset's: "afocal"|"prime"|"" for
     none),"camMode","eyes":[[fl,afov],...],"barlows":[...],"presets":[{"e","b","n","pos","ffl","scale","fovW","fovH",
     "mag","warn":[...]},...],"active","position","busy","opening","w","h","efl","scale","fovW","fovH","fRatio","exitPupil","mag",
     "trueField","circlePx","location","wbR","wbB","warn":[...]}` (the derived values of the active preset, 0 with none).

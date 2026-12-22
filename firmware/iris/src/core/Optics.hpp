@@ -60,7 +60,15 @@ struct Optics
     float wbR;         // manual white balance of the stack JPEG (R and B gains, G = 1): both 0 = grey world from the
     float wbB;         // stack (core/Stack stackWhiteBalance), else both kWbGainMin..kWbGainMax (0.25..4)
     uint8_t location;  // kLocOff.. kLocExact: how much of the site the images carry (opticsSite); new in OPT5
+    uint8_t type;      // kTelMirror.. kTelCatadioptric: the telescope's kind (0 with no telescope); new in OPT6
 };
+
+// The telescope's kind ("type" in /api/optics): the phone's reach estimate counts a refractor's full aperture, and the
+// frames name it in TELESCOP.
+constexpr uint8_t kTelMirror       = 0;  // "mirror": a Newtonian (the default)
+constexpr uint8_t kTelRefractor    = 1;  // "refractor": a lens
+constexpr uint8_t kTelCatadioptric = 2;  // "catadioptric": a mirror with a corrector (SCT, Maksutov)
+const char *opticsTypeName(uint8_t type);  // "mirror", "refractor", "catadioptric"
 
 // The location setting (camera settings, "location" in /api/optics): what the FITS SITELAT/SITELONG cards, the stack
 // JPEG's GPS tags and the session text's site lines may carry. Off by default: a shared image would otherwise give away
@@ -83,6 +91,30 @@ struct OpticsSite
 // What the mode lets out of a known site (each part only when known). A value already cut to whole degrees stays so,
 // so filtering a frame's own cards again with today's mode (a re-stack) can only narrow them.
 OpticsSite opticsSite(uint8_t mode, bool latKnown, double lat, bool lonKnown, double lon);
+
+// The stored layout before the telescope type ("OPT5" in NVS, up to v0.24.0-beta.1): Optics without its last field,
+// frozen, read once by opticsFromV5 (type mirror). The type sits in the old tail padding, so the blob size is the same.
+struct OpticsV5
+{
+    char telName[kOpticsNameLen];
+    float telFl;
+    float telAp;
+    Eyepiece eyes[kOpticsMaxEyes];
+    uint8_t nEyes;
+    float barlows[kOpticsMaxBarlows];
+    uint8_t nBarlows;
+    OpticsPreset presets[kOpticsMaxPresets];
+    uint8_t nPresets;
+    int8_t activeIdx;
+    float pitch;
+    float camFl;
+    bool primeMode;
+    float wbR;
+    float wbB;
+    uint8_t location;
+};
+static_assert(sizeof(OpticsV5) == 668, "OPT5 layout changed");
+bool opticsFromV5(const OpticsV5 &v, Optics &o);
 
 // The stored layout before the location setting ("OPT4" in NVS, v0.21 and v0.22 betas): Optics without its last field,
 // frozen, read once by opticsFromV4 (location Off).
@@ -172,7 +204,7 @@ Optics opticsLegacyKit();
 // What Iris loads at boot (hw/Optics begin).
 enum class OpticsBoot : uint8_t
 {
-    Stored,     // a valid OPT4 / OPT3 / OPT2 copy is in NVS: use it
+    Stored,     // a valid OPT6 / OPT5 / OPT4 / OPT3 / OPT2 copy is in NVS: use it
     LegacyKit,  // upgraded Iris, no stored optics, not decided before: opticsLegacyKit(), saved once
     Empty,      // opticsDefaults(): a fresh Iris, or the question was settled on an earlier boot
 };
@@ -217,7 +249,7 @@ OpticsDerived opticsDerivePreset(const Optics &o, int preset, double lensOpening
 double opticsFocusRatio(const Optics &o);
 
 // POST /api/optics, one change per body (a flat object):
-// - telescope: "name" (string), "tel" and "ap" (mm), "clear":true (no telescope, no lists or presets; the camera
+// - telescope: "name" (string), "tel" and "ap" (mm), "type":"mirror"|"refractor"|"catadioptric", "clear":true (no telescope, no lists or presets; the camera
 //   settings stay);
 // - camera: "pitch" (um), "lens" (mm), "mode":"afocal"|"prime" (the active preset becomes the mode's first one, or
 //   none), "wbR" / "wbB" (manual white balance gains, 0 = automatic; both 0 or both set), "measured" ("/px from a plate
@@ -237,7 +269,7 @@ double opticsFocusRatio(const Optics &o);
 // "finder" ("measured" with a finder preset active: the camera lens is shared, correct the finder's "ffl" instead).
 const char *opticsApply(Optics &o, const char *body, size_t n);
 
-// GET /api/optics: {"name","tel","ap","pitch","lens","mode","eyes":[[fl,afov],..],"barlows":[..],
+// GET /api/optics: {"name","tel","ap","type","pitch","lens","mode","eyes":[[fl,afov],..],"barlows":[..],
 // "presets":[{"e","b","n","pos","ffl","scale","fovW","fovH","mag","warn":[..]},..],"active","position","busy","opening","w","h","efl","scale",
 // "fovW","fovH","fRatio","exitPupil","mag","trueField","circlePx","wbR","wbB","location","warn":["pupil","field"]} (the derived
 // values of the active preset, 0 with none; position: opticsFinder as "finder" / "eyepiece"). busy: an imaging session,

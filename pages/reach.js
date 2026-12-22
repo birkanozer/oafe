@@ -23,8 +23,9 @@ export const CAMERAS = {
 export const CAM_KEYS = Object.keys(CAMERAS.ov5640);
 // The user's rig: the 76/700 kit, its eyepieces (focal length, apparent field) and the OV5640 camera module
 // (reach_estimate.py's D, TEL_FL, ... SKY). Barlows: the extra ones; "none" is always in the table.
+export const TYPES = ["mirror", "refractor", "catadioptric"]; // the telescope's kind (Iris's "type"); only a refractor counts differently
 export const DEFAULTS = {
-  d: 76, fl: 700, eyepieces: [{ f: 25, afov: 50 }, { f: 12.5, afov: 50 }, { f: 8, afov: 50 }], barlows: [2, 3, 0.5],
+  d: 76, fl: 700, type: "mirror", eyepieces: [{ f: 25, afov: 50 }, { f: 12.5, afov: 50 }, { f: 8, afov: 50 }], barlows: [2, 3, 0.5],
   cam: "ov5640", ...CAMERAS.ov5640, sky: 20.5,
 };
 // Site sky presets: Bortle class 1-9 -> SQM (mag/arcsec2), the middle of each class's range in the usual
@@ -51,8 +52,12 @@ const pmod = (x, m) => { const r = x % m; return r < 0 ? r + m : r; }; // Python
 // A ngc.json row (tools/make_pages_ngc.py) as reach_estimate.py's load() object.
 export const obj = (r) => ({ name: r[0], m: r[1], common: r[2], group: r[3], ra: r[4], dec: r[5], a: r[6], mag: r[7], sb: r[8] });
 
-// The clear aperture: the kit's 42 cm2, scaled with the aperture (the same central obstruction share).
-const clear = (p) => { const t = p.d / K.d0; return K.clearCm2 * (t * t); };
+// The clear aperture: the kit's 42 cm2, scaled with the aperture (the same central obstruction share); a refractor
+// (p.type) has none, its full area. A catadioptric's larger central obstruction is ignored (counted as a mirror).
+const clear = (p) => {
+  const t = p.d / K.d0;
+  return p.type === "refractor" ? Math.PI / 4 * (K.d0 / 10) ** 2 * (t * t) : K.clearCm2 * (t * t);
+};
 
 // Optics of eyepiece e (mm) x Barlow bl with the eyepiece's apparent field afov (deg; p.afov when not given).
 export function optics(p, e, bl, afov) {

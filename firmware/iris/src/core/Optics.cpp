@@ -221,6 +221,18 @@ bool opticsFromV3(const OpticsV3 &v, Optics &o)
     return true;
 }
 
+bool opticsFromV5(const OpticsV5 &v, Optics &o)
+{
+    static_assert(sizeof(Optics) == sizeof(OpticsV5), "OPT6 adds the type in the tail padding");
+    Optics c{};
+    std::memcpy(static_cast<void *>(&c), &v, sizeof(v));  // the old padding byte is not the type
+    c.type = kTelMirror;
+    if (!opticsValid(c))
+        return false;
+    o = c;
+    return true;
+}
+
 bool opticsFromV4(const OpticsV4 &v, Optics &o)
 {
     static_assert(offsetof(Optics, location) == sizeof(OpticsV4), "Optics is OPT4 plus the location");
@@ -231,6 +243,12 @@ bool opticsFromV4(const OpticsV4 &v, Optics &o)
         return false;
     o = c;
     return true;
+}
+
+const char *opticsTypeName(uint8_t type)
+{
+    static const char *const names[] = {"mirror", "refractor", "catadioptric"};
+    return type <= kTelCatadioptric ? names[type] : "mirror";
 }
 
 const char *opticsLocName(uint8_t mode)
@@ -298,7 +316,7 @@ const char *opticsScaleError(double scale)
 
 bool opticsValid(const Optics &o)
 {
-    if (o.location > kLocExact)
+    if (o.location > kLocExact || o.type > kTelCatadioptric || (o.telFl == 0 && o.type != kTelMirror))
         return false;
     if (!nameOk(o.telName) || !in(o.pitch, 0.5, 20) || !in(o.camFl, 1, 100))
         return false;
@@ -398,8 +416,9 @@ const char *opticsApply(Optics &o, const char *body, size_t n)
          delEyeF = false, setBarlowF = false, delBarlowF = false, peF = false, pbF = false, delPresetF = false,
          presetF = false, namePresetF = false, modeF = false, nameF = false, pnameF = false, clear = false,
          clearF = false, addPreset = false, addPresetF = false, posPresetF = false, posF = false, fflF = false;
-    char mode[8] = "", name[kOpticsNameLen] = "", pname[kOpticsNameLen] = "", pos[10] = "", loc[8] = "";
-    bool locF = false;
+    char mode[8] = "", name[kOpticsNameLen] = "", pname[kOpticsNameLen] = "", pos[10] = "", loc[8] = "",
+         type[16] = "";
+    bool locF = false, typeF = false;
     if (!jsonFlatDecimal(body, n, "tel", tel, telF) || !jsonFlatDecimal(body, n, "ap", ap, apF) ||
         !jsonFlatDecimal(body, n, "pitch", pitch, pitchF) || !jsonFlatDecimal(body, n, "lens", lens, lensF) ||
         !jsonFlatDecimal(body, n, "addEye", addEye, addEyeF) || !jsonFlatDecimal(body, n, "afov", afov, afovF) ||
@@ -419,11 +438,12 @@ const char *opticsApply(Optics &o, const char *body, size_t n)
         !jsonFlatString(body, n, "pname", pname, sizeof(pname), pnameF) ||
         !jsonFlatBool(body, n, "clear", clear, clearF) ||
         !jsonFlatBool(body, n, "addPreset", addPreset, addPresetF) ||
-        !jsonFlatString(body, n, "location", loc, sizeof(loc), locF))
+        !jsonFlatString(body, n, "location", loc, sizeof(loc), locF) ||
+        !jsonFlatString(body, n, "type", type, sizeof(type), typeF))
         return "invalid";
     const int keys = telF + apF + pitchF + lensF + addEyeF + setEyeF + delEyeF + addBarlowF + setBarlowF +
                      delBarlowF + measuredF + wbRF + wbBF + modeF + nameF + clearF + addPresetF + delPresetF +
-                     presetF + namePresetF + posPresetF + locF;
+                     presetF + namePresetF + posPresetF + locF + typeF;
     const bool finder = std::strcmp(pos, "finder") == 0;
     // "ffl" goes with a finder position only, and a finder position needs it (range: opticsValid)
     if (keys == 0 || (posF && !addPresetF && !posPresetF) || (posPresetF && !posF) || (fflF != (posF && finder)) ||
@@ -440,6 +460,12 @@ const char *opticsApply(Optics &o, const char *body, size_t n)
             locMode = m;
     if (locF && locMode < 0)
         return "invalid";
+    int typeVal = -1;
+    for (uint8_t t = kTelMirror; typeF && t <= kTelCatadioptric; ++t)
+        if (std::strcmp(type, opticsTypeName(t)) == 0)
+            typeVal = t;
+    if (typeF && typeVal < 0)
+        return "invalid";
     Optics c = o;
     if (clearF)
     {
@@ -455,6 +481,8 @@ const char *opticsApply(Optics &o, const char *body, size_t n)
     }
     if (locF)
         c.location = static_cast<uint8_t>(locMode);
+    if (typeF)
+        c.type = static_cast<uint8_t>(typeVal);
     if (nameF)
         copyName(c.telName, name);
     if (telF)
@@ -591,8 +619,8 @@ bool opticsJson(const Optics &o, double opening, bool busy, char *out, size_t ca
     Out w{out, cap};
     w.f("{\"name\":");
     w.str(o.telName);
-    w.f(",\"tel\":%g,\"ap\":%g,\"pitch\":%g,\"lens\":%g,\"mode\":\"%s\",\"camMode\":\"%s\",\"eyes\":[", o.telFl,
-        o.telAp, o.pitch, o.camFl, mode, o.primeMode ? "prime" : "afocal");
+    w.f(",\"tel\":%g,\"ap\":%g,\"type\":\"%s\",\"pitch\":%g,\"lens\":%g,\"mode\":\"%s\",\"camMode\":\"%s\",\"eyes\":[",
+        o.telFl, o.telAp, opticsTypeName(o.type), o.pitch, o.camFl, mode, o.primeMode ? "prime" : "afocal");
     for (int i = 0; i < o.nEyes; ++i)
         w.f("%s[%g,%g]", i ? "," : "", o.eyes[i].fl, o.eyes[i].afov);
     w.f("],\"barlows\":[");
@@ -628,7 +656,8 @@ void opticsFits(const Optics &o, FitsOptics &f)
     f.pixelUm             = o.pitch;
     f.scale               = d.scale;
     if (o.telFl > 0)
-        std::snprintf(f.telescope, sizeof(f.telescope), "%g/%g mm", o.telAp, o.telFl);
+        std::snprintf(f.telescope, sizeof(f.telescope), "%g/%g mm %s", o.telAp, o.telFl,
+                      o.type == kTelMirror ? "Newtonian" : opticsTypeName(o.type));
     if (o.activeIdx < 0)
     {
         std::snprintf(f.note, sizeof(f.note), o.telFl > 0 ? "no optics preset chosen" : "no telescope set up");

@@ -53,7 +53,8 @@ function setEyes(list) {
 
 // Builds the form into el; onChange runs after every edit (the inputs as typed, valid or not).
 export function build(el, onChange) {
-  el.innerHTML = `<fieldset><legend data-t="fTel"></legend><div class="grid">${TEL.map(field).join("")}</div></fieldset>
+  el.innerHTML = `<fieldset><legend data-t="fTel"></legend><div class="grid">${TEL.map(field).join("")}
+    <label><span data-t="telType"></span><select id="type">${M.TYPES.map((k) => `<option value="${k}" data-t="type_${k}"></option>`).join("")}</select></label></div></fieldset>
   <fieldset><legend data-t="fEye"></legend><div id="eyes"></div>
     <p><button id="eyeAdd" type="button" data-t="eyeAdd"></button></p>
     <label><span data-t="barlows"></span><input id="barlows" autocomplete="off"></label></fieldset>
@@ -114,6 +115,7 @@ export function relabel() {
 // Fills the form from a rig (migrated, defaults filled in).
 export function fill(v) {
   for (const [k] of NUMS) if (v[k] != null) $(k).value = v[k];
+  $("type").value = M.TYPES.includes(v.type) ? v.type : "mirror";
   const eyes = (v.eyepieces || []).filter((e) => e && typeof e === "object");
   setEyes(eyes.length ? eyes : M.DEFAULTS.eyepieces);
   $("barlows").value = (v.barlows || []).join(" ");
@@ -138,7 +140,7 @@ const eyesOf = () => [...$("eyes").children].map((r) => {
 
 // The model's rig, or { bad: label of the first bad field }.
 export function read() {
-  const p = { cam: $("cam").value }, bad = [];
+  const p = { cam: $("cam").value, type: $("type").value }, bad = [];
   for (const [k] of NUMS) {
     const el = $(k), v = Number(el.value);
     if (el.value === "" || !(v >= +el.min && v <= +el.max)) bad.push(el); else p[k] = el.step === "1" ? Math.round(v) : v;

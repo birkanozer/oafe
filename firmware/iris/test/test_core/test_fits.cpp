@@ -227,6 +227,22 @@ TEST(FitsTest, OpticsCardsAndComment)
     EXPECT_FALSE(iris::fitsComment(header(f).data(), header(f).size(), "optics: ", v, sizeof(v)));
 }
 
+// The telescope type lengthens the TELESCOP value only: the longest one still fits its card and the header keeps its size.
+TEST(FitsTest, TelescopeValueWithItsTypeFitsTheCard)
+{
+    iris::FitsOptics o{201.6, 76, 1.4, 1.432, "76/700 mm", "afocal"};
+    FitsHeader f = frame();
+    f.optics     = &o;
+    const size_t size = header(f).size();
+    std::snprintf(o.telescope, sizeof(o.telescope), "%g/%g mm %s", 500.5f, 5000.5f, "catadioptric");
+    const std::string h = header(f);
+    EXPECT_EQ(h.size(), size);
+    EXPECT_EQ(card(h, "TELESCOP").substr(0, 41), "TELESCOP= '500.5/5000.5 mm catadioptric' ");
+    char v[80];
+    ASSERT_TRUE(iris::fitsCard(h.data(), h.size(), "TELESCOP", v, sizeof(v)));
+    EXPECT_STREQ(v, o.telescope);
+}
+
 TEST(FitsTest, OacVtsCardOnlyWhenSet)
 {
     FitsHeader f = frame();

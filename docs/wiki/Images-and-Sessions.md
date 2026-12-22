@@ -75,7 +75,7 @@ frame line, then a `moon:` line (frames saved, skipped, sharpness min/median/max
 What the files say about themselves:
 
 - **FITS** (frames and stacks): date (UTC), exposure, gain, target (`OBJECT`), where the mount pointed at the start
-  (`OBJCTRA`, `OBJCTDEC`, J2000; only when a page showed the mount), the telescope and optics (`TELESCOP`, `APTDIA`,
+  (`OBJCTRA`, `OBJCTDEC`, J2000; only when a page showed the mount), the telescope and optics (`TELESCOP` with the telescope type, `APTDIA`,
   `FOCALLEN` the effective focal length, `XPIXSZ`, `PIXSCALE`) and, only as **Location in images** allows
   (Settings > Optics > Camera, Off by default), the site (`SITELAT`, `SITELONG`). The optics are also written as
   separate values: `TELFOCAL` (the telescope's or finder's own focal length, mm), `EYEPFL` (eyepiece, mm; absent at prime

@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Telescope type** in Settings > Optics > Telescope: mirror (Newtonian, the default), refractor or mirror with a
+  corrector (SCT, Maksutov), in five languages with a help line. The `TELESCOP` card and the stack JPEG's EXIF Make now
+  end with it (`76/700 mm Newtonian`); a refractor counts its full aperture (no central obstruction) in the reach
+  estimate on the phone and in the Pages calculator, which has a Type select too. The stored optics layout is `OPT6`;
+  every older copy loads as a mirror.
+
 ### Changed
 - **The LCD's Adjust page selects first, then moves.** It has three states: **Axes** (the page opens here, on the axis you
   last selected; the knob walks the axis strip and the options cell `≡`, both ways, and moves no motor), **Step** (the knob

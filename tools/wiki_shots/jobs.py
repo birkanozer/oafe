@@ -71,7 +71,7 @@ GUIDE = {"state": "guiding", "calibrated": True, "angle": 12, "rateRa": 3.1, "ra
                    "lastAlt": 0.8, "lastAz": -1.1},
          "source": "session", "step": 0, "auto": {"state": "guiding", "reason": ""}, "position": "eyepiece", "cals": CALS}
 # The camera on the finder: its preset in use, guiding from its own frames
-FINDER_OPT = {"name": "76/700", "tel": 700, "ap": 76, "pitch": 1.4, "lens": 3.6, "mode": "afocal", "camMode": "afocal",
+FINDER_OPT = {"name": "76/700", "tel": 700, "ap": 76, "type": "mirror", "pitch": 1.4, "lens": 3.6, "mode": "afocal", "camMode": "afocal",
               "eyes": [[25, 52], [12.5, 52], [8, 52]], "barlows": [2, 3, 0.5],
               "presets": [{"e": 0, "b": -1, "n": "Wide", "scale": 2.86, "fovW": 2.03, "fovH": 1.53, "mag": 28, "warn": [], "pos": "eyepiece", "ffl": 0},
                           {"e": 1, "b": -1, "n": "", "scale": 1.43, "fovW": 1.02, "fovH": 0.76, "mag": 56, "warn": [], "pos": "eyepiece", "ffl": 0},

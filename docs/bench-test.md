@@ -642,7 +642,8 @@ Both good update paths must pass before the rig goes out.
   - [ ] **NVS migrations**: Iris with a v0.20 optics blob (`OPT3`) and calibration (`GDE1`) updated: the presets are
         on the eyepiece, the calibration is the eyepiece's and still `calibrated` with unchanged optics; a reboot keeps
         `OPT4` and `GDE2`; Settings > Camera shows the eyepiece row calibrated (no date). A v0.21 / v0.22 beta Iris
-        (`OPT4`) keeps its optics after the update with Location Off, stored again as `OPT5`.
+        (`OPT4`) keeps its optics after the update with Location Off, and an `OPT5` Iris (v0.24.0-beta.1) with the
+        telescope type Mirror, both stored again as `OPT6`.
 - microSD (pins 38-40 unverified; since v0.10):
   - [ ] Size and free match a PC; a new exFAT card shows "unformatted"; Format gives FAT32.
   - [ ] A card pulled mid-format reports "format failed" and Iris keeps running; STOP stays fast during a format.

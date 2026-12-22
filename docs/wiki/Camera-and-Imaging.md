@@ -153,8 +153,12 @@ Settings > Optics sets it up in three steps:
 | --- | --- | --- |
 | ![Telescope](images/web-06-settings-04-optics-telescope.png) | ![Eyepieces](images/web-06-settings-05-optics-eyepieces.png) | ![Presets](images/web-06-settings-06-optics-presets.png) |
 
-1. **Telescope**: name (optional, up to 23 characters), **focal length** (100 to 5000 mm, 700 for the stock 76/700)
-   and **aperture** (20 to 500 mm), then **Save**. Steps 2 and 3 stay greyed out until a telescope is saved. **New
+1. **Telescope**: name (optional, up to 23 characters), **type** (mirror (Newtonian), the default and the stock 76/700;
+   refractor (lens); or mirror with a corrector (SCT, Maksutov)), **focal length** (100 to 5000 mm, 700 for the stock
+   76/700) and **aperture** (20 to 500 mm), then **Save**. The type is written after the sizes in the `TELESCOP` card
+   (`76/700 mm Newtonian`, `80/400 mm refractor`, `127/1500 mm catadioptric`) and a refractor counts its full aperture,
+   with no central obstruction, in the "what can my telescope reach" estimate. A refractor shows colour fringes on bright
+   stars, stronger without an IR filter; a mirror needs collimation. Steps 2 and 3 stay greyed out until a telescope is saved. **New
    telescope** starts empty (the lists and presets go, the camera settings stay).
 2. **Eyepieces and Barlows**: add, edit (pencil) or remove eyepieces (focal length 2 to 60 mm, optional apparent field
    20 to 120°; up to 8) and Barlows or reducers (factor 0.2 to 6, up to 6; "none" is always there). Removing one also
