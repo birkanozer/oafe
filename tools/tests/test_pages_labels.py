@@ -156,6 +156,19 @@ class LabelsTest(unittest.TestCase):
         head = self.js("labelOf", iris())["head"]
         self.assertEqual([p["key"] for p in head], ["lblTarget", "lblExpGain"])
 
+    def test_object_field_is_no_target(self):
+        # m26: Iris writes OBJECT = FIELD for a light with no target
+        keys = [p["key"] for p in self.js("labelOf", iris(OBJECT="FIELD"))["parts"]]
+        self.assertIn("lblNoTarget", keys)
+        self.assertNotIn("lblTarget", keys)
+        self.assertEqual(self.js("labelOf", iris(OBJECT="field"))["group"], "field|10 s x4")  # exactly FIELD, as Iris writes it
+        self.assertIn("lblTarget", [p["key"] for p in self.js("labelOf", iris(OBJECT="FIELDS"))["parts"]])
+        order = self.js("sortOrder", [iris("a.fits", OBJECT="FIELD"), iris("b.fits", OBJECT="M42")])
+        self.assertEqual(order, [1, 0])  # no target last
+        # a zero eyepiece (prime focus) is no eyepiece
+        got = [p["key"] for p in self.js("labelOf", iris(EYEPFL=0, CAMPOS="prime"))["parts"]]
+        self.assertNotIn("lblEyepiece", got)
+
     def test_value_level_leaks(self):
         # a HIERARCH card reads as key HIERARCH with the site in its value; a UserComment pair with a space before "="
         h = iris("h.fits")
@@ -174,6 +187,14 @@ class LabelsTest(unittest.TestCase):
         t = self.js("tableTsv", [{"key": "GPSLatitude", "values": ["1"], "differs": False},
                                  {"key": "X", "values": ["SITELONG=1"], "differs": False}], ["a"])
         self.assertEqual(t, "\ta")
+
+    def test_foreign_site_key_in_a_value(self):
+        h = iris()
+        h["cards"] += [{"key": "HIERARCH", "value": v, "comment": ""} for v in ("OBS-LAT = 41.0082", "ESO obs-lat=41.0082", "LATITUDE = 41")]
+        self.assertNotIn("HIERARCH", [r["key"] for r in self.js("tableOf", [h])])
+        h = iris()
+        h["cards"] += [{"key": "NOTE", "value": "good latitude for M42", "comment": ""}]
+        self.assertIn("NOTE", [r["key"] for r in self.js("tableOf", [h])])  # the word alone is no site
 
     def test_table_order_and_case(self):
         a = iris("a.fits")

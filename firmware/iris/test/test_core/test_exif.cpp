@@ -406,6 +406,17 @@ TEST(ExifTest, EveryKeyInTheComment)
     }
     EXPECT_EQ(again.find("SKYALT="), std::string::npos);
     EXPECT_NE(again.find("SKYALTB=-90"), std::string::npos);
+    o.eyepFl = o.eyepAfov = o.camLens = 0;  // prime focus: "none" is written as 0, as the FITS does (m26)
+    std::snprintf(o.camPos, sizeof(o.camPos), "prime");
+    {
+        const size_t m = exifApp1(h, buf, sizeof(buf));
+        ASSERT_GT(m, 0u);
+        const auto &u = parse(buf, m).exif.at(0x9286).v;
+        again.assign(u.begin() + 8, u.end());
+    }
+    EXPECT_NE(again.find("EYEPFL=0 "), std::string::npos);
+    EXPECT_NE(again.find("CAMLENS=0 "), std::string::npos);
+    EXPECT_EQ(again.find("EYEPAFOV"), std::string::npos);
     sky.has  = false;
     h.optics = nullptr;
     {

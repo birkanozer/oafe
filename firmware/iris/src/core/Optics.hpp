@@ -40,6 +40,8 @@ struct OpticsPreset
 };
 constexpr float kOpticsFinderFlMin = 30;
 constexpr float kOpticsFinderFlMax = 2000;
+constexpr float kOpticsFinderApMin = 20;  // the finder's aperture (one for every finder preset): the shared images' APTDIA range
+constexpr float kOpticsFinderApMax = 1000;
 
 // No telescope (telFl 0, after "clear"): telAp 0, every list empty, no active preset.
 struct Optics
@@ -61,6 +63,7 @@ struct Optics
     float wbB;         // stack (core/Stack stackWhiteBalance), else both kWbGainMin..kWbGainMax (0.25..4)
     uint8_t location;  // kLocOff.. kLocExact: how much of the site the images carry (opticsSite); new in OPT5
     uint8_t type;      // kTelMirror.. kTelCatadioptric: the telescope's kind (0 with no telescope); new in OPT6
+    uint16_t finderAp;  // the finder's aperture, whole mm (kOpticsFinderApMin..Max), 0 = not set: no APTDIA at the finder; new in OPT7
 };
 
 // The telescope's kind ("type" in /api/optics): the phone's reach estimate counts a refractor's full aperture, and the
@@ -91,6 +94,10 @@ struct OpticsSite
 // What the mode lets out of a known site (each part only when known). A value already cut to whole degrees stays so,
 // so filtering a frame's own cards again with today's mode (a re-stack) can only narrow them.
 OpticsSite opticsSite(uint8_t mode, bool latKnown, double lat, bool lonKnown, double lon);
+
+// "OPT6" in NVS (up to v0.24.0-beta.2) has Optics' layout, but its finderAp bytes were padding (any value): opticsFromV6
+// reads such a copy with finderAp 0 (not set).
+bool opticsFromV6(const Optics &v, Optics &o);
 
 // The stored layout before the telescope type ("OPT5" in NVS, up to v0.24.0-beta.1): Optics without its last field,
 // frozen, read once by opticsFromV5 (type mirror). The type sits in the old tail padding, so the blob size is the same.
@@ -204,7 +211,7 @@ Optics opticsLegacyKit();
 // What Iris loads at boot (hw/Optics begin).
 enum class OpticsBoot : uint8_t
 {
-    Stored,     // a valid OPT6 / OPT5 / OPT4 / OPT3 / OPT2 copy is in NVS: use it
+    Stored,     // a valid OPT7 / OPT6 / OPT5 / OPT4 / OPT3 / OPT2 copy is in NVS: use it
     LegacyKit,  // upgraded Iris, no stored optics, not decided before: opticsLegacyKit(), saved once
     Empty,      // opticsDefaults(): a fresh Iris, or the question was settled on an earlier boot
 };
@@ -250,8 +257,8 @@ double opticsFocusRatio(const Optics &o);
 
 // POST /api/optics, one change per body (a flat object):
 // - telescope: "name" (string), "tel" and "ap" (mm), "type":"mirror"|"refractor"|"catadioptric", "clear":true (no telescope, no lists or presets; the camera
-//   settings stay);
-// - camera: "pitch" (um), "lens" (mm), "mode":"afocal"|"prime" (the active preset becomes the mode's first one, or
+//   settings and the finder's aperture stay);
+// - camera: "pitch" (um), "lens" (mm), "fap" (the finder's aperture, mm, 0 = not set: every finder preset's APTDIA), "mode":"afocal"|"prime" (the active preset becomes the mode's first one, or
 //   none), "wbR" / "wbB" (manual white balance gains, 0 = automatic; both 0 or both set), "measured" ("/px from a plate
 //   solve: afocal sets the camera lens focal length that gives it), "location":"off"|"fuzzy"|"lat"|"exact";
 // - lists: "addEye" (mm) with optional "afov" (deg, 0 = unknown), "setEye" (index) with "fl" and optional "afov",
@@ -261,15 +268,15 @@ double opticsFocusRatio(const Optics &o);
 //   optional "pname" and "pos" ("eyepiece", the default, or "finder", which needs "ffl": the finder's focal length in mm);
 //   "delPreset" (index); "preset" (index: the active one); "namePreset" (index) with "pname"; "posPreset" (index) with
 //   "pos" (and "ffl" for "finder"; back on the eyepiece the focal length is dropped). Presets are unique by eyepiece,
-//   Barlow and position. A finder preset's derived values use its focal length in place of the telescope's; its aperture
-//   is not known, so the focal ratio, exit pupil and its warning are 0 / off.
+//   Barlow and position. A finder preset's derived values use its focal length in place of the telescope's; its focal
+//   ratio, exit pupil and its warning are 0 / off (the finder's aperture only goes into the FITS).
 // Applied to a copy, all or nothing: nullptr on success, else "invalid" (body, range, index), "full" (list full),
 // "notel" (an eyepiece preset with no telescope yet: only finder presets and the lists they use exist without one),
 // "dup" (that preset exists), "prime" ("measured" in prime focus), "nopreset" ("measured" with no active preset),
 // "finder" ("measured" with a finder preset active: the camera lens is shared, correct the finder's "ffl" instead).
 const char *opticsApply(Optics &o, const char *body, size_t n);
 
-// GET /api/optics: {"name","tel","ap","type","pitch","lens","mode","eyes":[[fl,afov],..],"barlows":[..],
+// GET /api/optics: {"name","tel","ap","type","pitch","lens","fap","mode","eyes":[[fl,afov],..],"barlows":[..],
 // "presets":[{"e","b","n","pos","ffl","scale","fovW","fovH","mag","warn":[..]},..],"active","position","busy","opening","w","h","efl","scale",
 // "fovW","fovH","fRatio","exitPupil","mag","trueField","circlePx","wbR","wbB","location","warn":["pupil","field"]} (the derived
 // values of the active preset, 0 with none; position: opticsFinder as "finder" / "eyepiece"). busy: an imaging session,
@@ -278,8 +285,8 @@ const char *opticsApply(Optics &o, const char *body, size_t n);
 bool opticsJson(const Optics &o, double lensOpeningMm, bool busy, char *out, size_t cap);
 
 // The FITS cards of a frame taken with these optics (FOCALLEN is the effective focal length; 0 with no active preset),
-// and the optics as separate values (m18): TELFOCAL (the finder's own with a finder preset), EYEPFL and EYEPAFOV and
-// CAMLENS afocal only, BARLOW, CAMPOS ("eyepiece", "finder", "prime").
+// and the optics as separate values (m18): TELFOCAL (the finder's own with a finder preset), EYEPFL and EYEPAFOV (afocal only) and
+// CAMLENS (both 0 at prime focus), BARLOW, CAMPOS ("eyepiece", "finder", "prime").
 void opticsFits(const Optics &o, FitsOptics &f);
 // One session.txt line (with '\n').
 void opticsText(const Optics &o, char *out, size_t cap);

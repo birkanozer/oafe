@@ -181,6 +181,7 @@ Settings > Optics sets it up in three steps:
 | **Camera** | **Afocal** (the camera looks through the eyepiece with its own lens) or **Prime focus** (the bare sensor at the focus). Each mode keeps its own presets. |
 | **Location in images** | How much of the site stored on Motus the images carry: **Off** (the default: none), **Fuzzy** (whole degrees, about 100 km), **Latitude only** or **Exact**. It decides the FITS cards `SITELAT` and `SITELONG`, the stacked JPEG's GPS tags and the site lines of session.txt. A shared image would otherwise show where you observe, often at home. Saved at once; images already taken keep what they have. |
 | **Camera lens focal length** | The module's own lens, about 3.6 mm on OV5640 modules (only typical: after a good plate solve, **Use measured** sets it from the measured scale). It goes into every image as `CAMLENS`, so the page shows a note under this form while an afocal preset uses the default 3.6 mm: saving the form confirms the value and hides the note. |
+| **Finder aperture** | Shown while a finder preset exists: the aperture of your finder (guide scope), 20-1000 mm, one value for every finder preset. Images taken with a finder preset record it as `APTDIA` (the page asks until it is set). |
 | **Pixel size** | 1.4 µm on the OV5640. |
 | **Stack JPEG red gain**, **blue gain** | White balance of the stack's colour JPEG only (0 and 0 = automatic). |
 

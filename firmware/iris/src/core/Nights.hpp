@@ -76,10 +76,11 @@ struct Stamp
 // S nnnn (seq 1..kSeqMax). False when there is no clock and no valid seq.
 bool stampOf(uint32_t utc, uint32_t seq, const Site &site, Stamp &out);
 
-// A target as a name writes it: [A-Za-z0-9-] kept, any other character becomes '-', at most kTargetMax.
+// A target as a name writes it: [A-Za-z0-9-] kept, any other character becomes '-', at most kTargetMax. FIELD (any case,
+// the OBJECT card of a light with no target) is no target: "".
 void nameTarget(const char *target, char *out, size_t cap);
-// A target as the phone sends one (a session's): [A-Za-z0-9-] only ("" too, but never NT in any case: that
-// is the name's "no target"); the length is the caller's buffer (kTargetMax + 1: a longer JSON string does not parse).
+// A target as the phone sends one (a session's): [A-Za-z0-9-] only ("" too, but never NT or FIELD in any case: NT is
+// the name's "no target", FIELD the card's); the length is the caller's buffer (kTargetMax + 1: a longer JSON string does not parse).
 bool targetOk(const char *t);
 
 enum class Group : uint8_t

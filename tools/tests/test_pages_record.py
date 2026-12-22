@@ -117,8 +117,24 @@ class RecordTest(unittest.TestCase):
         for view in (1, 2, 3):
             self.assertTrue(self.match(a, b, view)["ok"], view)
             self.assertFalse(self.match(a, self.rec(BENCHVER="oac-bench 2"), view)["ok"], view)
+            self.assertFalse(self.match(a, self.rec(), view)["ok"], view)  # a test never beside an ordinary image
+            self.assertFalse(self.match(self.rec(), a, view)["ok"], view)
         self.assertTrue(self.match(self.rec(), self.rec())["ok"])  # not tests: unaffected
-        self.assertTrue(self.match(a, self.rec())["ok"])  # a test beside an ordinary image: no version to compare
+
+    def test_zenith_values(self):
+        k = lambda alt: 0.25 * (1 / (math.sin(math.radians(alt)) + 0.50572 * (alt + 6.07995) ** -1.6364) - 1)
+        r = self.rec(SKYALT=37, SKYALTB=None)  # from the band's middle, never the exact altitude
+        self.assertAlmostEqual(r["limz"], 14.2 + k(35), places=9)
+        self.assertAlmostEqual(r["sqmz"], 20.4 + k(35), places=9)
+        self.assertEqual(self.rec(SKYALT=None, SKYALTB=30)["limz"], r["limz"])
+        for none in (self.rec(SKYALT=None, SKYALTB=None), self.rec(SKYALT=None, SKYALTB=-10)):
+            self.assertEqual((none["limz"], none["sqmz"]), (None, None))
+        self.assertIsNone(self.rec(None)["limz"])
+        # the sky at the zenith when both have it: 20.4 and 19.6 as measured, 20.68 and 20.27 at the zenith
+        a, b = self.rec(SKYFLAG=None), self.rec(SKYFLAG=None, SKYMAG=19.6, SKYALT=15, SKYALTB=10)
+        self.assertGreater(b["sqmz"], 20.2)
+        self.assertTrue(self.match(a, b, 2, dict(alt=30))["ok"])
+        self.assertFalse(self.match(a, dict(b, sqmz=None), 2, dict(alt=30))["ok"])
 
     def test_magnitude_only_with_zero_point(self):
         self.assertIsNone(self.rec(SKYZP=None)["meas"]["faintMag"])
@@ -179,6 +195,19 @@ class RecordTest(unittest.TestCase):
                      ("INSTRUME", "OAC X")):
             self.assertFalse(self.match(a, self.rec(**{k: v}))["ok"], k)
         self.assertFalse(self.match(a, self.rec(EYEPFL=None))["ok"])  # one has a value, the other none
+
+    def test_zero_is_none_at_prime_focus(self):
+        # m26: Iris writes EYEPFL = 0 and CAMLENS = 0 at prime focus; a file from before has no card: the same rig
+        new, old = self.rec(EYEPFL=0, CAMLENS=0, CAMPOS="prime"), self.rec(EYEPFL=None, CAMLENS=None, CAMPOS="prime")
+        self.assertEqual((new["rig"]["eyepFl"], new["rig"]["camLens"]), (None, None))
+        self.assertTrue(self.match(new, old)["ok"])
+        self.assertFalse(self.match(new, self.rec(CAMPOS="prime"))["ok"])  # an eyepiece rig is another one
+
+    def test_object_field_is_no_target(self):
+        r = self.rec(OBJECT="FIELD")
+        self.assertEqual((r["label"], r["cls"]), ("2026-11-29", "stars"))
+        self.assertEqual(self.rec(OBJECT="FIELD ")["cls"], "stars")
+        self.assertEqual(self.rec(OBJECT="FIELDS")["label"], "FIELDS 2026-11-29")
 
     def test_sky_tolerance(self):
         a, b = self.rec(SKYMAG=20.4, SKYFLAG=None), self.rec(SKYMAG=20.8, SKYFLAG=None)
@@ -244,6 +273,7 @@ class RecordTest(unittest.TestCase):
         a = self.rec()  # GAIN = 4: the limit in ADU/s is taken over the gain
         area = math.pi / 4 * 76 ** 2
         self.assertAlmostEqual(self.js("normLimit", a), 0.8 / 4 * math.sqrt(200) / area, places=9)
+        self.assertIsNone(self.js("normLimit", self.rec(CAMPOS="finder")))  # reach.js's light assumes a Newtonian
         # a long eyepiece's exit pupil (25 mm: 2.7 mm) overfills the camera lens (1.4 mm): light < 1, the normalised
         # limit rises
         dim = self.rec(EYEPFL=25)

@@ -36,9 +36,7 @@ commits on its `main` (first commit) and then by PR like any contributor.
 ## Steps that need the user
 
 - **U1:** done (2026-12-22): the private repo exists, the open questions are answered.
-- **U2 (after t02, before the first outside PR):** a lawyer reads `CLA.md`, `ATTRIBUTION.md`, the credit-name text,
-  the acceptance mechanism (manifest + PR author) and the takedown rule.
-  Until then the README says "not open for contributions yet" and only the owner's seed PR is merged.
+- **U2:** dropped (user, 2026-12-22): no lawyer; the texts are settled in the design, "Legal texts".
 - **U3 (t03):** turn on Pages (Settings › Pages › Source: GitHub Actions) and the `main` ruleset (PRs only, the
   `validate` check required, no force push). The user gave the OK for both with `gh api`
   (2026-12-20). On a private repo both need a paid plan: without one, do them when the repo goes public.
@@ -114,11 +112,10 @@ their tests; `pages/labels.js` / `record.js` where they read the cards.
 
 **Files (in `openastrocam-images`):** `README.md`, `LICENSE` (the official CC BY-NC 4.0 legal code, fetched from
 creativecommons.org unchanged, for `images/`), `LICENSE-CODE` (GPL-3.0-or-later, for `tools/` and the workflows), `ATTRIBUTION.md`, `CONTRIBUTING.md`, `CLA.md` (`Version: 1`; the grant of user ruling
-5, the "my own photo, no person or private place" statement, the credit-name note; marked "draft, lawyer check
-pending"), `.github/pull_request_template.md`, `images/.gitkeep`.
+5, the "my own photo, no person or private place" statement, the credit-name note; plain words), `.github/pull_request_template.md`, `images/.gitkeep`.
 
 - [x] The private repo exists (2026-12-22, empty).
-- [ ] Write the files; README says "not open for contributions yet" until U2.
+- [ ] Write the files; README says "not open for contributions yet" until the repo goes public.
 - [ ] Commit to `main` (the only direct commit; everything later by PR).
 
 ### t03 The image repo's CI (M, opus/high; after t01 and t02, parallel with t04)
@@ -192,4 +189,4 @@ and release (release per milestone). Then re-pin `OAC_REF` in the image repo to 
 - [ ] The PR from the non-collaborator account (U4): `validate` runs on the fork PR and passes; the same PR with another
   login in the manifest is refused.
 - [ ] A refused PR on purpose (a site card added by hand) shows the error in plain words.
-- [ ] After U2 (lawyer): README switches to "open for contributions".
+- [ ] When the repo is public and the steps above passed: README switches to "open for contributions".

@@ -84,7 +84,7 @@ README.md          what it is, how to browse (the Pages gallery), how to contrib
 LICENSE            CC BY-NC 4.0 legal code (official text, unchanged)
 ATTRIBUTION.md     the attribution rule and the ready line (below)
 CONTRIBUTING.md    the steps (export on the compare page, upload on GitHub, the PR), the required values, the CLA
-CLA.md             the contributor licence, "Version: 1" on its first line (lawyer check before the repo opens)
+CLA.md             the contributor licence, "Version: 1" on its first line (settled without a lawyer, see "Legal texts")
 .github/pull_request_template.md   the CLA sentence and checklist
 .github/workflows/validate.yml     every PR (below)
 .github/workflows/index.yml        on merge: builds index.json, deploys it to the repo's Pages
@@ -124,10 +124,10 @@ images/<name>.fits, <name>.jpg, <name>.json  one contribution = three files with
 | Exposure | `EXPTIME` | 0 < s <= 26.8 |
 | Gain | `GAIN` | integer 1..8 |
 | Frame count | `STACKCNT` | 1..999, `BITPIX -32`, `IMAGETYP LIGHT`: a stack, never a frame file (a 1-frame session's stack is allowed) |
-| Telescope focal length | `TELFOCAL` | 50..5000 mm |
+| Telescope focal length | `TELFOCAL` | 30..5000 mm (every optics range is what Iris accepts, `core/Optics`; the finder starts at 30) |
 | Aperture | `APTDIA` | 20..1000 mm, at the finder too (Iris writes the finder preset's own aperture, t00) |
 | Eyepiece | `EYEPFL` | 2..60 mm when `CAMPOS = eyepiece`; `0` (none) at `prime` (t00) |
-| Barlow | `BARLOW` | 0.3..5 (1 = none) |
+| Barlow | `BARLOW` | 0.2..6 (1 = none) |
 | Camera | `INSTRUME` | 1..40 printable characters |
 | Camera lens | `CAMLENS` | 1..100 mm when afocal (`eyepiece`); `0` (none) at `prime` (t00) |
 | Camera position | `CAMPOS` | `eyepiece`, `finder` or `prime` |
@@ -143,8 +143,9 @@ images/<name>.fits, <name>.jpg, <name>.json  one contribution = three files with
 | Forbidden | anywhere | a card outside the allow-list, any key or value that `labels.js` hides (`SITELAT`, `SITELONG`, `SKYALT`, `GPS`, the foreign site keys), a JPEG APPn/COM segment, a manifest key outside the schema |
 
 **Consistency** (ruling): `FOCALLEN` matches `opticsDerivePreset`'s rule from `TELFOCAL`, `EYEPFL`, `BARLOW` and
-`CAMLENS` within 1 %. `NAXIS1 x NAXIS2` is 1280x948 and the JPEG's SOF says the same. The file size equals the header
-plus the padded data. Both SHA-256 values and sizes match the manifest. The name matches the cards. Size caps: FITS
+`CAMLENS` within 1 %. `PIXSCALE` matches 206.265 x `XPIXSZ` / `FOCALLEN` within 1 % (`XPIXSZ` is per stored pixel, so
+it already holds the binning); both cards are required. `NAXIS1 x NAXIS2` is 1280x948 and the JPEG's SOF says the same.
+The file size equals the header plus the padded data. Both SHA-256 values and sizes match the manifest. The name matches the cards. Size caps: FITS
 6 MB, JPEG 4 MB (Iris's colour JPEG is `kW x kH` = 1280x948, `hw/Session.cpp:2169`; at most 3.6 MB raw), manifest 4 KB.
 
 ### Privacy: date and altitude (user, 2026-12-20)
@@ -163,8 +164,7 @@ plus the padded data. Both SHA-256 values and sizes match the manifest. The name
 
 - **CLA (inbound):** the contributor grants the maintainer a perpetual, worldwide, royalty-free, irrevocable,
   non-exclusive, sublicensable licence to use, modify, publish and relicense the photo. They confirm that they took it
-  and that it shows no person or private place. `CLA.md` holds the text and `Version: 1`. **A lawyer checks the CLA
-  text, ATTRIBUTION.md and the credit-name handling before the repo takes its first outside PR.** A real name is
+  and that it shows no person or private place. `CLA.md` holds the text and `Version: 1`. The texts were settled without a lawyer (user, 2026-12-22; "Legal texts" below). A real name is
   personal data: the CLA says it is published and that the credit can be changed to the GitHub handle on request.
 - **How acceptance is recorded** (ruling): a CLA check in the repo's own CI, not a bot. Every contribution's manifest
   carries `consent: true`, the CLA version and `github`. `validate.yml` refuses the PR unless `github` equals the PR
@@ -172,8 +172,8 @@ plus the padded data. Both SHA-256 values and sizes match the manifest. The name
   per-contributor, per-version record. A new CLA version is a new number, and older contributions keep theirs. This
   avoids the archived Lite action. The hosted CLA Assistant and a fork of the Lite action are the alternatives.
 - **Takedown and credit change:** the owner removes or edits files by an owner PR (the ruleset's bypass; `validate`
-  refuses such edits from others). Git history keeps the old files: a hard removal needs a history rewrite, which the
-  CLA says may not be done. The lawyer check (U2) covers this, the credit-name text and the acceptance mechanism.
+  refuses such edits from others). Git history keeps the old files: a hard removal needs a history rewrite, which
+  the owner does only when a photo holds something private (PRIVACY.md in the image repo).
 - **Licences in the repo:** `LICENSE` (CC BY-NC 4.0) covers `images/` only. `tools/` and the workflows are GPL-3.0-or-later
   like openastrocam (`LICENSE-CODE`), and the README says which licence covers which part.
 - **Outbound:** CC BY-NC 4.0. ATTRIBUTION.md gives the line: `Photo: <credit> / OpenAstroCam Images
@@ -348,6 +348,16 @@ and `pages/lang/tr.js`. m26 changes `record.js`/`bench.js` (index shape, bench v
 - The sheet and list layouts, the chip order and the thumbnail size (`loading=lazy`, no CORS needed for `<img>`).
 - The JPEG pairing rule's details, and the error words.
 - The index build's cache details and its job summary.
+
+## Legal texts (user, 2026-12-22: no lawyer available, settle it)
+
+Settled from the primary texts (GitHub terms D.3-D.8, CC BY-NC 4.0, GDPR art. 7 and 17, the KVKK pages); not legal advice.
+- The CLA stays beside CC BY-NC 4.0 (GitHub terms D.6 allow it), in plain words, with a no-warranty and a liability point.
+- Acceptance: the box in the Share sheet, recorded in the manifest, plus the pull request from the same GitHub account.
+- No real name is needed: the credit can be a pen name. A name or photo is removed on request, without a reason, answered
+  within 30 days; the history is rewritten only for private content. CC BY-NC itself cannot be taken back (its 2(a)(1)).
+- PRIVACY.md is a page of its own, apart from the consent. Private requests come through GitHub's private vulnerability
+  reporting, so no e-mail address is published.
 
 ## User rulings, 2026-12-20 (folded into the text above)
 

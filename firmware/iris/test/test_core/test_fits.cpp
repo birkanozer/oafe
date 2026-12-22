@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "core/Fits.hpp"
+#include "core/Optics.hpp"
 #include "core/Session.hpp"
 
 using iris::FitsHeader;
@@ -94,7 +95,11 @@ TEST(FitsTest, StackHeaderIsFloatWithCount)
     EXPECT_EQ(card(h, "DATAMAX"), "");
     EXPECT_EQ(card(h, "EXPOSURE"), "");  // EXPTIME only
     EXPECT_EQ(card(h, "DATE-OBS"), "");
-    EXPECT_EQ(card(h, "OBJECT"), "");
+    EXPECT_EQ(card(h, "OBJECT").substr(0, 20), "OBJECT  = 'FIELD   '");  // a light with no target (m26)
+    s.object    = nullptr;
+    EXPECT_EQ(card(header(s), "OBJECT").substr(0, 20), "OBJECT  = 'FIELD   '");
+    s.imageType = "DARK";  // a dark never carries it
+    EXPECT_EQ(card(header(s), "OBJECT"), "");
 }
 
 TEST(FitsTest, ShortExposureKeepsADecimalPoint)
@@ -815,9 +820,9 @@ TEST(FitsTest, SkyAndOpticsCardsOnlyWhatIsSet)
     EXPECT_EQ(value(h, "SKYALTB"), "40");
     EXPECT_EQ(value(h, "SKYFLAG"), "");
     EXPECT_EQ(value(h, "SKYMETH"), "oac-sky 1");
-    EXPECT_EQ(value(h, "EYEPFL"), "<none>");
+    EXPECT_EQ(value(h, "EYEPFL"), "0.");  // none at prime focus is written, not left out (m26)
     EXPECT_EQ(value(h, "EYEPAFOV"), "<none>");
-    EXPECT_EQ(value(h, "CAMLENS"), "<none>");
+    EXPECT_EQ(value(h, "CAMLENS"), "0.");
     EXPECT_EQ(value(h, "BARLOW"), "1.");
     EXPECT_EQ(value(h, "CAMPOS"), "prime");
     EXPECT_EQ(value(h, "SITELAT"), "<none>");
@@ -826,4 +831,24 @@ TEST(FitsTest, SkyAndOpticsCardsOnlyWhatIsSet)
     std::snprintf(sky.flags, sizeof(sky.flags), "it's");
     char buf[iris::kFitsHeaderMax];
     EXPECT_EQ(fitsHeader(f, buf, sizeof(buf)), 0u);
+}
+
+// Location Off writes no site at all: the setting's site (core/Optics opticsSite) feeds no latitude or longitude card.
+TEST(FitsTest, LocationOffWritesNoLatitude)
+{
+    const iris::OpticsSite off = iris::opticsSite(iris::kLocOff, true, 41.0, true, 29.0);
+    FitsHeader f               = frame();
+    f.hasLat                   = off.hasLat;
+    f.hasLon                   = off.hasLon;
+    f.siteLat                  = off.lat;
+    f.siteLon                  = off.lon;
+    std::string h              = header(f);
+    EXPECT_EQ(value(h, "SITELAT"), "<none>");
+    EXPECT_EQ(value(h, "SITELONG"), "<none>");
+    const iris::OpticsSite lat = iris::opticsSite(iris::kLocLat, true, 41.0, true, 29.0);  // the contrast
+    f.hasLat                   = lat.hasLat;
+    f.siteLat                  = lat.lat;
+    h                          = header(f);
+    EXPECT_EQ(value(h, "SITELAT"), "41.");
+    EXPECT_EQ(value(h, "SITELONG"), "<none>");
 }

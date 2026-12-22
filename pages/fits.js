@@ -1,16 +1,15 @@
 // FITS reader for the compare page: the header cards in order and the primary image as Float32Array (BZERO/BSCALE
 // applied, NaN kept). The files are untrusted: every size is checked against the buffer before anything is allocated.
-// shortcut: BLANK, CONTINUE cards, extensions and NAXIS3 other than 3 are not read, and a header is scanned to the
-// end of the file when END is missing (bounded by the file size); add them or a block cap if a tool needs them.
+// shortcut: BLANK, CONTINUE cards, extensions and NAXIS3 other than 3 are not read; add them if a tool needs them.
 
 export class FitsError extends Error {
   constructor(code) {
     super(code);
-    this.code = code; // notfits | bitpix | naxis | short | toobig
+    this.code = code; // notfits | bitpix | naxis | short | toobig | header
   }
 }
 
-const BLOCK = 2880, CARD = 80;
+const BLOCK = 2880, CARD = 80, HEADER_BLOCKS = 40; // Iris writes 2; 1440 cards leave room for other tools
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 const TEXT_KEYS = new Set(["", "HISTORY", "COMMENT"]); // their text is free-form, never a value card
 
@@ -38,10 +37,12 @@ function value(rest) {
   return [v, slash < 0 ? "" : tail.slice(slash + 1).trim()];
 }
 
-// Cards up to END -> [cards, byte length of the header]; no END in the buffer is `short`.
-function header(bytes) {
+// Cards up to END -> [cards, byte length of the header]; no END in the buffer is `short`, none in
+// HEADER_BLOCKS is `header`.
+export function header(bytes) {
   const cards = [], text = new TextDecoder("latin1");
   for (let off = 0; off + BLOCK <= bytes.length; off += BLOCK) {
+    if (off >= HEADER_BLOCKS * BLOCK) throw new FitsError("header");
     const block = text.decode(bytes.subarray(off, off + BLOCK));
     for (let i = 0; i < BLOCK; i += CARD) {
       const line = block.slice(i, i + CARD), key = line.slice(0, 8).trim();

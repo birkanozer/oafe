@@ -21,7 +21,9 @@ namespace
 {
 constexpr const char *kKey = "optics";
 constexpr const char *kDecidedKey = "optboot";  // set by the first boot with the legacy-kit decision (core opticsBootChoice)
-constexpr uint32_t kMagic   = 0x3654504F;  // "OPT6": layout of Stored (OPT5 plus the telescope type)
+constexpr uint32_t kMagic   = 0x3754504F;  // "OPT7": layout of Stored (OPT6 plus the finder's aperture)
+constexpr uint32_t kMagicV6 = 0x3654504F;  // "OPT6": the same layout with padding where finderAp is (up to v0.24.0-beta.2),
+                                           // read once by opticsFromV6: finder aperture not set
 constexpr uint32_t kMagicV5 = 0x3554504F;  // "OPT5": the location setting, no telescope type (up to v0.24.0-beta.1), read
                                            // once by opticsFromV5: mirror
 constexpr uint32_t kMagicV4 = 0x3454504F;  // "OPT4": presets with their camera position, no location (v0.21, v0.22
@@ -43,7 +45,7 @@ struct StoredV5
     uint32_t magic;
     OpticsV5 o;
 };
-static_assert(sizeof(StoredV5) == 672, "OPT5 blob size");
+static_assert(sizeof(StoredV5) == 672 && sizeof(Stored) == 672, "OPT5 and OPT7 blob size");
 struct StoredV4
 {
     uint32_t magic;
@@ -154,12 +156,14 @@ bool begin()
         StoredV4 &v4 = blob.v4;
         StoredV3 &v3 = blob.v3;
         StoredV2 v{};
-        if (len == sizeof(s) && prefs.getBytes(kKey, &s, sizeof(s)) == sizeof(s) && s.magic == kMagic &&
-            opticsValid(s.o))
+        const bool full = len == sizeof(s) && prefs.getBytes(kKey, &s, sizeof(s)) == sizeof(s);
+        if (full && s.magic == kMagic && opticsValid(s.o))
         {
             o      = s.o;
             stored = true;
         }
+        else if (full && s.magic == kMagicV6)
+            stored = migrated = opticsFromV6(s.o, o);
         else if (len == sizeof(v5) && prefs.getBytes(kKey, &v5, sizeof(v5)) == sizeof(v5) && v5.magic == kMagicV5)
             stored = migrated = opticsFromV5(v5.o, o);
         else if (len == sizeof(v4) && prefs.getBytes(kKey, &v4, sizeof(v4)) == sizeof(v4) && v4.magic == kMagicV4)

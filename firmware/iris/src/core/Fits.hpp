@@ -20,17 +20,17 @@ constexpr size_t kFitsHeaderMax = 2 * kFitsBlock;
 struct FitsOptics
 {
     double focalLen;     // FOCALLEN, mm: the effective focal length, so it agrees with XPIXSZ and PIXSCALE
-    double aperture;     // APTDIA, mm; 0 = not known (a finder preset): no card
+    double aperture;     // APTDIA, mm; 0 = not known (a finder preset with no aperture set): no card
     double pixelUm;      // XPIXSZ, YPIXSZ, um
     double scale;        // PIXSCALE, arcsec/px
     char telescope[48];  // TELESCOP, e.g. "76/700 mm Newtonian" (room for two %g of any size and "catadioptric")
     char note[128];      // one COMMENT card "optics: <note>", cut to 63 characters in the card (eyepiece, Barlow, camera lens)
     // The optics as separate values (m18), written only when telFocal > 0 (a re-stack of a frame from before has none):
     double telFocal = 0;   // TELFOCAL, mm: the telescope's own focal length, or the finder's
-    double eyepFl   = 0;   // EYEPFL, mm; 0 = no eyepiece (prime focus): no card
+    double eyepFl   = 0;   // EYEPFL, mm; 0 = no eyepiece (prime focus), written as 0 (m26: "none", not a missing card)
     double eyepAfov = 0;   // EYEPAFOV, deg; 0 = not known: no card
     double barlow   = 1;   // BARLOW, factor (1 = none, 0.5 = a reducer)
-    double camLens  = 0;   // CAMLENS, mm: the camera lens, afocal only; 0 = no card
+    double camLens  = 0;   // CAMLENS, mm: the camera lens, afocal only; 0 = none (prime focus), written as 0
     char camPos[12] = "";  // CAMPOS: "eyepiece", "finder" or "prime"
 };
 

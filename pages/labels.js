@@ -1,6 +1,6 @@
 // What the compare page says about an image, as keys and values (the page translates): the label line, the grouping
 // order, and the header table with its Copy as text. `meta` = { name, kind: "fits"|"jpeg", cards?, fields?, w, h }
-// as pages/fits.js and pages/exif.js return them. Location (SITELAT, SITELONG, GPS*) never leaves this module.
+// as pages/fits.js and pages/exif.js return them. Location (SITELAT, SITELONG, GPS*) never leaves this module; the one exception is contrib.js, which reads SITELAT once to round it to 5 degrees for a shared image.
 
 // The header table's first rows, in this order (the label line, labelOf, names the same keys).
 export const LABEL_KEYS = ["OBJECT", "EXPTIME", "GAIN", "STACKCNT", "IMAGETYP", "FOCALLEN", "TELFOCAL", "EYEPFL", "BARLOW",
@@ -9,12 +9,13 @@ export const LABEL_KEYS = ["OBJECT", "EXPTIME", "GAIN", "STACKCNT", "IMAGETYP", 
 export const HIDDEN_KEYS = ["SITELAT", "SITELONG", "SKYALT", "SKYALTB"]; // the sky altitude hints at the latitude
 const HIDDEN_RE = new RegExp([...HIDDEN_KEYS, "GPS"].join("|"), "i");
 // Other software's site keys (a whole key each: a word like LATITUDE would drop unrelated values if matched anywhere).
-const SITE_KEYS = new Set(["OBSGEO-X", "OBSGEO-Y", "OBSGEO-Z", "OBSGEO-B", "OBSGEO-L", "OBSGEO-H", "LAT-OBS", "LONG-OBS",
+export const SITE_KEYS = new Set(["OBSGEO-X", "OBSGEO-Y", "OBSGEO-Z", "OBSGEO-B", "OBSGEO-L", "OBSGEO-H", "LAT-OBS", "LONG-OBS",
   "LATITUDE", "LONGITUD", "SITEELEV", "ALT-OBS", "ELEVATIO", "OBS-LAT", "OBS-LONG", "SITE-LAT", "SITE-LON"]);
 const hidden = (k) => SITE_KEYS.has(k.toUpperCase()) || HIDDEN_RE.test(k); // "SITELAT=41" (no space) is a key too
 // A card without "= " (HIERARCH SITELAT = 41) and a UserComment pair that "SITELAT =41" ran into carry the site in
 // their value, so the value is checked too.
-const leaks = (r) => hidden(r.key) || HIDDEN_RE.test(String(r.value));
+const SITE_PAIR = new RegExp(`(?:^|[^\\w-])(?:${[...SITE_KEYS].join("|")})\\s*=`, "i"); // OBS-LAT = 41, not the word alone
+const leaks = (r) => hidden(r.key) || HIDDEN_RE.test(String(r.value)) || SITE_PAIR.test(String(r.value));
 const num = (v) => (v === "" || typeof v === "boolean" ? NaN : +v);
 const text = (v) => (v == null ? "" : typeof v === "boolean" ? (v ? "T" : "F") : String(v));
 const REPEATED = new Set(["HISTORY", "COMMENT", "END", ""]); // many cards with one key: no table row
@@ -33,9 +34,11 @@ function get(m, key) {
   }
   return find(EXIF_TAG[key] ?? "");
 }
+// Iris writes OBJECT = FIELD for a light with no target (m26), so that card is no target too.
+export const noField = (v) => (String(v).trim() === "FIELD" ? "" : String(v));
 const targetOf = (m) => {
   const v = get(m, "OBJECT");
-  return v && typeof v !== "boolean" ? String(v) : ""; // 0 and "" are no target
+  return v && typeof v !== "boolean" ? noField(v) : ""; // 0 and "" are no target
 };
 
 // parts: [{ key, text }] for the page's label line; group: one string per target and exposure x gain; head: the parts

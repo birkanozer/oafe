@@ -1,5 +1,6 @@
 #include "core/Nights.hpp"
 
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -206,12 +207,22 @@ bool stampOf(uint32_t utc, uint32_t seq, const Site &site, Stamp &out)
     return true;
 }
 
+// FIELD: the OBJECT card of a light with no target (core/Fits, m26): never a target's name, and read back as none.
+static bool isFieldCard(const char *t)
+{
+    static const char kField[] = "FIELD";
+    for (size_t i = 0; i < sizeof(kField); ++i)
+        if (std::toupper(static_cast<unsigned char>(t[i])) != kField[i])
+            return false;
+    return true;
+}
+
 bool targetOk(const char *t)
 {
     for (const char *p = t; *p; ++p)
         if (!((*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '-'))
             return false;
-    return !((t[0] == 'N' || t[0] == 'n') && (t[1] == 'T' || t[1] == 't') && t[2] == '\0');  // NT: "no target"
+    return !((t[0] == 'N' || t[0] == 'n') && (t[1] == 'T' || t[1] == 't') && t[2] == '\0') && !isFieldCard(t);  // NT: "no target"
 }
 
 void nameTarget(const char *target, char *out, size_t cap)
@@ -224,6 +235,8 @@ void nameTarget(const char *target, char *out, size_t cap)
     }
     if (cap)
         out[n] = '\0';
+    if (cap && isFieldCard(out))
+        out[0] = '\0';
 }
 
 const char *groupFolder(Group g)

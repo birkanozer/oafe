@@ -2,11 +2,12 @@
 // (relative to each image's size) and, for FITS of the same unit class, one stretch taken from the reference image.
 // The images live in compare.worker.js; this file only asks it for the visible crop of each panel.
 import { init, t, lang } from "./text.js";
-import { labelOf, sortOrder, tableOf, tableTsv } from "./labels.js";
+import { labelOf, noField, sortOrder, tableOf, tableTsv } from "./labels.js";
 import * as store from "./store.js";
-import { recordOf, targetClass } from "./record.js";
+import { match, recordOf, targetClass } from "./record.js";
 import { stored as myRig } from "./rig.js";
 import * as bench from "./bench.js";
+import { parseJpegExif } from "./exif.js";
 
 const $ = (id) => document.getElementById(id);
 const MAX = 8;
@@ -72,11 +73,11 @@ const stretchOf = (p) => { const o = linkedTo(p); return o.s || o.auto; };
 // ---- loading ----
 
 let queue = ready;
-// The one entry point for a file's bytes (the inputs here; m26's gallery later). Adds run one at a time so the caps
-// count every image before the next one.
-export function addImage(name, buf) {
+// The one entry point for a file's bytes (the inputs and the Gallery). Adds run one at a time so the caps count every
+// image before the next one. shared: { credit (its line), latBand } of a Gallery image, never one of "mine".
+export function addImage(name, buf, shared = {}) {
   const job = queue.then(async (ok) => {
-    if (ok) await load(name, buf);
+    if (ok) await load(name, buf, shared);
     return ok;
   });
   queue = job.catch(() => true);
@@ -89,7 +90,7 @@ export function addImage(name, buf) {
 const refuse = (name, left) =>
   say(left < CAP.image ? t("cmpCapTotal", name, CAP.total / 1e6) : t("cmpCapImage", name, CAP.image / 1e6));
 
-async function load(name, buf) {
+async function load(name, buf, shared) {
   if (panels.length >= MAX) return say(t("cmpCapCount", name, MAX));
   const left = CAP.total - panels.reduce((a, p) => a + p.cost, 0);
   const budget = Math.min(CAP.image, left);
@@ -98,7 +99,7 @@ async function load(name, buf) {
     if (r.error !== "toobig") return say(t("cmpBad", name, t("cmpErrs")[r.error] ?? r.error));
     return refuse(name, left);
   }
-  const p = { ...r, name, s: null, el: $("panelT").content.firstElementChild.cloneNode(true) };
+  const p = { ...r, ...shared, name, s: null, el: $("panelT").content.firstElementChild.cloneNode(true) };
   delete p.id;
   delete p.ok;
   p.el.querySelectorAll("[data-t]").forEach((el) => { el.textContent = t(el.dataset.t); });
@@ -162,7 +163,8 @@ async function keepFile(f) {
 // the rig form's keys (input class r-<key>); camPos and camera are text
 const TYPED = ["aperture", "telFocal", "eyepFl", "barlow", "camPos", "camLens", "camera", "scale"], TEXT = ["camPos", "camera"];
 const hasCard = (p, k) => (p.cards ?? p.fields).some((c) => c.key.toUpperCase() === k);
-const recordOfPanel = (p) => recordOf(p.cards ?? p.fields, p.meas ?? null, { ...p.typed, lat: $("lat").value, cls: p.cls }, p.kind);
+const recordOfPanel = (p) => ({ ...recordOf(p.cards ?? p.fields, p.meas ?? null, { ...p.typed, lat: p.credit ? p.latBand : $("lat").value, cls: p.cls }, p.kind),
+  ...(p.credit && { credit: p.credit }) }); // kept with the image
 
 // The Worker's measure, once per image (and again after a Bayer change); an image it cannot measure has meas null. A
 // reply for an older Bayer choice (p.measTk moved on) is dropped.
@@ -220,7 +222,9 @@ $("lat").oninput = () => {
   panels.forEach(rekeep);
   if (mode === "bench") drawBench();
 };
-const forgetLat = () => { try { localStorage.removeItem("oac-cmp-lat"); } catch (e) { /* blocked */ } };
+const forgetTyped = () => { // the latitude, and the names of the Share sheet
+  for (const k of ["oac-cmp-lat", "oac-contrib-credit", "oac-contrib-login"]) try { localStorage.removeItem(k); } catch (e) { /* blocked */ }
+};
 try { if (store.keep()) $("lat").value = localStorage.getItem("oac-cmp-lat") ?? ""; } catch (e) { /* blocked */ }
 
 // The Stored data panel: the place and size, each kept image with Delete, Delete all.
@@ -267,7 +271,7 @@ async function startKeep() {
 let kept = []; // [{ id, rec }]: kept records without a file
 async function reopenKept() {
   const recs = await store.records(db);
-  kept = recs.filter((x) => !x.file).map((x) => ({ id: x.id, rec: x.rec }));
+  kept = recs.filter((x) => !x.file && !x.rec.credit).map((x) => ({ id: x.id, rec: x.rec }));
   for (const { id } of (await store.list(db)).filter((x) => x.id > 0)) {
     const f = await store.getFile(db, id), n = panels.length;
     if (!f) continue;
@@ -279,9 +283,10 @@ async function reopenKept() {
       say(t("cmpBad", f.name, t("cmpErrs").read));
       continue;
     }
-    await addImage(f.name, buf);
+    const own = recs.filter((x) => x.file === id).at(-1); // the last, as store.list shows
+    await addImage(f.name, buf, own?.rec.credit ? { credit: own.rec.credit, latBand: own.rec.cond.latBand } : {});
     if (panels.length === n) continue;
-    const p = panels[n], own = recs.filter((x) => x.file === id).at(-1); // the last, as store.list shows
+    const p = panels[n];
     Object.assign(p, { fileId: id, recId: own?.id });
     if (own) setupRecord(p, own.rec);
   }
@@ -290,14 +295,14 @@ async function reopenKept() {
 $("keptKeep").onclick = () => { $("keptDlg").close(); reopenKept(); };
 $("keptDel").onclick = async () => {
   await store.clear(db);
-  forgetLat();
+  forgetTyped();
   $("lat").value = "";
   $("keptDlg").close();
   drawStored();
 };
 $("storedAll").onclick = async () => {
   await store.clear(db);
-  forgetLat();
+  forgetTyped();
   kept = [];
   panels.forEach((p) => { p.fileId = p.recId = 0; });
   drawStored();
@@ -306,7 +311,7 @@ $("storedAll").onclick = async () => {
 $("keep").onchange = async () => {
   $("keepNote").textContent = "";
   if (!$("keep").checked) {
-    forgetLat();
+    forgetTyped();
     return store.setKeep(false);
   }
   db ||= await store.open();
@@ -343,6 +348,8 @@ function wire(p) {
     };
   }
   q(".pick input").onchange = refresh;
+  q(".sharebox").hidden = p.kind !== "fits" || !!p.credit;
+  q(".share").onclick = () => openShare(p);
   q(".reset").onclick = () => { p.s = null; refresh(); };
   q(".ref").onclick = () => { ref = p; refresh(); };
   q(".remove").onclick = () => {
@@ -372,6 +379,7 @@ function labelText(p) {
   parts.push(t("cmpSize", p.w, p.h));
   if (p.kind === "jpeg") parts.push(t("cmpAsStored"));
   if (p === ref && $("linked").checked && fits().length > 1) parts.push(t("cmpIsRef"));
+  if (p.credit) parts.push(p.credit);
   return parts.join(" · ");
 }
 
@@ -446,10 +454,13 @@ function layout() {
 
 // ---- the header table ----
 
+const TABLE_MAX = 200; // rows: a file can hold tens of thousands of keys
 function drawTable() {
   $("tableBox").hidden = !shown.length;
   $("hdrScroll").setAttribute("aria-label", t("cmpTableScroll"));
-  fillTable($("hdr"), shown, tableOf(shown));
+  const rows = tableOf(shown), more = rows.length - TABLE_MAX;
+  fillTable($("hdr"), shown, rows.slice(0, TABLE_MAX));
+  $("hdrMore").textContent = more > 0 ? t("cmpTableMore", num(more)) : "";
 }
 // One column per panel, one row per key; a row whose values differ is marked as in the header table. `name`
 // turns a row key into its text.
@@ -483,9 +494,15 @@ $("sort").onchange = () => {
 
 // ---- the Measures and Benchmark views: the same open images, as numbers (bench.js) ----
 
-let mode = "images", pool = null, drawTk = 0; // pool: the repository's records (pages/bench/index.json), read once
-const INDEX = "bench/index.json";
+let mode = "images", drawTk = 0;
 const TOLS = ["sqm", "temp", "lat", "alt"];
+// The image database's index, asked for when the Gallery or a Benchmark view needs it; again only after a failure.
+const INDEX = "https://birkanozer.github.io/openastrocam-images/index.json";
+let index = { state: "", entries: [] }, asking = null;
+async function needIndex() {
+  if (!["ok", "closed"].includes(index.state)) index = await (asking ??= bench.loadIndex(INDEX).finally(() => { asking = null; }));
+}
+const tolNow = () => Object.fromEntries(TOLS.map((k) => [k, +$("tol-" + k).value]));
 const NOTES = { 1: "cmpBenchNote1", 2: "cmpBenchNote2", 3: "cmpBenchNote3" };
 
 function showMode() {
@@ -504,7 +521,8 @@ async function drawView() {
   if (tk !== drawTk || mode === "images") return;
   $("measStatus").textContent = "";
   if (mode === "meas") return drawMeas();
-  pool ??= await bench.loadIndex(INDEX);
+  drawBench();
+  await needIndex();
   if (tk === drawTk) drawBench();
 }
 
@@ -516,9 +534,24 @@ function drawMeas() {
   fillTable($("meas"), f, bench.measuresTable(f.map(recordOfPanel), t("cmpMUnder")), t);
 }
 
+// At most POOL_MAX shared records for one view, the nearest in sky, temperature and (views 1 and 2) place: a graph with more hangs a phone.
+const POOL_MAX = 300;
+const DIST = [["sqm", "sqm"], ["temp", "temp"], ["lat", "latBand"], ["alt", "altBand"]];
+function nearest(me, pool, view, tol) {
+  if (!me || pool.length <= POOL_MAX) return { pool, of: 0 };
+  const T = view === 3 && me.meas?.faintMag == null ? { ...tol, scale: 0.25 } : tol; // as view3
+  const off = (r) => DIST.slice(0, view === 3 ? 2 : 4).reduce((sum, [k, c]) => { // in tolerances; an unknown value counts as one
+    const d = Math.abs(parseFloat(me.cond[c]) - parseFloat(r.cond[c]));
+    return sum + (Number.isFinite(d) ? d / (tol[k] || 1) : 1);
+  }, 0);
+  const hits = pool.filter((r) => match(me, r, view, T).ok).map((r) => [off(r), r]);
+  return { pool: hits.sort((a, b) => a[0] - b[0]).slice(0, POOL_MAX).map((x) => x[1]), of: hits.length > POOL_MAX ? hits.length : 0 };
+}
+
+let benchRaf = 0;
+const benchSoon = () => { benchRaf ||= requestAnimationFrame(() => { benchRaf = 0; drawBench(); }); }; // a slider sends more events than frames
 function drawBench() {
-  const own = shown.filter((p) => p.kind === "fits"), view = +$("benchSel").value;
-  const tol = Object.fromEntries(TOLS.map((k) => [k, +$("tol-" + k).value]));
+  const own = shown.filter((p) => p.kind === "fits" && !p.credit), view = +$("benchSel").value, tol = tolNow(); // an opened Gallery image is in the index already
   for (const k of TOLS) $("o-" + k).textContent = num(tol[k]);
   const names = own.map((p) => p.name), cur = Math.max(0, names.indexOf($("benchImg").value));
   if (names.join("\n") !== [...$("benchImg").options].map((o) => o.value).join("\n")) {
@@ -529,10 +562,12 @@ function drawBench() {
   const mine = own.map(recordOfPanel);
   if (cur) mine.unshift(...mine.splice(cur, 1)); // the chosen image first: the one the views look at
   if (mine.length) mine.push(...kept.map((k) => k.rec)); // kept records without a file: own matches, never the subject
-  const lab = { title: t("cmpBenchTitle"), x: t("cmpBenchX"), y: t("cmpBenchY"), yMag: t("cmpMLimitMag"), ...Object.fromEntries(["cmpMLimit", "cmpMFwhmArcsec", "cmpMSnr"].map((k) => [k, t(k)])) };
-  const v = [bench.view1, bench.view2, bench.view3][view - 1](mine, pool ?? [], tol, lab);
+  const lab = { title: t("cmpBenchTitle"), x: t("cmpBenchX"), y: t("cmpBenchY"), yMag: t("cmpMLimitMag"), yZen: t("cmpMLimitZen"), ...Object.fromEntries(["cmpMLimit", "cmpMFwhmArcsec", "cmpMSnr"].map((k) => [k, t(k)])) };
+  const near = nearest(mine[0], index.entries.map((e) => e.record), view, tol);
+  const v = [bench.view1, bench.view2, bench.view3][view - 1](mine, near.pool, tol, lab);
   $("benchGraph").innerHTML = v.svg; // built by bench.js: numbers and escaped text only
   $("benchCount").textContent = !mine.length ? t("cmpBenchNoImg") : v.empty ? "" : t("cmpBenchCount", v.count, v.own);
+  $("poolNote").textContent = near.of ? t("cmpPoolCut", POOL_MAX, num(near.of)) : t("cmpGaState")[index.state] ?? "";
   $("benchEmpty").hidden = !mine.length || !v.empty;
   $("benchList").replaceChildren(...v.list.map((x) => {
     const li = document.createElement("li"), unk = x.unknown.map((k) => t("cmpUnk")[k]).join(", ");
@@ -541,7 +576,7 @@ function drawBench() {
   }));
 }
 $("benchSel").onchange = $("benchImg").onchange = drawBench;
-for (const k of TOLS) $("tol-" + k).oninput = drawBench;
+for (const k of TOLS) $("tol-" + k).oninput = benchSoon;
 
 // ---- blink: the picked panels, one after the other, in one large view ----
 
@@ -747,6 +782,369 @@ function placeCross() {
 }
 
 new ResizeObserver(schedule).observe(grid);
+
+// ---- Gallery: the image database's photos that match my rig (bench.js gallery) ----
+
+const GA_PAGE = 30;
+const gaOff = new Set(); // the filters turned off
+let gaShown = GA_PAGE;
+
+// Whose rig to match: my reference image, else my first one, else the calculator's telescope, else none (every photo).
+function gaMine() {
+  const p = [ref, ...shown].find((q) => q && !q.credit), rig = myRig();
+  if (p) return { me: recordOfPanel(p), by: t("cmpGaBy", p.name) };
+  if (!(rig.d > 0 && rig.fl > 0)) return { me: null, by: t("cmpGaNoRig") };
+  const me = recordOf([], null, { aperture: rig.d, telFocal: rig.fl });
+  me.rig.barlow = null; // not known
+  return { me, by: t("cmpGaByCalc"), tests: true };
+}
+const posText = (r) => (r.eyepFl > 0 && r.camPos !== "finder" ? t("lblEyepiece", `${num(r.eyepFl)} mm`) : t("lblPos")[r.camPos] ?? "");
+const lensText = (r) => t("cmpGaLens", num(r.camLens));
+const telText = (r) => `${[r.aperture, r.telFocal].map((v) => (v > 0 ? +v.toPrecision(4) : "?")).join("/")} mm`; // no 1.300
+const chipText = {
+  lat: ({ cond: c }, tol) => t("cmpGaLat", degrees(c.latBand), num(tol.lat)),
+  camera: ({ rig: r }) => [r.camera, r.camLens > 0 && `${lensText(r)} ±${(0.05).toLocaleString(lang, { style: "percent" })}`].filter(Boolean).join(" · ") || t("none"), // the lens: record.js's tolerance
+  tel: ({ rig: r }) => telText(r),
+  eye: ({ rig: r }) => posText(r) || String(r.camPos),
+  barlow: ({ rig: r }) => t("lblBarlow", `x${num(r.barlow)}`),
+  temp: ({ cond: c }, tol) => `${t("lblTemp", num(c.temp))} ±${num(tol.temp)}`,
+  sqm: ({ cond: c }, tol) => `${t("lblSky", num(c.sqm))} ±${num(tol.sqm)}`,
+};
+
+function drawGallery() {
+  const { me, by, tests } = gaMine(), tol = tolNow(), list = bench.gallery(me, index.entries, gaOff, tol, tests), ok = index.state === "ok";
+  $("gaLic").hidden = !ok || !index.entries.length;
+  $("gaBy").textContent = ok && index.entries.length ? by : "";
+  const ids = ok && index.entries.length && me ? bench.chipsOf(me) : [];
+  if ($("gaChips").childElementCount !== ids.length) $("gaChips").replaceChildren(...ids.map(() => Object.assign(document.createElement("button"), { type: "button" })));
+  ids.forEach((id, i) => { // the same buttons again: the one pressed keeps the focus
+    const b = $("gaChips").children[i];
+    b.textContent = chipText[id](me, tol);
+    b.setAttribute("aria-pressed", String(!gaOff.has(id)));
+    b.onclick = () => {
+      if (!gaOff.delete(id)) gaOff.add(id);
+      gaShown = GA_PAGE;
+      drawGallery();
+    };
+  });
+  setText($("gaCount"), !ok ? t("cmpGaState")[index.state] ?? t("cmpGaLoading") : !index.entries.length ? t("cmpGaNone")
+    : list.length ? t("cmpGaCount", list.length, index.entries.length) : t("cmpGaEmpty"));
+  $("gaList").replaceChildren(...list.slice(0, gaShown).map(gaItem));
+  $("gaMore").hidden = list.length <= gaShown;
+}
+
+// One photo of the index. Everything in it is untrusted: text only as textContent, the two URLs checked by bench.js.
+function gaItem(e) {
+  const { record: r } = e, el = (tag, text, props = {}) => Object.assign(document.createElement(tag), { textContent: text, ...props });
+  const target = noField(r.label.replace(r.cond.date ?? "", "").trim()) || t("lblNoTarget"), { line } = e;
+  const li = el("li", ""), box = el("div", ""), say = (text) => { $("gaMsg").textContent = text; };
+  const img = el("img", "", { alt: "", loading: "lazy", decoding: "async", width: 112, height: 83 });
+  img.src = e.jpg;
+  const facts = [r.set.exp != null && `${num(r.set.exp)} s${r.set.gain != null ? ` x${num(r.set.gain)}` : ""}`, r.set.frames != null && t("lblFrames", num(r.set.frames)),
+    r.cond.sqm != null && t("lblSky", num(r.cond.sqm)), r.cond.temp != null && t("lblTemp", num(r.cond.temp)), telText(r.rig), posText(r.rig), r.rig.camLens > 0 && lensText(r.rig),
+    r.rig.barlow !== 1 && t("lblBarlow", `x${num(r.rig.barlow)}`), r.cond.date];
+  const open = el("button", t("cmpGaOpen"), { type: "button", ariaLabel: `${t("cmpGaOpen")}: ${target} ${r.cond.date ?? ""}` });
+  const copy = el("button", t("cmpGaCopy"), { type: "button", ariaLabel: `${t("cmpGaCopy")}: ${target} ${r.cond.date ?? ""}` });
+  open.onclick = () => openShared(e, say);
+  copy.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(line);
+      say(t("cmpCopied"));
+    } catch (err) {
+      say(t("cmpGaCopyFail"));
+    }
+  };
+  box.append(el("b", target), ...(r.benchver ? [` · ${t("cmpGaTest", r.benchver)}`] : []), el("p", facts.filter(Boolean).join(" · ")), el("p", line, { className: "dim" }), open, copy);
+  li.append(img, box);
+  return li;
+}
+
+let gaBusy = "", gaTk = 0; // the photo that loads; closing the Gallery drops it
+$("gaDlg").onclose = () => { gaTk++; gaBusy = ""; };
+async function openShared(e, say) {
+  if (gaBusy) return say(t("cmpGaBusy", gaBusy));
+  if (panels.length >= MAX) return say(t("cmpCapCount", e.name, MAX));
+  const tk = ++gaTk;
+  gaBusy = e.name;
+  say(t("cmpGaOpening"));
+  let buf;
+  try {
+    buf = await bench.fetchFits(e);
+  } catch (err) {
+    if (tk !== gaTk) return;
+    gaBusy = "";
+    return say(t("cmpGaFail"));
+  }
+  if (tk !== gaTk) return; // closed meanwhile
+  const name = `${e.name}.fits`, file = store.keep() ? new File([buf], name) : null, n = panels.length;
+  $("msg").textContent = "";
+  await addImage(name, buf, { credit: e.line, latBand: e.record.cond.latBand });
+  $("gaDlg").close();
+  const p = panels[n];
+  if (!p) return $("msg").scrollIntoView({ block: "center" }); // load() said why
+  mode = "images";
+  refresh();
+  p.el.scrollIntoView({ block: "center" });
+  p.canvas.focus({ preventScroll: true });
+  if (!file) return;
+  p.fileId = await keepFile(file);
+  await keepRecord(p);
+}
+
+$("gaOpen").onclick = async () => {
+  gaShown = GA_PAGE;
+  $("gaMsg").textContent = "";
+  drawGallery();
+  $("gaDlg").showModal();
+  await needIndex();
+  drawGallery();
+};
+$("gaMore").onclick = () => {
+  const n = gaShown;
+  gaShown += GA_PAGE;
+  drawGallery();
+  $("gaList").children[n]?.querySelector("button").focus();
+};
+$("gaClose").onclick = () => $("gaDlg").close();
+
+// ---- Share: a stack as the image database's three files (contrib.js), made here and sent by the user ----
+
+const SHARE_OPEN = false; // contributions open. false: the sheet only checks a stack; no names, no consent, no files
+const IMAGES = "https://github.com/birkanozer/openastrocam-images/";
+let contrib = null; // contrib.js, loaded on the first Share: a copy that does not load must not break the page
+let sh = null, shTimer = 0, shOpening = false; // sh: the open sheet { fits, start, frames, jpg, jpgName, jpgCode, band, object, objectBad, tried, urls, tk }
+
+// What a checker error belongs to: a field of the form, or the file (with how to fix it on Iris).
+const FIELDS = { jpg: "jpg", OBJECT: "target", typed: "target", latBand: "lat", credit: "credit", github: "login", consent: "consent", note: "note" };
+const SIGN = ["credit", "github", "consent", "note"]; // asked only while contributions are open
+const OPTICS = ["TELFOCAL", "APTDIA", "EYEPFL", "BARLOW", "CAMLENS", "CAMPOS", "FOCALLEN", "XPIXSZ", "PIXSCALE"];
+const FIX = { "DATE-OBS": "date", BITPIX: "stack", IMAGETYP: "stack", STACKCNT: "stack", json: "page", name: "page", files: "page",
+  format: "page", cla: "page", licence: "page", ...Object.fromEntries(OPTICS.map((k) => [k, "optics"])) };
+const fixOf = (key, code) => (code === "old" ? "old" : FIX[key] ?? (key.startsWith("SKY") && code === "range" ? "sky" : "file"));
+const NAMES = { TELFOCAL: "cmpRigTel", APTDIA: "cmpRigAper", EYEPFL: "cmpRigEye", BARLOW: "cmpRigBarlow", CAMLENS: "cmpRigLens",
+  CAMPOS: "cmpRigPos", INSTRUME: "cmpRigCam", OBJECT: "cmpClass", XPIXSZ: "cmpRigScale", PIXSCALE: "cmpRigScale" };
+const nameOfKey = (k) => (NAMES[k] ? t(NAMES[k]) : t("cmpShVal")[k] ?? null); // null: a card with no name here
+const WHOLE = ["SIMPLE", "BITPIX", "NAXIS", "NAXIS1", "NAXIS2", "IMAGETYP"]; // the kind of file, no single value
+// The rows of "all values": every card a contribution must have that has a name, the sky, the latitude and the JPEG.
+const values = () => [...contrib.RULES.filter((r) => r.where === "card" && r.need === "always" && nameOfKey(r.key)).map((r) => r.key),
+  "SKYMAG", "latBand", "jpg"];
+const setText = (el, text) => { if (el.textContent !== text) el.textContent = text; }; // a live region speaks only on a change
+
+// The file as it is on disk: the open one, else the kept copy.
+async function fileOf(p) {
+  const f = p.file ?? (db && p.fileId ? (await store.getFile(db, p.fileId))?.blob : null);
+  if (!f) throw new Error("gone");
+  return f.arrayBuffer();
+}
+// A stack's FITS and its JPEG have the same start (to the second, "" without one) and frame count.
+const startOf = (rows) => {
+  const v = (k) => rows.find((r) => r.key === k)?.value;
+  return { start: String(v("DATE-OBS") ?? v("DateTimeOriginal") ?? "").replace(/\D/g, "").slice(0, 14), frames: v("STACKCNT") };
+};
+// Takes a JPEG for the open stack: refused ("other") when its start or frame count is another one's.
+function takeJpeg(s, name, buf) {
+  const { start, frames } = startOf(parseJpegExif(buf).fields), differ = (a, b) => a && b && a !== b;
+  Object.assign(s, { jpg: buf, jpgName: name, jpgCode: differ(start, s.start) || differ(frames, s.frames) ? "other" : start && s.start ? "" : "unknown" });
+}
+
+async function openShare(p) {
+  if (shOpening || sh) return;
+  shOpening = true;
+  try {
+    contrib ??= await import("./contrib.js");
+    const s = { ...startOf(p.cards), fits: await fileOf(p), jpg: null, jpgName: "", jpgCode: "", band: null, object: undefined, objectBad: false, tried: !SHARE_OPEN, urls: [], tk: 0 };
+    const jpeg = s.start && panels.find((q) => q.kind === "jpeg" && startOf(q.fields).start === s.start && startOf(q.fields).frames === s.frames);
+    try { if (jpeg) takeJpeg(s, jpeg.name, await fileOf(jpeg)); } catch (e) { /* the sheet asks for it */ }
+    try {
+      s.band = contrib.latFrom(s.fits);
+      const { cards, errors } = contrib.exportFits(s.fits);
+      s.object = cards.find((c) => c.key === "OBJECT")?.value;
+      s.objectBad = errors.some((x) => x.key === "OBJECT");
+    } catch (e) { /* drawShare names it */ }
+    sh = s;
+    resetShare();
+    await drawShare();
+    $("shDlg").showModal();
+    $("shBody").scrollTop = 0;
+  } catch (e) {
+    sh = null;
+    $("msg").textContent = "";
+    say(t(e.message === "gone" ? "cmpShGone" : "cmpShFail", p.name));
+    $("msg").scrollIntoView({ block: "center" });
+  } finally {
+    shOpening = false;
+  }
+}
+function resetShare() {
+  for (const id of ["target", "note"]) $("sh-" + id).value = "";
+  $("sh-jpg").value = "";
+  $("sh-target-n").textContent = t(sh.objectBad ? "cmpShTargetBad" : "cmpShTargetNote");
+  $("sh-consent").checked = $("shNoteBox").open = $("shAll").open = false;
+  if (store.keep()) for (const k of ["credit", "login"]) try { $("sh-" + k).value ||= localStorage.getItem("oac-contrib-" + k) ?? ""; } catch (e) { /* blocked */ }
+  const bands = Array.from({ length: 37 }, (_, i) => 90 - 5 * i);
+  $("sh-lat").replaceChildren(new Option(t("cmpShPick"), ""), ...bands.map((b) => new Option(degrees(b), b)));
+  $("shConsentText").textContent = t("cmpShConsent", contrib.CLA_VERSION);
+  $("shClosed").hidden = SHARE_OPEN;
+  $("shSign").hidden = $("shNames").hidden = !SHARE_OPEN;
+  $("shSteps").replaceChildren(...t("cmpShSteps").map((text, i) => {
+    const li = document.createElement("li");
+    li.append(i ? text : Object.assign(document.createElement("a"), { href: IMAGES + "upload/main/images", target: "_blank", rel: "noopener noreferrer", textContent: text }));
+    return li;
+  }));
+  shareEdited();
+}
+const degrees = (b) => `${b > 0 ? "+" : ""}${b}°`;
+
+// The three files from the form as it is, through the image repo's own checker. errs: key -> code, the first of a key.
+// While contributions are closed the check runs under a stand-in name and without consent, and no file leaves this function.
+async function buildShare() {
+  const v = (k) => $("sh-" + k).value.trim(), typed = { target: v("target") || (sh.object ? undefined : "FIELD") };
+  const band = sh.band ?? (v("lat") === "" ? null : +v("lat")), jpgCode = sh.jpgCode;
+  const who = SHARE_OPEN ? { github: v("login"), credit: v("credit"), consent: $("sh-consent").checked, note: v("note") }
+    : { github: "check", credit: "check", consent: false };
+  let fits, cards, left, jpg = new ArrayBuffer(0); // left: the values the export left out
+  try {
+    ({ buf: fits, cards, errors: left } = contrib.exportFits(sh.fits, { typed }));
+  } catch (e) {
+    return { cards: [], band, errs: new Map([[e.code === "bitpix" ? "BITPIX" : "SIMPLE", e.code]]) };
+  }
+  try { if (sh.jpg) jpg = contrib.stripJpeg(sh.jpg); } catch (e) { /* the checker says so */ }
+  const json = await contrib.manifestOf({ ...who, latBand: band, typed, fits, jpg });
+  const name = contrib.nameOf(cards, who.github, await contrib.sha256(fits)), errs = new Map();
+  const { errors } = await contrib.checkContribution({ fits, jpg, json, name }, { author: who.github });
+  for (const e of [...left, ...errors]) if (!errs.has(e.key) && (SHARE_OPEN || !SIGN.includes(e.key))) errs.set(e.key, e.code);
+  if (jpgCode === "other") errs.set("jpg", "other");
+  return SHARE_OPEN ? { cards, band, errs, name, files: { fits, jpg, json } } : { cards, band, errs };
+}
+
+function shareValue(k, cards, band) {
+  const v = cards.find((c) => c.key === k)?.value;
+  if (k === "latBand") return band === null ? "" : degrees(band);
+  if (k === "jpg") return sh.jpgName;
+  if (k === "SKYMAG") return v === undefined ? t("cmpShNoSqm") : num(v);
+  if (k === "CAMPOS") return t("lblPos")[v] ?? "";
+  if (k === "OACTEMP") return v === "notemp" ? t("lblNoTemp") : String(v ?? "").slice(1);
+  if ((k === "EYEPFL" || k === "CAMLENS") && v === 0) return t("none");
+  return typeof v === "number" ? num(v) : String(v ?? "");
+}
+// The text under a field for its error.
+function fieldText(field, code) {
+  const T = t("cmpShErr");
+  if (field === "jpg") return code === "other" ? T.jpgOther : sh.jpg ? T.jpg : T.noJpg;
+  if (field === "note") return code === "format" ? T.chars : T.note;
+  if (code === "site" || code === "time") return T.leak;
+  return field === "credit" && $("sh-credit").value.trim() ? T.chars : T[field];
+}
+
+// Checks the form and shows what is missing. Returns buildShare's result, or null when a newer one runs.
+async function drawShare() {
+  const s = sh, tk = ++s.tk, r = await buildShare();
+  if (s !== sh || tk !== s.tk) return null;
+  const fixes = new Map(), fields = new Map(), why = t("cmpShWhy"); // fix -> its lines; field -> code
+  for (const [k, code] of r.errs) {
+    if (FIELDS[k]) { fields.set(FIELDS[k], code); continue; }
+    const fix = fixOf(k, code), name = nameOfKey(k);
+    const text = name ? `${name}: ${why[code] ?? why.bad}${code === "range" ? ` (${shareValue(k, r.cards, r.band)})` : ""}` : WHOLE.includes(k) ? `${t("cmpShVal").fits}: ${why.bad}` : `${t("cmpShVal").fits} (${k}): ${why[code] ?? why.bad}`;
+    fixes.set(fix, (fixes.get(fix) ?? new Set()).add(text));
+  }
+  $("shBad").hidden = !fixes.size;
+  $("shForm").hidden = fixes.size > 0; // nothing typed here can repair the file
+  $("shFoot").hidden = fixes.size > 0 || !SHARE_OPEN;
+  $("shFix").replaceChildren(...[...fixes].map(([fix, lines]) => {
+    const li = document.createElement("li");
+    li.append(Object.assign(document.createElement("b"), { textContent: [...lines].join(" · ") }), document.createElement("br"),
+      t("cmpShFix")[fix].replace("{0}", contrib.MIN_IRIS));
+    return li;
+  }));
+  const all = values(), good = all.filter((k) => !r.errs.has(k)).length;
+  setText($("shCount"), !r.cards.length ? "" : t("cmpShCount", good, all.length) + (!SHARE_OPEN && !r.errs.size ? ". " + t("cmpShReady") : ""));
+  $("shAll").hidden = !r.cards.length;
+  $("shVals").replaceChildren(...all.map((k) => {
+    const tr = document.createElement("tr"), th = document.createElement("th"), td = document.createElement("td");
+    th.scope = "row";
+    th.textContent = nameOfKey(k);
+    td.textContent = shareValue(k, r.cards, r.band) || why.missing;
+    tr.append(th, td);
+    return tr;
+  }));
+  setText($("shJpgIs"), s.jpg && !fields.has("jpg") ? t(s.jpgCode === "unknown" ? "cmpShJpgUnknown" : "cmpShJpgIs", s.jpgName) : "");
+  const ask = { jpg: !s.jpg || fields.has("jpg") || $("sh-jpg").value, target: !s.object || s.object === "FIELD", lat: s.band === null };
+  for (const k of new Set(Object.values(FIELDS))) {
+    const el = $("sh-" + k), show = fields.has(k) && (s.tried || (k === "jpg" && s.jpg) || (k === "target" && el.value));
+    if (k in ask) el.closest("div").hidden = !ask[k];
+    el.setAttribute("aria-invalid", String(!!show));
+    setText($(`sh-${k}-e`), show ? fieldText(k, fields.get(k)) : "");
+  }
+  return r;
+}
+const redrawShare = () => drawShare().catch(() => setText($("shCount"), t("cmpShFail"))); // out of memory, or no WebCrypto
+
+// An edit: files made before no longer match the form.
+function shareEdited() {
+  $("shDone").hidden = true;
+  $("shMsg").textContent = "";
+  sh.urls.splice(0).forEach((u) => URL.revokeObjectURL(u));
+}
+$("shForm").oninput = () => {
+  shareEdited();
+  clearTimeout(shTimer);
+  shTimer = setTimeout(() => sh && redrawShare(), 300);
+};
+$("sh-jpg").onchange = async (e) => {
+  const s = sh, f = e.target.files[0];
+  if (!f) return;
+  let buf = new ArrayBuffer(0); // unreadable, or no stack JPEG at this size: the checker refuses it
+  try { if (f.size < 2 * contrib.MAX.jpg) buf = await f.arrayBuffer(); } catch (err) { /* empty */ }
+  if (s !== sh) return;
+  takeJpeg(s, f.name, buf);
+  shareEdited();
+  redrawShare();
+};
+const endShare = () => {
+  if (!sh || $("shDlg").open) return;
+  clearTimeout(shTimer);
+  shareEdited();
+  sh = null;
+};
+$("shClose").onclick = () => { $("shDlg").close(); endShare(); }; // the close event comes later: a quick next tap must work
+$("shDlg").onclose = endShare;
+$("shGet").onclick = async () => {
+  const s = sh;
+  s.tried = true;
+  shareEdited();
+  clearTimeout(shTimer);
+  $("shGet").disabled = $("shForm").inert = true; // the files are the form as it is now
+  setText($("shMsg"), t("cmpShMaking"));
+  let r = null;
+  try {
+    while (!r && s === sh) r = await drawShare(); // null: a JPEG came in meanwhile
+  } catch (e) {
+    if (s === sh) setText($("shMsg"), t("cmpShFail"));
+  } finally {
+    $("shGet").disabled = $("shForm").inert = false;
+  }
+  if (!r) return;
+  if (r.errs.size) {
+    setText($("shMsg"), t("cmpShCheck"));
+    if (r.errs.has("note")) $("shNoteBox").open = true;
+    return $("shForm").querySelector("[aria-invalid=true]")?.focus();
+  }
+  if (store.keep()) for (const k of ["credit", "login"]) try { localStorage.setItem("oac-contrib-" + k, $("sh-" + k).value.trim()); } catch (e) { /* not kept */ }
+  const links = Object.entries(r.files).map(([ext, buf]) => {
+    const url = URL.createObjectURL(new Blob([buf], { type: { fits: "application/octet-stream", jpg: "image/jpeg", json: "application/json" }[ext] }));
+    s.urls.push(url);
+    return Object.assign(document.createElement("a"), { href: url, download: `${r.name}.${ext}`, textContent: `${r.name}.${ext}` });
+  });
+  $("shFiles").replaceChildren(...links.map((a) => { const li = document.createElement("li"); li.append(a); return li; }));
+  setText($("shMsg"), t("cmpShMade"));
+  $("shDone").hidden = false;
+  $("shDone").scrollIntoView({ block: "start" });
+  for (const a of links) { // one by one: Safari drops downloads started at once
+    if (!s.urls.includes(a.href)) return; // closed or edited meanwhile
+    a.click();
+    await new Promise((res) => setTimeout(res, 600));
+  }
+};
 
 // ---- inputs ----
 

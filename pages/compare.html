@@ -27,6 +27,7 @@
         <input id="files" type="file" multiple accept=".fits,.fit,.fts,.jpg,.jpeg"></label>
       <label id="folderBox" hidden><span data-t="cmpFolder"></span>
         <input id="folder" type="file" webkitdirectory></label>
+      <p class="gbtn"><button type="button" id="gaOpen" data-t="cmpGa"></button></p>
     </div>
     <p class="dim" id="caps"></p>
     <p class="dim" data-t="cmpPrivacy"></p>
@@ -37,11 +38,61 @@
       <p><button type="button" id="keptKeep" data-t="cmpKeepBtn"></button>
         <button type="button" id="keptDel" data-t="cmpDeleteBtn"></button></p>
     </dialog>
+    <dialog id="gaDlg" class="sheet" aria-labelledby="gaTitle">
+      <p class="shbar"><b id="gaTitle" data-t="cmpGa"></b><button type="button" id="gaClose" data-t="cmpShClose"></button></p>
+      <div class="shbody">
+        <p class="dim" id="gaBy"></p>
+        <p id="gaChips" class="toggles" role="group" aria-labelledby="gaBy"></p>
+        <p id="gaCount" role="status"></p>
+        <p class="dim" id="gaLic" hidden><a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer" data-t="cmpCc"></a> · <a href="https://github.com/birkanozer/openastrocam-images/blob/main/ATTRIBUTION.md" target="_blank" rel="noopener noreferrer" data-t="cmpAttr"></a></p>
+        <ul id="gaList"></ul>
+        <p><button type="button" id="gaMore" data-t="cmpGaMore" hidden></button></p>
+      </div>
+      <p class="shbar shfoot" id="gaMsg" role="status"></p>
+    </dialog>
+    <dialog id="shDlg" class="sheet" aria-labelledby="shTitle">
+      <p class="shbar"><b id="shTitle" data-t="cmpShTitle"></b><button type="button" id="shClose" data-t="cmpShClose"></button></p>
+      <div id="shBody" class="shbody">
+        <div id="shClosed"><p data-t="cmpShClosed"></p>
+          <p class="dim"><span data-t="cmpShClosedLic"></span> <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer" data-t="cmpCc"></a></p></div>
+        <p id="shCount" role="status"></p>
+        <div id="shBad" hidden><p data-t="cmpShBlocked"></p><ul id="shFix"></ul></div>
+        <div id="shForm">
+          <p id="shJpgIs" class="dim" role="status"></p>
+          <div hidden><label><span data-t="cmpShJpg"></span><input id="sh-jpg" type="file" accept=".jpg,.jpeg" aria-describedby="sh-jpg-n sh-jpg-e"></label>
+            <p class="dim" id="sh-jpg-n" data-t="cmpShJpgNote"></p><p class="err" id="sh-jpg-e"></p></div>
+          <div hidden><label><span data-t="cmpShTarget"></span><input id="sh-target" maxlength="40" autocomplete="off" spellcheck="false" aria-describedby="sh-target-n sh-target-e"></label>
+            <p class="dim" id="sh-target-n"></p><p class="err" id="sh-target-e"></p></div>
+          <div hidden><label><span data-t="cmpShLat"></span><select id="sh-lat" aria-describedby="sh-lat-n sh-lat-e"></select></label>
+            <p class="dim" id="sh-lat-n" data-t="cmpShLatNote"></p><p class="err" id="sh-lat-e"></p></div>
+          <div id="shSign">
+          <div><label><span data-t="cmpShCredit"></span><input id="sh-credit" maxlength="60" autocomplete="off" aria-describedby="sh-credit-n sh-credit-e"></label>
+            <p class="dim" id="sh-credit-n" data-t="cmpShCreditNote"></p>
+            <p class="err" id="sh-credit-e"></p></div>
+          <div><label><span data-t="cmpShLogin"></span><input id="sh-login" maxlength="39" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="sh-login-e"></label>
+            <p class="err" id="sh-login-e"></p></div>
+          <div><label><input id="sh-consent" type="checkbox" aria-describedby="sh-consent-e"> <span id="shConsentText"></span></label>
+            <p class="dim"><a href="https://github.com/birkanozer/openastrocam-images/blob/main/CLA.md" target="_blank" rel="noopener noreferrer" data-t="cmpShCla"></a> · <a href="https://github.com/birkanozer/openastrocam-images/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer" data-t="cmpShPrivacy"></a> ·
+              <a href="https://creativecommons.org/licenses/by-nc/4.0/" target="_blank" rel="noopener noreferrer" data-t="cmpCc"></a> · <a href="https://github.com/birkanozer/openastrocam-images/blob/main/ATTRIBUTION.md" target="_blank" rel="noopener noreferrer" data-t="cmpAttr"></a></p>
+            <p class="err" id="sh-consent-e"></p></div>
+          <details id="shNoteBox"><summary data-t="cmpShNoteH"></summary>
+            <label><span data-t="cmpShNote"></span><input id="sh-note" maxlength="200" autocomplete="off" aria-describedby="sh-note-e"></label>
+            <p class="err" id="sh-note-e"></p></details>
+          </div>
+          <p class="dim"><span data-t="cmpShPriv"></span> <span id="shNames" data-t="cmpShNames"></span></p>
+        </div>
+        <details id="shAll"><summary data-t="cmpShAll"></summary><table id="shVals"></table></details>
+        <div id="shDone" hidden><p data-t="cmpShDone"></p><ul id="shFiles"></ul>
+          <div id="shSend"><b data-t="cmpShStepsH"></b><p data-t="cmpShStepsNote"></p>
+            <p><span data-t="cmpShMail"></span> <a href="https://github.com/settings/emails" target="_blank" rel="noopener noreferrer" data-t="cmpShMailLink"></a></p><ol id="shSteps"></ol></div></div>
+      </div>
+      <div class="shbar shfoot" id="shFoot"><span id="shMsg" role="status"></span><button type="button" id="shGet" data-t="cmpShGet"></button></div>
+    </dialog>
     <div id="msg" role="status"></div>
     <p id="latBox" hidden><label class="inline"><span data-t="cmpLat"></span>
       <input id="lat" type="number" min="-90" max="90" step="any" inputmode="decimal" autocomplete="off"></label>
       <span class="dim" data-t="cmpLatNote"></span></p>
-    <p id="viewSw" role="group" aria-labelledby="viewSwL" hidden><span id="viewSwL" class="vh" data-t="cmpViewLabel"></span>
+    <p id="viewSw" class="toggles" role="group" aria-labelledby="viewSwL" hidden><span id="viewSwL" class="vh" data-t="cmpViewLabel"></span>
       <button type="button" data-mode="images" data-t="cmpViewImages"></button>
       <button type="button" data-mode="meas" data-t="cmpViewMeas"></button>
       <button type="button" data-mode="bench" data-t="cmpViewBench"></button></p>
@@ -70,6 +121,7 @@
       <p class="dim" data-t="cmpTableNote"></p>
       <p><button type="button" id="copy" data-t="cmpCopy"></button> <span id="copyNote" role="status"></span></p>
       <div class="scroll" id="hdrScroll" tabindex="0" role="region"><table id="hdr"></table></div>
+      <p class="dim" id="hdrMore"></p>
     </details>
     <p id="probeOut" aria-live="off" hidden></p>
     </div>
@@ -95,6 +147,7 @@
       </div>
       <p class="dim" id="benchNote"></p>
       <p id="benchCount" role="status"></p>
+      <p class="dim" id="poolNote"></p>
       <figure id="benchFig"><div id="benchGraph"></div></figure>
       <p id="benchEmpty" hidden><span data-t="cmpBenchEmpty"></span> <a href="calc.html" data-t="cmpBenchCalc"></a></p>
       <ul id="benchList"></ul>
@@ -111,6 +164,7 @@
   <section class="panel">
     <div class="view"><canvas tabindex="0" role="img"></canvas><i class="cross" hidden></i></div>
     <p class="label"></p>
+    <p class="sharebox" hidden><button type="button" class="share" data-t="cmpShare"></button></p>
     <label class="pick" hidden><input type="checkbox" checked> <span data-t="cmpPick"></span></label>
     <details class="menu">
       <summary data-t="cmpMenu"></summary>

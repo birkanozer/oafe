@@ -99,6 +99,8 @@ size_t fitsHeader(const FitsHeader &h, char *out, size_t cap)
         c.text("DATE-OBS", h.dateObs, "UTC, start (phone time)");
     if (h.object && *h.object)
         c.text("OBJECT", h.object, "");
+    else if (!h.imageType || std::strcmp(h.imageType, "LIGHT") == 0)
+        c.text("OBJECT", "FIELD", "no target");  // m26: a light never lacks the card; readers take FIELD as no target
     if (h.objRa && *h.objRa && h.objDec && *h.objDec)
     {
         c.text("OBJCTRA", h.objRa, "mount RA at the start, J2000");
@@ -143,7 +145,7 @@ size_t fitsHeader(const FitsHeader &h, char *out, size_t cap)
     if (o && o->focalLen > 0)
     {
         c.text("TELESCOP", o->telescope, "aperture/focal length (mm), type");
-        if (o->aperture > 0)  // not known for a finder preset
+        if (o->aperture > 0)  // a finder preset without an aperture set
             c.real("APTDIA", o->aperture, "mm, aperture");
         c.real("FOCALLEN", o->focalLen, "mm, effective (eyepiece, Barlow, lens)");
         c.real("XPIXSZ", o->pixelUm, "um");
@@ -161,13 +163,11 @@ size_t fitsHeader(const FitsHeader &h, char *out, size_t cap)
         if (o->telFocal > 0)  // the optics as separate values (m18)
         {
             c.real("TELFOCAL", o->telFocal, "mm, telescope or finder focal length");
-            if (o->eyepFl > 0)
-                c.real("EYEPFL", o->eyepFl, "mm, eyepiece");
+            c.real("EYEPFL", o->eyepFl, "mm, eyepiece (0 none)");
             if (o->eyepFl > 0 && o->eyepAfov > 0)
                 c.real("EYEPAFOV", o->eyepAfov, "deg, eyepiece apparent field");
             c.real("BARLOW", o->barlow, "Barlow factor (1 none, <1 reducer)");
-            if (o->camLens > 0)
-                c.real("CAMLENS", o->camLens, "mm, camera lens (afocal)");
+            c.real("CAMLENS", o->camLens, "mm, camera lens (0 none)");
             c.text("CAMPOS", o->camPos, "camera at eyepiece, finder or prime");
         }
     }

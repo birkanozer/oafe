@@ -17,6 +17,8 @@ Issues and pull requests are welcome. Before changing code, read
 - Do not copy code from other projects without checking its licence; record what you use in
   [THIRD_PARTY_NOTICES.md](https://github.com/birkanozer/openastrocam/blob/dev/THIRD_PARTY_NOTICES.md). Never add the
   Tycho-2 catalog or other non-commercial data.
+- **Images:** shared stacks live in their own repository, `openastrocam-images` (private until the database opens); the
+  compare page makes the files ([Gallery and Share](Compare-Images#gallery-and-share)), a pull request there adds them.
 - **Documentation:** this wiki's source is `docs/wiki/` in the repository. A change to the phone page or the LCD updates
   the wiki pages it touches, re-renders the screens and regenerates the field tables (below).
 

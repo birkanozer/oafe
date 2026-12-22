@@ -23,23 +23,103 @@ export function measuresTable(recs, under = "undersampled") {
   });
 }
 
-// A record from the index, or null: the shape the views read, nothing else is trusted.
+// ---- the image database's index (openastrocam-images, tools/build_index.mjs): untrusted ----
+
+const FORMAT = "oac-index 1", INDEX_MAX = 4e6, ENTRIES_MAX = 2000; // bytes, the cap build_index.mjs keeps; photos the page can list and draw
 const obj = (v) => v && typeof v === "object" && !Array.isArray(v);
+const str = (v, max = 60) => (typeof v === "string" ? v.slice(0, max) : null);
+const like = (v, re) => (typeof v === "string" && re.test(v) ? v : null);
+const nums = (o, keys) => Object.fromEntries(keys.map((k) => [k, fin(o[k])]));
+
+// A record from the index built anew from the keys the views and match() read, each with its type; or null.
 function clean(r) {
   if (!obj(r) || r.meth !== METH || !obj(r.rig) || !obj(r.cond) || !obj(r.set)) return null;
-  if (!Array.isArray(r.cond.sqmFlags)) r = { ...r, cond: { ...r.cond, sqmFlags: [] } };
-  return r.rig.barlow == null ? { ...r, rig: { ...r.rig, barlow: 1 } } : r; // no Barlow is x1, as record.js keeps it
+  const { rig, cond, set, meas } = r;
+  return {
+    meth: METH, benchver: str(r.benchver), label: str(r.label, 100) ?? "", kind: str(r.kind), cls: str(r.cls),
+    rig: { ...nums(rig, ["aperture", "telFocal", "eyepFl", "camLens", "scale"]), barlow: fin(rig.barlow) ?? 1, // no Barlow is x1, as record.js keeps it
+      camPos: str(rig.camPos), camera: str(rig.camera) },
+    cond: { ...nums(cond, ["sqm", "temp", "latBand"]), altBand: like(cond.altBand, /^-?\d{1,2}--?\d{1,2}$/),
+      sqmFlags: Array.isArray(cond.sqmFlags) ? cond.sqmFlags.filter((f) => typeof f === "string") : [], moon: cond.moon === true,
+      date: like(cond.date, /^\d{4}-\d\d-\d\d$/) },
+    set: nums(set, ["exp", "gain", "frames", "total"]),
+    meas: obj(meas) ? { ...nums(meas, ["stars", "fwhmPx", "fwhmArcsec", "bg", "noise", "snr", "limitAdus", "faintMag"]),
+      undersampled: meas.undersampled === true } : null,
+    ...nums(r, ["limz", "sqmz"]),
+  };
 }
-// The repository's records; a missing, empty or malformed index gives [] and the views use the user's own images.
+// contrib.js by import() where it is needed: a copy that does not load must not break the page.
+const contrib = () => import("./contrib.js");
+// One entry: { name, record, line (the credit line), fits, jpg }, or null. A URL is RAW, a commit and one plain file name: no "%", no "..".
+const FILE = /^[\da-f]{40}\/images\/([\w-]+(?:\.[\w-]+)*)$/;
+function entry(e, { RAW, attribution }) {
+  const record = obj(e) ? clean(e.record) : null, base = record && typeof e.fits === "string" ? e.fits.replace(/\.fits$/, "") : "";
+  const name = base.startsWith(RAW) ? FILE.exec(base.slice(RAW.length))?.[1] : null;
+  if (!name || e.fits !== `${base}.fits` || e.jpg !== `${base}.jpg`) return null;
+  if (typeof e.credit !== "string" || !e.credit.trim() || e.credit.length > 120 || /\p{C}/u.test(e.credit)) return null; // no photo without its credit
+  return { name, record, line: attribution(e.credit), fits: e.fits, jpg: e.jpg };
+}
+// The body as an ArrayBuffer, or null when it is over `max` bytes: the read stops there, whatever the header says.
+async function readCapped(res, max) {
+  const rd = res.body.getReader(), parts = [];
+  let n = +res.headers.get("content-length");
+  if (!(n > max)) for (n = 0; ;) {
+    const { done, value } = await rd.read();
+    if (done) return new Blob(parts).arrayBuffer();
+    n += value.length;
+    if (n > max) break;
+    parts.push(value);
+  }
+  rd.cancel().catch(() => {});
+  return null;
+}
+// -> { state, entries, cut }. cut: the index holds more photos than the page uses (the newest ENTRIES_MAX). state: "ok" | "closed" (404: no index yet) | "offline" | "bad" | "big". A bad entry is left out.
 export async function loadIndex(url) {
+  const none = (state) => ({ state, entries: [], cut: false });
+  let buf;
   try {
     const res = await fetch(url);
-    if (!res.ok) return [];
-    const list = await res.json();
-    return Array.isArray(list) ? list.map(clean).filter(Boolean) : [];
+    if (!res.ok) return none(res.status === 404 ? "closed" : "bad");
+    buf = await readCapped(res, INDEX_MAX);
   } catch (e) {
-    return [];
+    return none("offline");
   }
+  if (!buf) return none("big");
+  try {
+    const c = await contrib(), v = JSON.parse(new TextDecoder().decode(buf));
+    if (v.format !== FORMAT || !Array.isArray(v.entries)) return none("bad");
+    return { state: "ok", entries: v.entries.slice(0, ENTRIES_MAX).map((e) => entry(e, c)).filter(Boolean), cut: v.entries.length > ENTRIES_MAX };
+  } catch (e) {
+    return none("bad");
+  }
+}
+// The FITS of an entry: an ArrayBuffer. Throws when it does not come or is larger than a contribution may be.
+export async function fetchFits(e) {
+  const { MAX } = await contrib(), res = await fetch(e.fits), buf = res.ok ? await readCapped(res, MAX.fits) : null;
+  if (!buf) throw new Error("fits");
+  return buf;
+}
+
+// The Gallery's filters: what each compares with my image, view 2's rules and tolerances. Off, or without a value of
+// mine, it lets every image through. On, an image without a sky value or a sensor temperature drops out of that filter.
+const CHIPS = [["lat", "cond", ["latBand"]], ["camera", "rig", ["camera", "camLens"]], ["tel", "rig", ["aperture", "telFocal"]],
+  ["eye", "rig", ["eyepFl", "camPos"]], ["barlow", "rig", ["barlow"]], ["temp", "cond", ["temp"]], ["sqm", "cond", ["sqm"]]];
+export const chipsOf = (me) => CHIPS.filter(([, part, keys]) => keys.some((k) => me[part][k] != null)).map(([id]) => id);
+// me: a record, or null (every entry). off: a Set of filters. tests: also standard tests, when no image of mine asks.
+export function gallery(me, entries, off, tol, tests = false) {
+  if (!me) return entries;
+  const asked = ["temp", "sqm"].filter((k) => !off.has(k) && me.cond[k] != null);
+  return entries.filter(({ record: r }) => {
+    if (asked.some((k) => r.cond[k] == null)) return false;
+    const x = { ...r, rig: { ...r.rig }, cond: { ...r.cond } };
+    for (const [id, part, keys] of CHIPS) for (const k of keys) {
+      if (!off.has(id) && me[part][k] != null) continue;
+      x[part][k] = part === "rig" ? me.rig[k] : null; // a rig value must be equal, an unknown condition matches
+      if (id === "sqm") x.sqmz = null;
+    }
+    if (tests) x.benchver = me.benchver;
+    return match(me, x, 2, { ...tol, alt: Infinity }).ok; // no filter for the altitude
+  });
 }
 
 // The records that match mine[0] (the image being looked at) in `view`: the user's other images and the pool's. `need`
@@ -94,14 +174,20 @@ export function view1(mine, pool, tol, lab = {}) {
 // Views 2 and 3 use one unit per graph: magnitudes when my image has one (Iris's SKYZP), and then only matches with
 // one are drawn; else ADU/s over the gain (record.js perGain) for all.
 const magMode = (mine) => mval(mine[0] ?? {}, "faintMag") != null;
+// Magnitudes at the zenith when my image and every match drawn have them, else all as measured: never a mix in one graph.
+const zenMode = (mine, hits) => [mine[0], ...hits.map((x) => x.r)].every((r) => fin(r.limz) != null);
 
 // View 2, my rig with any settings: the limit against the total exposure (logarithmic), in magnitudes (linear) or in
 // ADU/s over the gain (logarithmic), with the line a limit that improves as the square root of the exposure follows
 // through my image (or the first match).
 export function view2(mine, pool, tol, lab = {}) {
-  const mag = magMode(mine), lim = (r) => (mag ? mval(r, "faintMag") : perGain(r));
+  const mag = magMode(mine);
+  let zen = false;
+  const lim = (r) => (zen ? r.limz : mag ? mval(r, "faintMag") : perGain(r));
   const pt = (r) => (lim(r) != null && r.set?.total > 0 ? { x: r.set.total, y: lim(r) } : null);
-  const hits = found(mine, pool, 2, tol, pt), me = pt(mine[0] ?? {});
+  const hits = found(mine, pool, 2, tol, pt);
+  zen = mag && zenMode(mine, hits);
+  const me = pt(mine[0] ?? {});
   return result(mine[0], hits, () => {
     const pts = hits.map((x) => pt(x.r)), all = me ? [...pts, me] : pts;
     const [L, R, T, B] = [46, W - PAD, 16, 190], inner = { w: R - L, h: B - T };
@@ -112,7 +198,7 @@ export function view2(mine, pool, tol, lab = {}) {
       + `<line class="ref" x1="0" y1="${fx(sy.at(line(sx.lo)))}" x2="${inner.w}" y2="${fx(sy.at(line(sx.hi)))}"/>`
       + pts.map((p) => dot(p, "pt", 4)).join("") + (me ? dot(me, "mine", 6) : "") + "</svg>"
       + text(L, B + T + 14, show(sx.lo), "tick") + text(R, B + T + 14, show(sx.hi), "tick end") + text((L + R) / 2, B + T + 32, lab.x ?? "", "ttl mid")
-      + text(L - 4, T + 10, show(sy.hi), "tick end") + text(L - 4, B + T, show(sy.lo), "tick end") + text(PAD, T - 4, (mag ? lab.yMag : lab.y) ?? "", "ttl"));
+      + text(L - 4, T + 10, show(sy.hi), "tick end") + text(L - 4, B + T, show(sy.lo), "tick end") + text(PAD, T - 4, (zen ? lab.yZen : mag ? lab.yMag : lab.y) ?? "", "ttl"));
   });
 }
 
@@ -125,8 +211,11 @@ const rigName = (r) => [`${dim(r.aperture)} mm`, `f ${dim(r.telFocal)}`, r.eyepF
   .filter(Boolean).join(" · ");
 const rigKey = (r) => [r.aperture, r.telFocal, r.eyepFl, r.barlow, r.camLens, r.camPos, r.camera].join("|");
 export function view3(mine, pool, tol, lab = {}) {
-  const mag = magMode(mine), nl = (r) => fin(normLimit(r, mag)), me = nl(mine[0] ?? {});
-  const hits = found(mine, pool, 3, mag ? tol : { ...tol, scale: 0.25 }, nl);
+  const mag = magMode(mine);
+  let zen = false;
+  const nl = (r) => fin(normLimit(r, mag, zen)), hits = found(mine, pool, 3, mag ? tol : { ...tol, scale: 0.25 }, nl);
+  zen = mag && zenMode(mine, hits);
+  const me = nl(mine[0] ?? {});
   return result(mine[0], hits, () => {
     const groups = new Map(), add = (r, v, isMe) => {
       const g = groups.get(rigKey(r.rig)) ?? { name: rigName(r.rig), vals: [], me: null };

@@ -25,6 +25,7 @@ sky brightness (`SKYMAG`, SQM) is shown, in the label line and the table.
 - [Header table](#header-table)
 - [Measures](#measures)
 - [Benchmark](#benchmark)
+- [Gallery and Share](#gallery-and-share)
 - [Keep on this device](#keep-on-this-device)
 - [Limits and supported browsers](#limits-and-supported-browsers)
 
@@ -172,9 +173,23 @@ in arcseconds. The latitude for
 matching is a value you type; it is never read from a file, and kept only to the nearest 5 degrees. A **Target** select
 (star field, deep sky, planet, Moon) is set from the target name and can be changed.
 
-Your own images count as matches, so the views work from the first image. The page also reads a list of shared images
-(`bench/index.json` on the site); it is empty for now, and when it is missing or cannot be read the views say "No
-matching images yet" and work with your own images. Nothing is sent from the page.
+Your own images count as matches, so the views work from the first image. Shared images from the image database will
+join them once it opens ([Gallery and Share](#gallery-and-share)). Nothing is sent from the page.
+
+## Gallery and Share
+
+**Today the shared image database is not open.** The **Gallery** says "The image database is not open yet" and lists
+nothing. **Share** (the button under each FITS image) only *checks* the stack: it tells you which values are ready and
+what is missing, and how to fix it on Iris (for example the optics settings, or a stack of light frames instead of a
+single frame). It makes no files, asks for no names and sends nothing.
+
+When the database opens (it waits for the image repository to go public, see
+[Contributing](Contributing)), the Gallery will list the shared stacks, filter them by rig and sky and
+open them in the compare page, each with its credit. Share will then make three files in your browser (the stack's
+FITS with the exact location, the time of day and your optics note removed, its JPEG, and a small manifest), and you
+upload them to the image repository as a GitHub pull request. The latitude is read once, rounded to the nearest
+5 degrees, and the exact value is never shown or kept. Images are shared under CC BY-NC 4.0 with a contributor licence;
+a name or photo is removed on request.
 
 ## Keep on this device
 

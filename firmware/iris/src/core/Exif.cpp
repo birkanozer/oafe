@@ -205,13 +205,11 @@ size_t exifApp1(const FitsHeader &h, uint8_t *out, size_t cap)
     if (o && o->telFocal > 0)  // the optics as separate values (m18), as the FITS writes them
     {
         appendf(c, cc, "%s%s=%g", o->telFocal, "TELFOCAL");
-        if (o->eyepFl > 0)
-            appendf(c, cc, "%s%s=%g", o->eyepFl, "EYEPFL");
+        appendf(c, cc, "%s%s=%g", o->eyepFl, "EYEPFL");
         if (o->eyepFl > 0 && o->eyepAfov > 0)
             appendf(c, cc, "%s%s=%g", o->eyepAfov, "EYEPAFOV");
         appendf(c, cc, "%s%s=%g", o->barlow, "BARLOW");
-        if (o->camLens > 0)
-            appendf(c, cc, "%s%s=%g", o->camLens, "CAMLENS");
+        appendf(c, cc, "%s%s=%g", o->camLens, "CAMLENS");
         std::snprintf(c + std::strlen(c), cc - std::strlen(c), " CAMPOS=%s", o->camPos);
     }
     if (const SkyCards *sky = h.sky && h.sky->has ? h.sky : nullptr)

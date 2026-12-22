@@ -107,7 +107,7 @@ TEST(OpticsTest, EmptyConfigHasNoScaleAndNothingToUse)
     // The GET body is valid and says so: tel 0, no lists, nothing active, scale 0.
     char buf[1024];
     ASSERT_TRUE(opticsJson(o, 1.5, false, buf, sizeof(buf)));
-    EXPECT_NE(std::string(buf).find("\"name\":\"\",\"tel\":0,\"ap\":0,\"type\":\"mirror\",\"pitch\":1.4,\"lens\":3.6,\"mode\":\"\","
+    EXPECT_NE(std::string(buf).find("\"name\":\"\",\"tel\":0,\"ap\":0,\"type\":\"mirror\",\"pitch\":1.4,\"lens\":3.6,\"fap\":0,\"mode\":\"\","
                                     "\"camMode\":\"afocal\",\"eyes\":[],\"barlows\":[],\"presets\":[],\"active\":-1,"),
               std::string::npos)
         << buf;
@@ -523,7 +523,7 @@ TEST(OpticsTest, Json)
     char buf[4096];  // hw/Optics kMaxJson
     ASSERT_TRUE(opticsJson(kit(), 1.5, true, buf, sizeof(buf)));
     const std::string j = buf;
-    EXPECT_NE(j.find("{\"name\":\"76/700 Newtonian\",\"tel\":700,\"ap\":76,\"type\":\"mirror\",\"pitch\":1.4,\"lens\":3.6,"
+    EXPECT_NE(j.find("{\"name\":\"76/700 Newtonian\",\"tel\":700,\"ap\":76,\"type\":\"mirror\",\"pitch\":1.4,\"lens\":3.6,\"fap\":0,"
                      "\"mode\":\"afocal\",\"camMode\":\"afocal\",\"eyes\":[[25,50],[12.5,50],[8,50]],"
                      "\"barlows\":[2,3,0.5],\"presets\":[{\"e\":0,\"b\":-1,\"n\":\"\",\"pos\":\"eyepiece\",\"ffl\":0,\"scale\":2.865,"),
               std::string::npos)
@@ -781,6 +781,49 @@ TEST(OpticsTest, ScaleOfferRuleBounds)
     EXPECT_FALSE(opticsScaleNear(0, 1.0));
 }
 
+// m26: the finder's own aperture, one for every finder preset, becomes the finder's APTDIA (the CI needs one at the finder too).
+TEST(OpticsTest, FinderApertureIsItsAptdia)
+{
+    Optics o = kit();
+    ASSERT_EQ(apply(o, "{\"addPreset\":true,\"pe\":0,\"pb\":-1,\"pos\":\"finder\",\"ffl\":200}"), nullptr);
+    ASSERT_EQ(apply(o, "{\"preset\":3}"), nullptr);
+    FitsOptics f{};
+    opticsFits(o, f);
+    EXPECT_DOUBLE_EQ(f.aperture, 0);  // not set: no APTDIA card
+    EXPECT_STREQ(apply(o, "{\"fap\":10}"), "invalid");
+    EXPECT_STREQ(apply(o, "{\"fap\":1001}"), "invalid");
+    EXPECT_STREQ(apply(o, "{\"fap\":-5}"), "invalid");
+    EXPECT_EQ(o.finderAp, 0);
+    ASSERT_EQ(apply(o, "{\"fap\":50.4,\"lens\":4}"), nullptr);  // beside another camera value
+    EXPECT_EQ(o.finderAp, 50);
+    opticsFits(o, f);
+    EXPECT_DOUBLE_EQ(f.aperture, 50);
+    char buf[4096];
+    ASSERT_TRUE(opticsJson(o, 1.5, false, buf, sizeof(buf)));
+    EXPECT_NE(std::string(buf).find("\"lens\":4,\"fap\":50,"), std::string::npos) << buf;
+    ASSERT_EQ(apply(o, "{\"preset\":0}"), nullptr);
+    opticsFits(o, f);
+    EXPECT_DOUBLE_EQ(f.aperture, 76);  // an eyepiece preset: the telescope's own
+    ASSERT_EQ(apply(o, "{\"clear\":true}"), nullptr);
+    EXPECT_EQ(o.finderAp, 50);  // stays with the camera settings
+    ASSERT_EQ(apply(o, "{\"fap\":0}"), nullptr);  // back to not set
+    EXPECT_EQ(o.finderAp, 0);
+    o.finderAp = 19;
+    EXPECT_FALSE(opticsValid(o));
+}
+
+TEST(OpticsTest, MigratesTheOpt6WithoutAFinderAperture)
+{
+    Optics k   = kit();
+    k.finderAp = 0xFFFF;  // never in an OPT6 blob: the bytes were padding (any value)
+    Optics o{};
+    ASSERT_TRUE(opticsFromV6(k, o));
+    EXPECT_EQ(o.finderAp, 0);
+    EXPECT_EQ(std::memcmp(&o, &k, offsetof(Optics, finderAp)), 0);
+    k.nPresets = kOpticsMaxPresets + 1;  // not a valid copy: the caller keeps its own
+    EXPECT_FALSE(opticsFromV6(k, o));
+}
+
 TEST(OpticsTest, FinderFocalLengthReplacesTheTelescopes)
 {
     Optics o = kit();
@@ -804,7 +847,7 @@ TEST(OpticsTest, FinderFocalLengthReplacesTheTelescopes)
     FitsOptics f{};
     opticsFits(o, f);
     EXPECT_NEAR(f.focalLen, d.efl, 1e-12);
-    EXPECT_DOUBLE_EQ(f.aperture, 0);
+    EXPECT_DOUBLE_EQ(f.aperture, 0);  // the finder's aperture is not set yet: no APTDIA card
     EXPECT_STREQ(f.telescope, "finder 200 mm");
     EXPECT_NE(std::string(f.note).find("finder 200 mm"), std::string::npos) << f.note;
     // Back on the eyepiece it would duplicate preset 0: refused. Another one goes back, dropping its focal length.
@@ -950,7 +993,14 @@ TEST(OpticsTest, MigratesTheOpt5WithAMirror)
     Optics k = kit();
     k.type   = kTelRefractor;  // never in an OPT5 blob: the byte was padding (any value)
     OpticsV5 v;
-    std::memcpy(&v, &k, sizeof(v));
+    for (const uint16_t pad : {uint16_t{0xFFFF}, uint16_t{500}})  // ... and the two after it (finderAp, m26)
+    {
+        k.finderAp = pad;
+        std::memcpy(&v, &k, sizeof(v));
+        Optics o{};
+        ASSERT_TRUE(opticsFromV5(v, o)) << pad;
+        EXPECT_EQ(o.finderAp, 0) << pad;
+    }
     Optics o{};
     ASSERT_TRUE(opticsFromV5(v, o));
     EXPECT_EQ(o.type, kTelMirror);
@@ -963,6 +1013,7 @@ TEST(OpticsTest, MigratesTheOpt5WithAMirror)
     std::memcpy(&v4, &k, sizeof(v4));
     ASSERT_TRUE(opticsFromV4(v4, o));
     EXPECT_EQ(o.type, kTelMirror);
+    EXPECT_EQ(o.finderAp, 0);
 }
 
 TEST(OpticsTest, SiteByTheLocationSetting)

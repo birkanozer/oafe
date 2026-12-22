@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.24.0-beta.4] - 2026-12-22
+
+Gets the compare page ready for a shared image database; it is not open yet. Tested on the board: a session of five real
+frames, whose stack passes the Share check.
+
+### Added
+- **Gallery and Share on the compare page** (five languages): the Gallery lists shared images from the image repository
+  and opens them; Share checks a stack and, once contributions open, makes three files (FITS, JPEG, manifest) with the
+  location, time of day and optics note removed and the latitude rounded to 5 degrees, to send as a pull request. Both
+  stay closed ("The image database is not open yet") until the image repository is public. `pages/bench/index.json` is
+  gone.
+- **Finder aperture** in Settings > Optics > Camera (shown while a finder preset exists, five languages): images taken
+  with a finder preset now carry it as `APTDIA` (they had none). The stored optics layout is `OPT7`; an `OPT6` copy
+  loads with the aperture not set.
+
+### Changed
+- **FITS cards for a shared image database**: prime focus now writes `EYEPFL = 0` and `CAMLENS = 0` (none) instead of
+  leaving them out, and a light with no target writes `OBJECT = 'FIELD'`. The compare page and the phone page read both
+  as before (no eyepiece, no target); a target cannot be named `FIELD`. A test pins that location Off writes no site.
+
 ## [v0.24.0-beta.3] - 2026-12-22
 
 The phone page moves to HTTPS and builds the catalogs itself. Tested on the board with Chrome on a PC, not from a phone yet.

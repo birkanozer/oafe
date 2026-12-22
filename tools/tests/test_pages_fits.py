@@ -273,7 +273,9 @@ class ReadersTest(unittest.TestCase):
         for code, c in cases:
             with self.subTest(code=code, cards=[x[:30] for x in c]):
                 self.assertEqual(self.run_js("fits", fits(c, bytes(16)))["error"], code)
-        # no END: the header runs to the end of the file
+        # no END: cut short, or refused after 40 blocks however long the file is
+        self.assertEqual(self.run_js("fits", b"".join(cards()).ljust(41 * 2880))["error"], "header")
+        self.assertNotIn("error", self.run_js("fits", fits(cards() + [raw("COMMENT")] * 1400, b"\0" * 2880)))
         self.assertEqual(self.run_js("fits", b"".join(cards()).ljust(5760))["error"], "short")
         # a string BZERO/BSCALE is ignored, not turned into NaN pixels
         r = self.run_js("fits", fits(cards(BZERO=txt("BZERO", "abc"), BSCALE=txt("BSCALE", "x")), bytes([1, 2, 3, 4])))

@@ -250,6 +250,15 @@ gets an entry here, and a line there when a session could break it without knowi
 - 2026-12-22 The LCD's Adjust page selects first and moves after (m33, user): Axes (the knob walks the strip, no motor), Step
   (the knob sets the size), Move (the knob moves the axis); two clicks before the first move, so a touched knob never moves
   the mount; the options lose their Step row. Spec: `plans/m33-lcd-adjust/design.md`.
+- 2026-12-22 Shared image database (m26, user): a separate repo `openastrocam-images`, private until the user says it goes
+  public, CC BY-NC 4.0 plus a plain-words CLA (GitHub terms D.6 allow it). Contributions are pull requests only, from
+  the same GitHub account that accepted the CLA in the Share sheet; the page never uploads, it makes three files. The
+  credit may be a pen name; a name or photo is removed on request within 30 days, CC BY-NC itself cannot be taken back.
+  No lawyer was available: the texts come from the primary sources and are not legal advice. Private requests go
+  through GitHub's private vulnerability reporting, no e-mail address is published. Design: `plans/m26-image-db/design.md`.
+- 2026-12-22 The 2026-12-19 compare rule is narrowed (m26): the page still never uploads and never shows or copies the
+  site's location, but the Share export reads the latitude once in `pages/contrib.js`, rounds it to 5 degrees and drops
+  the exact value; no longitude, no time of day, no exact altitude leave the browser.
 - 2026-12-22 The catalogs (`stars.bin`, `stars.ids`, `objects.bin`) are built on the phone page or a PC, no longer on
   Iris (m29; changes 2026-12-06). Iris only takes the finished files.
 - 2026-12-22 The phone page moves to HTTPS (m32, user; reverses D1, D2 and 2026-12-07's "no HTTPS"): page, `/ws`, live

@@ -122,7 +122,10 @@ Phone and network
 - Guiding is automatic, with no Start button: a STOP ends it until tracking is on again, any other move pauses it.
 - STOP is docked on every page. The LCD's Adjust page moves by steps only; continuous jog is the phone's.
 - Own WiFi `OAC-Iris` / `oac12345` is a public default (D7); the page warns while it is in use.
-- The compare page never uploads a file and never shows or copies the site's location.
+- The compare page never uploads a file and never shows or copies the site's location; Share reads the latitude once
+  (`pages/contrib.js`) to round it to 5 degrees, and makes three files for a GitHub pull request (m26).
+- Shared images live in `openastrocam-images` (CC BY-NC 4.0, a CLA, pull requests only, never in this repo or a release);
+  the Gallery and Share stay closed (`SHARE_OPEN`) until that repo is public.
 - Dropped, do not add back: plane tracking, USB mass storage on Iris, astronomy-engine.
 
 Hardware and releases

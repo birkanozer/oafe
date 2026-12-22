@@ -88,11 +88,15 @@ function render() {
   // Step 1 and the camera.
   const val = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
   val("optName", o.name); val("optType", o.type || "mirror"); val("optTel", o.tel || ""); val("optAp", o.ap || "");
-  val("optLens", o.lens); val("optPitch", o.pitch); val("optMode", o.camMode); val("optWbR", o.wbR); val("optWbB", o.wbB); val("optLoc", o.location || "off");
+  val("optLens", o.lens); val("optFap", o.fap || ""); val("optPitch", o.pitch); val("optMode", o.camMode); val("optWbR", o.wbR); val("optWbB", o.wbB); val("optLoc", o.location || "off");
   // The camera cannot report its lens: afocal presets with the lens still at the default (core/Optics opticsDefaults
   // 3.6 mm, never unset) ask for it, since it goes into every image as CAMLENS (m18), until this page has saved the
   // camera form or applied a measured value (a flag in this browser's storage: Iris has no "unset" state).
   $("optLensAsk").hidden = prime() || o.lens !== 3.6 || !modePresets().length || lensSeen();
+  // The finder's aperture goes into every finder preset's images as APTDIA: asked while a finder preset exists (m26).
+  const fin = o.presets.some(finder);
+  $("optFapRow").hidden = !fin;
+  $("optFapAsk").hidden = !fin || o.fap > 0;
   // Step 2.
   const list = (ul, items, name, kind) => ul.replaceChildren(...items.map((v, i) => el("li", null,
     el("span", { class: "name" }, name(v)),
@@ -339,7 +343,7 @@ $("optCamForm").onsubmit = (e) => {
   e.preventDefault();
   lensOk();
   const v = (id) => num(+$(id).value, 3);
-  post({ lens: v("optLens"), pitch: v("optPitch"), wbR: v("optWbR"), wbB: v("optWbB") });
+  post({ lens: v("optLens"), fap: Math.round(+$("optFap").value) || 0, pitch: v("optPitch"), wbR: v("optWbR"), wbB: v("optWbB") });
 };
 // After a plate solve: set the camera lens so the derived scale matches the measured one (afocal only); the answer goes
 // to msg (the Align page's Advanced card).

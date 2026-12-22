@@ -74,13 +74,13 @@ frame line, then a `moon:` line (frames saved, skipped, sharpness min/median/max
 
 What the files say about themselves:
 
-- **FITS** (frames and stacks): date (UTC), exposure, gain, target (`OBJECT`), where the mount pointed at the start
-  (`OBJCTRA`, `OBJCTDEC`, J2000; only when a page showed the mount), the telescope and optics (`TELESCOP` with the telescope type, `APTDIA`,
+- **FITS** (frames and stacks): date (UTC), exposure, gain, target (`OBJECT`; `FIELD` when a light has no target), where the mount pointed at the start
+  (`OBJCTRA`, `OBJCTDEC`, J2000; only when a page showed the mount), the telescope and optics (`TELESCOP` with the telescope type, `APTDIA`, also the finder's own aperture at a finder preset,
   `FOCALLEN` the effective focal length, `XPIXSZ`, `PIXSCALE`) and, only as **Location in images** allows
   (Settings > Optics > Camera, Off by default), the site (`SITELAT`, `SITELONG`). The optics are also written as
-  separate values: `TELFOCAL` (the telescope's or finder's own focal length, mm), `EYEPFL` (eyepiece, mm; absent at prime
+  separate values: `TELFOCAL` (the telescope's or finder's own focal length, mm), `EYEPFL` (eyepiece, mm; `0` at prime
   focus), `EYEPAFOV` (its apparent field, deg, when known), `BARLOW` (factor, 1 = none), `CAMLENS` (the camera lens, mm,
-  afocal only) and `CAMPOS` (`eyepiece`, `finder` or `prime`). Light frames and stacks carry two header blocks (any
+  `0` at prime focus) and `CAMPOS` (`eyepiece`, `finder` or `prime`). Light frames and stacks carry two header blocks (any
   FITS reader handles that); master darks and dark runs stay one.
 - **Stacked JPEG**: the same in its EXIF block, which photo apps and galleries show: the date (UTC), exposure, ISO
   (100 x gain), focal length, the telescope as the camera make and the optics as the model, the target, stack count and
@@ -112,7 +112,7 @@ What the value needs, and what it means:
 - The numbers are a model until they have been checked under a clear sky; expect about 0.3 mag of error.
 - **Measure sky** (Camera page) measures the same way at the zenith, the value that compares across sites and nights ([Camera and Imaging](Camera-and-Imaging#measure-sky)). Each run is a line in the night's `SKY.txt`, listed on this page under **Zenith sky** inside the night.
 
-The cards, for programs that read them (the compare page, a future image database): `SKYMAG` (mag/arcsec²), `SKYZP` (the
+The cards, for programs that read them (the compare page, the [shared image database](Compare-Images#gallery-and-share)): `SKYMAG` (mag/arcsec²), `SKYZP` (the
 zero point, mag at 1 ADU/s for one 2x2 luminance cell and one frame's exposure), `SKYNSTAR`, `SKYRMS` (mag), `SKYALT`
 (the altitude of the field, whole degrees, only with **Location in images** set to Exact), `SKYALTB`
 (the altitude's 10-degree band, lower edge; the only altitude with Off, Fuzzy or Latitude only: a whole altitude with the

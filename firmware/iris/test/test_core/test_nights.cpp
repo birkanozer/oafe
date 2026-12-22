@@ -341,6 +341,16 @@ TEST(NightsTest, NtIsNotAUserTarget)
     EXPECT_FALSE(targetOk("NT"));  // the name's "no target"
     EXPECT_FALSE(targetOk("nt"));
     EXPECT_FALSE(targetOk("Nt"));
+    EXPECT_FALSE(targetOk("FIELD"));  // the OBJECT card's "no target" (m26)
+    EXPECT_FALSE(targetOk("Field"));
+    EXPECT_TRUE(targetOk("FIELDS"));
+    char t[kTargetMax + 1];
+    nameTarget("FIELD", t, sizeof(t));  // a re-stack reads the card back as no target
+    EXPECT_STREQ(t, "");
+    nameTarget("field", t, sizeof(t));
+    EXPECT_STREQ(t, "");
+    nameTarget("FIELD-2", t, sizeof(t));
+    EXPECT_STREQ(t, "FIELD-2");
     EXPECT_FALSE(targetOk("M 42"));
 }
 

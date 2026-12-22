@@ -319,11 +319,13 @@ const bodyOf = (c, count) => c.kind === "moon" ? moonBody(count) : ({ ...(c.kind
   ...(c.target ? { target: c.target } : {}), ...(nameOf(c.target) ? { name: nameOf(c.target) } : {}),
   // a ready-made session dithers by its frame count (over 20), not by the stored checkbox
   ...(count > 1 && (c.kind === "ready" ? count > 20 : dither.checked) ? { dither: true } : {}) });
-const ntTarget = (c) => (c.target || "").toUpperCase() === "NT"; // whatever the target came from
+// NT (the name's) and FIELD (the FITS card's) both mean "no target" and are no target name, whatever it came from
+const noTargetName = (s) => ["NT", "FIELD"].find((n) => (s || "").toUpperCase() === n);
 
 $("sesStart").onclick = async () => {
   const c = choice();
-  if (ntTarget(c)) return void ($("sesMsg").textContent = t("sesTargetNt"));
+  const reserved = noTargetName(c.target);
+  if (reserved) return void ($("sesMsg").textContent = t("sesTargetNt", reserved));
   darkNote = "";
   if (c.kind === "moon") return void (await startSession(bodyOf(c, c.count))); // no dark box, no dark advice
   if (c.kind !== "preset" && c.kind !== "ready") return void ((await startSession(bodyOf(c, c.count))) && keepLater({ advice: true }));
@@ -375,7 +377,7 @@ let shotRun = false;  // the last start was a single shot: its status never take
 $("camSave").onclick = async () => {
   const c = darks && choice();
   if (!c || shooting) return;
-  if (ntTarget(c)) return alertMsg(t("sesTargetNt"));
+  if (noTargetName(c.target)) return alertMsg(t("sesTargetNt", noTargetName(c.target)));
   darkNote = "";
   shooting = true;
   if (await startSession(bodyOf(c, 1))) shotRun = true;
@@ -406,7 +408,7 @@ $("sesAdvOk").onclick = () => {
   if (!(exp >= 0.01 && exp <= 26) || !Number.isInteger(count) || count < 1 || count > 999 ||
       !/^[A-Z0-9-]{0,16}$/.test(target))
     return void ($("sesAdvMsg").textContent = t("sesInvalid"));
-  if (target === "NT") return void ($("sesAdvMsg").textContent = t("sesTargetNt")); // NT names a session with no target
+  if (noTargetName(target)) return void ($("sesAdvMsg").textContent = t("sesTargetNt", noTargetName(target)));
   custom = { exp: Math.round(exp * 1000) / 1000, count, gain, target }; // ponytail: kept for this page visit only
   advClose();
   line();

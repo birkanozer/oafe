@@ -54,8 +54,13 @@ image there must be reproducible from the tag and carry nothing from the machine
 ## Steps
 
 1. Beta: on `dev`, set `OAC_IRIS_VERSION` in `firmware/iris/src/core/Version.hpp` to `X.Y.Z-beta.N`, commit and
-   push. Stable: on `dev`, set it to `X.Y.Z`, move the `CHANGELOG.md` [Unreleased] entries under `## [vX.Y.Z]`, commit,
-   push, wait for CI, then fast-forward `main` (`git push origin dev:main`).
+   push. The release that ships m26 (the image database) also sets `MIN_IRIS` in `pages/contrib.js` to its own version,
+   never higher: the Share sheet refuses stacks from an older Iris. Stable: on `dev`, set it to `X.Y.Z`, move the
+   `CHANGELOG.md` [Unreleased] entries under `## [vX.Y.Z]`, commit, push, wait for CI, then fast-forward `main`
+   (`git push origin dev:main`).
+   Once that commit is on GitHub's `dev`, set `tools/OAC_REF` in the `openastrocam-images` repo to it. Do the same after
+   every later push that changes `pages/contrib.js` (its `CLA_VERSION` too): the page is live at once, but the image
+   repo checks contributions with the pinned commit and can refuse new ones until the pin moves.
 2. Tag that commit (`vX.Y.Z-beta.N` on `dev`, `vX.Y.Z` on `main`) and push the tag. The release workflow starts; its
    build step fails at once when the tag and `Version.hpp` disagree.
 3. When the run is green: `.venv/Scripts/python.exe tools/sign_release.py release <tag> --upload` (Linux and macOS:

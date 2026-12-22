@@ -7,8 +7,9 @@ file. Slices and their order: `docs/architecture.md` §8.
 ## Incoming
 - (2026-12-22) The update check can name a version that is not published yet: GitHub's `releases.atom` lists a pushed tag
   before its release is out. Skip an entry without release files, or check the release first.
-- (bench 2026-12-22, once) After a USB flash of beta.2 Iris was off the network until the serial port was opened. Not seen
-  again, cause unknown.
+- (bench 2026-12-22, twice) After a USB flash in two esptool calls (`--after no-reset`, then `--before no-reset`) Iris stayed
+  silent until the serial port was opened; in one call (0xe000 and 0x10000 together) it came up in 6 s. Probably esptool's
+  helper still running, not the firmware: use one call in the docs and tools.
 - (2026-12-22, beta.3 review) The elevation on Status and Setup can belong to another site: it is this phone's own, and
   another phone may have set a new site since. Store the site with it and hide it when they differ.
 - (2026-12-22, beta.3 review) `sdkconfig.defaults`: the comment on the WiFi buffers does not say that cache TX buffers go
@@ -207,23 +208,19 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [x] t02 live view uses the RAW DMA reserve in place; HTTPS lends it (live view paused); fixed 2 KB SD bounce buffer;
   download cuts logged; review fixes (re-stack wait, catalog gates, crypto warm-up, settings during a pause, autofocus
   stops a catalog build). Bench: cards, shots, 5 forced update checks, 10/10 downloads idle and in a session.
-### m26-image-db — a shared image database in its own public repo, browsed on the Pages site · status: planned, not before the week of 2026-12-28 (user) · est. 2 d
-- Notes: starts after m28 (names and card keys). Repo `birkanozer/openastrocam-images`, private at first, public later
-  (user); the Gallery needs it public. The design in `plans/m26-image-db/` replaces the older notes below.
-- [ ] t01 the image repo: layout, licence, contribution guidelines with the required values (user decides the list)
-- [ ] t02 intake validator (CI in the image repo): rejects a file missing a required value, out of range, or carrying
-  exact coordinates; checks presence, range and consistency only (it cannot prove the device wrote them)
-- [ ] t03 `pages/compare`: contribution export (latitude rounded, no longitude, GPS stripped before the file leaves the browser)
-- [ ] t04 Pages gallery: index from the image repo, match by rig (latitude band, camera, telescope, eyepiece, Barlow,
-  temperature, sky brightness), opens images in the m16 viewer (`addImage`)
-- [ ] t05 five languages, wiki, CONTRIBUTING in the image repo
-- Notes: user 2026-12-19. Benchmark across similar rigs, show users what to expect, derive better settings later.
-  - Export rule (m18 design): `SKYALT`/`SKYALTB` re-binned or stripped, compare sky values only with the same `SKYMETH`.
-  Contributions by e-mail or GitHub PR for now. Images in a separate public repo from the start (never in this repo's
-  history). Depends on m16 and m18 (sky brightness computed on the device, written to FITS and EXIF). Latitude rounded,
-  no longitude (Iris's location setting already has off / fuzzy / lat / exact: `core/Optics opticsSite`).
-  - Ask at start: the required values, the repo name and licence (CC BY 4.0 proposed), permission to create the repo,
-    FITS or JPEG plus metadata only (GitHub size limits).
+### m26-image-db — a shared image database in its own repo, browsed on the Pages site · status: built on `feature/m26-image-db`, review and gate next, then waits for the repo going public ([design](plans/m26-image-db/design.md), [plan](plans/m26-image-db/plan.md)) · est. 4.5 h elapsed + gate
+- Notes: repo `birkanozer/openastrocam-images`, private until the user says it goes public (user). CC BY-NC 4.0 and a CLA;
+  pull requests only; no lawyer step (user 2026-12-22, texts settled in the design). Gallery and Share stay closed
+  (`SHARE_OPEN` false) until then.
+- [x] t00 Iris writes the cards the database needs (`APTDIA`, `EYEPFL`/`CAMLENS` = 0, `OBJECT` = FIELD)
+- [x] t01 `pages/contrib.js`: the export check and the three files
+- [x] t02-t03 the image repo: layout, validator, workflows (pinned `OAC_REF`)
+- [x] t04 Share sheet; t05 Gallery, index reader, benchmark matches
+- [x] t06 docs
+- [ ] review, full gate, squash to `dev`, beta tag; re-pin `OAC_REF` in the image repo to the `dev` commit
+- [ ] t07 when the repo is public: turn on Pages and the `main` ruleset (PRs only, `validate` required), the seed
+  contribution, a PR from a non-collaborator account, then `SHARE_OPEN` true and README "open for contributions"
+- [ ] Not tested yet: Safari and Firefox (three downloads in a row), a real Iris stack through Share, the live index
 
 ### m28-project-name — rename the project to OpenAstroCam (OAC), Link to Iris, Drive to Motus · status: active, v0.24.0-beta.1 · est. 2-4 h + bench
 - [x] t01 folders, shared libraries, `OAC_*` macros
