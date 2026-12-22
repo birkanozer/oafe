@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.24.0-beta.2] - 2026-12-22
+
+Fixes the camera going missing after Iris was online, which v0.24.0-beta.1 can show at every start. Tested on the board:
+Iris (camera, sessions, 5 restarts, memory) and small RA, DEC, AZ and ALT moves with STOP from the phone page. Not yet
+tested: the new LCD Adjust page.
+
 ### Added
 - **Telescope type** in Settings > Optics > Telescope: mirror (Newtonian, the default), refractor or mirror with a
   corrector (SCT, Maksutov), in five languages with a help line. The `TELESCOP` card and the stack JPEG's EXIF Make now

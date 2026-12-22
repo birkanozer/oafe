@@ -285,9 +285,10 @@ file. Slices and their order: `docs/architecture.md` §8.
   select first, then the step size, then the move.
 
 ## Fixes
-- [ ] **Camera lost after an HTTPS session (2026-12-22, since v0.22.0 or earlier):** with a page connected while Iris checks
-  for updates (about 15 s after boot) or builds a catalog, the RAW DMA reserve does not come back and the camera stays
-  "not ready (reserve)" until a reboot. In work with m32 t04.
+- [ ] **Live view drops now and then (2026-12-22, older than v0.24):** 3 to 4 drops in 4 minutes on a strong signal, each at
+  the 2 s limit for one frame. Seen again after the memory work; look at it with the live view on the page's port (m32 t07).
+- [ ] **AZ and ALT show IDLE a moment before their last position (2026-12-22):** the Adjust page shows the old value for up
+  to about a second. (trivial)
 - [ ] **Card folder message keeps the old language:** Settings > SD card, "This folder is empty" stays in the previous
   language after a language change. (trivial)
 - [ ] (m29 spike, 2026-12-22) Unknown star colour is stored as -32767, but the reader takes only -32768 as unknown:
