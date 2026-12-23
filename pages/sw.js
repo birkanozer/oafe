@@ -5,7 +5,7 @@ const CACHE = "oac-pages-1";
 const TEXT = ["text.js", "lang/en.js", "lang/tr.js", "lang/de.js", "lang/fr.js", "lang/es.js"];
 const COMPARE = ["compare.html", "compare.js", "compare.worker.js", "fits.js", "exif.js", "imgcore.js", "labels.js",
   "store.js", "bench.js", "measure.js", "record.js", "contrib.js", "rig.js", "reach.js", "pages.css", "alert.js"];
-const FILES = [...TEXT, "calc.html", "calc.js", "explain.html", "explain.js", "reach.js", "rig.js", "pages.css", "ngc.json",
+const FILES = [...TEXT, "calc.html", "calc.js", "tonight.js", "explain.html", "explain.js", "reach.js", "rig.js", "pages.css", "ngc.json",
   "compare.html", "compare.js", "compare.worker.js", "fits.js", "exif.js", "imgcore.js", "labels.js", "store.js", "bench.js", "measure.js", "record.js", "contrib.js", "alert.js"];
 self.addEventListener("install", (e) => {
   // the text must be cached; a missing compare file must not break the install

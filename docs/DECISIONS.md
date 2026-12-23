@@ -273,3 +273,7 @@ gets an entry here, and a line there when a session could break it without knowi
   belt test by hand: no text orders a belt change after one run, the run after Align is off by default. The guiding watch has no
   DEC rule (it found 1 of 20 simulated nights). The tracking catch-up after a move stays one block: in pieces the mount read
   Idle and Iris took it for a STOP. Spec: `plans/m20-mount-check/`.
+- 2026-12-23 Reach model, nebulae (m35, user): no brightness per object by hand; only a ready data set could give the bright parts of
+  nebulae, and none is at hand. A nebula out of reach or without a usable brightness is "worth trying" on the Pages site, after the
+  reached objects and never in their counts. A cluster with nebulosity (OpenNGC `Cl+N`) counts as an open cluster, M 42 apart; a
+  nebula other than a planetary under 16 mag/arcsec2 as a whole (an assumption) has no usable brightness. Spec: `plans/m35-pages-calc/design.md`.

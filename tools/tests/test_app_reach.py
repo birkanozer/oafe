@@ -146,6 +146,10 @@ process.stdout.write(JSON.stringify(out));
 EXTRA = [
     make_objects.row("NGC0090", "Neb", "06:00:00.00", "+20:00:00.0", "8.00", "", "9.50", minax="4.00"),
     make_objects.row("NGC0091", "GCl", "16:40:00.00", "+36:30:00.0", "20.00", "6.10", "5.80", "013"),
+    # a cluster with nebulosity (M 42, a nebula, is in FIXTURE), a nebula and a planetary as bright as a star
+    make_objects.row("NGC0093", "Cl+N", "06:30:00.00", "+05:00:00.0", "10.00", "", "5.00"),
+    make_objects.row("NGC0094", "RfN", "05:06:00.00", "+30:00:00.0", "2.00", "", "5.00"),
+    make_objects.row("NGC0095", "PN", "05:06:00.00", "+31:00:00.0", "2.00", "", "5.00"),
 ]
 
 
@@ -416,6 +420,8 @@ class ReachPlan(unittest.TestCase):
                         self.assertAlmostEqual(g[k], w[k], delta=0.01, msg=k)
                 if w["a"]:
                     self.assertAlmostEqual(g["maj"], w["a"], delta=0.051)  # 0.1 arcmin
+        kind = {g["id"]: (g["group"], g["sb"] is None) for g in got["objs"]}
+        self.assertEqual([kind["NGC %d" % n] for n in (42, 93, 94, 95)], [(1, True), (3, False), (1, True), (1, False)])
 
     def test_load_v1(self):
         self.need_files()

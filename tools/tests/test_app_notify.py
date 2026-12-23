@@ -17,7 +17,7 @@ STUBS = {  # what jobs.js and ses.js import besides ui.js and text.js
     "prime.js": {"watching": "false"},
     "catalog.js": {"commonName": '""'},
     "images.js": {"openView": "{}", "savesByShare": "false"},
-    "point.js": {"planFor": "null", "HINT": "{}"},
+    "point.js": {"planFor": "null", "HINT": "{}", "dur": '"9 min"'},
     "reachplan.js": {n: "[]" for n in ("PLAN", "pairsOf", "fitsCard", "haveOf")},
 }
 DRIVER = """
@@ -138,6 +138,12 @@ await job("skyTestAsDark", "dark", DARKS, { state: "done", made: 2, skipped: 0 }
 const bench = (state, error) => ({ state, error, id: "BENCH-NPS1_10s_x2_n10_20261220213000" });
 await job("skyTestSession", "light", SES, bench("exposing"), bench("done"));
 await job("skyTestStackAgain", "restack", SES, bench("stacking"), bench("failed", "space"));
+const { longOk } = await import("./ses.js");
+out.long = [longOk({ count: 200, exp: 26 }) === true];
+const asked = longOk({ count: 201, exp: 26 });
+out.long.push(byId("ask").hidden, byId("askText").textContent.startsWith("201 frames"), byId("askText").textContent.includes("0.5 GB"));
+byId("askNo").onclick();
+out.long.push(await asked);
 console.log(JSON.stringify(out));
 """
 
@@ -171,6 +177,10 @@ class Notify(unittest.TestCase):
         self.assertEqual(self.out["one"], ["a: no -"])
         self.assertEqual(self.out["replaced"], ["a: yes +", "b: x -"])
         self.assertEqual(self.out["cleared"], ["b: x -"])
+
+    def test_long_session_asks_over_200_frames(self):
+        self.assertEqual(self.out["long"][:4], [True, False, True, True])
+        self.assertFalse(self.out["long"][4] is True)  # Cancel: nothing starts
 
     def test_three_failures_and_a_success(self):
         self.assertEqual(self.out["three"], ["d: 4 +", "c: 3 -", "b: 2 -", "a: 1 -"])

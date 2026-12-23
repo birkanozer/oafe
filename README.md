@@ -67,8 +67,8 @@ Everything else lives in the [wiki](https://github.com/birkanozer/openastrocam/w
 
 Web pages ([home](https://birkanozer.github.io/openastrocam/); GitHub Pages, no install, any phone or computer):
 
-- [Imaging calculator](https://birkanozer.github.io/openastrocam/calc.html): what your telescope, eyepieces, Barlows and camera
-  can reach from your site, tonight and over the year, and a session planner with the Moon.
+- [Imaging calculator](https://birkanozer.github.io/openastrocam/calc.html): what you can shoot tonight from where you are,
+  how long each object takes and what you get, with the Moon; your setups side by side and the coming year.
 - [Imaging explainer](https://birkanozer.github.io/openastrocam/explain.html): surface brightness, exit pupil, read noise,
   throughput, the sky, the Moon and sky-glow removal, in plain words, worked out for your own rig.
 - [Image compare](https://birkanozer.github.io/openastrocam/compare.html): FITS and JPEG files from Iris (or FITS from any

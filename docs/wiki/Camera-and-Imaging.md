@@ -108,40 +108,55 @@ A fresh Iris has none of this set up: no telescope, eyepieces, Barlows or preset
 exist the pixel scale is unknown: plate solving and polar alignment refuse to start ("set up the telescope and a preset
 in Settings > Optics first"), FITS files get no optics cards, and guiding runs on its own calibration's scale.
 
-What a setup can show before you buy or set it up: the **imaging calculator** on the project's GitHub Pages site
-(<https://birkanozer.github.io/openastrocam/calc.html>, also linked at the top of Settings > Optics; it needs internet).
-To compare your own images there is a second Pages tool, [Compare Images](Compare-Images). A button that cannot do its
-job (a field out of range, no location) says why in a box that drops from the top and stays until you close it or try
-again.
+What you can shoot on a night, and what a setup can show before you buy it: the **imaging calculator** on the project's
+GitHub Pages site (<https://birkanozer.github.io/openastrocam/calc.html>, also linked at the top of Settings > Optics; it
+needs internet). To compare your own images there is a second Pages tool, [Compare Images](Compare-Images). A button that
+cannot do its job (a field out of range, no location) says why in a box that drops from the top and stays until you close
+it or try again. From top to bottom:
 
-- **Your rig**: telescope; each eyepiece with its own apparent field (and an optional name, so two 10 mm eyepieces
-  with different fields both count); Barlows and reducers ("none" is always in the table); a **camera** profile (the
-  OV5640 module of Iris by default, or Custom: lens, pixel size and count, read noise, throughput, bits, longest
-  frame, binning); the **sky** as a Bortle class 1-9 (with its SQM value) or your own sky brightness value.
-- **Throughput** (the share of the light that becomes signal: optics, colour filter and sensor) is an editable field,
-  25 % for the OV5640: an estimate until a calibrated sky session measures it.
-- **Plan for this date**: the night the counts, the object list and the session planner use, and the start of the
-  year scan. Today by default (**Today** puts it back); any date, past or future; kept until the browser tab closes.
-- Per eyepiece x Barlow it shows the field, the pixel scale, the light kept behind the eyepiece and how many galaxies,
-  nebulae and clusters are within reach on the planned night and over the coming year, **with the Moon**: an object's
-  frames are taken under the Moon's light averaged over the time it is up in the dark, so a full-Moon night reaches
-  fewer objects; the year counts an object on any of 53 weekly nights it fits under that night's Moon. The night line
-  gives the Moon's lit share and the dark hours without it. Then a searchable object list with frame counts for
-  faint / clear / good results (without the Moon), the sky with the Moon on the planned night and the best night of the
-  year for that object.
-- **The coming year**: one row per month with its darkest night (the most dark hours without the Moon, checked every
-  night), the Moon's lit share, the dark hours without the Moon and the most objects the picked eyepiece x Barlow
-  reaches on one of the month's scanned nights. Tap a month to plan that night.
-- **Session planner**: tap an object in the list, set the start time (this device's clock), the frame length (up to
-  the camera's longest, 26 s on Iris) and the frame count. It shows the target's altitude, the Moon's altitude and
-  the sky brightness through the session, the SNR per frame and for the stack, the total time, and marks the frames
-  that are not worth it (target under 30°, twilight, or a Moon that halves what a frame adds). The Moon follows the
+- **Place and night**: **Use my location**, or type latitude and longitude; the night is today's by default (**Today** puts
+  it back), any date works, past or future, and is kept until the browser tab closes.
+- **Your setup** is one line; tap it to change it. Until you do, it is a 76/700 telescope with 25, 12.5 and 8 mm
+  eyepieces, 0.5×, 2× and 3× Barlows, the OV5640 camera of Iris and a suburban sky.
+  - Telescope: aperture, focal length, type. Each eyepiece: its focal length; under **Details** its apparent field (a
+    new one starts at an assumed 52°, and says so) and an optional name.
+  - Barlows and reducers: tap 0.5×, 2× or 3×, or type others (0.2 to 6). "No Barlow" is always counted.
+  - Camera: the OV5640 or Custom; its lens, pixels, read noise, throughput, bits, longest frame and binning are under
+    **Advanced**. Throughput (the share of the light that becomes signal) is 25 % for the OV5640, an estimate until a
+    calibrated sky session measures it.
+  - Sky: a Bortle class 1-9 (with its SQM value) or your own sky brightness value.
+- **What can I shoot this night?** lists the objects that stand above 30° in full darkness long enough for a clear picture
+  in that one night, with the Moon's light averaged over the time each is up in the dark. The eyepiece and Barlow that
+  reach the most objects are picked at first; your own pick stays. Each row gives the object, its type, the total time
+  for a clear picture and the hours it is up in the dark. The **order** is easiest first (least time, then brightest),
+  brightest first or longest up first. An open cluster needs one frame: it is judged by its stars, so clusters lead the
+  easiest-first list. A cluster with a nebula (NGC 2264) is one of them, because the catalog has only its stars' light; M 42
+  stays a nebula. After everything in reach come the nebulae marked **worth trying**: the catalog gives one average
+  brightness for a whole nebula, or none it can use, and the setup does not reach that average in that night, but the bright
+  parts may still show (M 42 is the best known). They are listed brightest first and are not in the counts. The buttons above the list keep one type: **All**, **Nebulae**,
+  **Galaxies** or **Clusters** (globular and open), each with its count for that night and setup; they apply to a search too. The first 100 are shown. **Search** finds any object by name, also one that does not fit that night
+  (the row says why), and works without a location (then without the Moon).
+- **What do I get if I shoot this?** opens when you tap an object: the frames for a faint, clear and good result, the
+  best night of the coming year, and a session you can change: start time (this device's clock; at first the
+  first stretch above 30° in the dark that is long enough for the frames, else the longest one), frame length (up to the
+  camera's longest, 26 s on Iris) and frames (at first what a clear result needs, 999 at most). It says how long the session takes, when it ends, the result, and how
+  many frames are hardly worth it (object under 30°, twilight, or a Moon that halves what a frame adds). **Details** has the
+  altitude, the Moon's altitude, the sky brightness and the signal-to-noise per quarter hour. The Moon follows the
   published model of Krisciunas & Schaefer (1991): its phase, its altitude, its distance from the target and the
-  target's altitude.
+  target's altitude. The time counts the object's average brightness. When the whole is out of reach, a galaxy of
+  magnitude 12 or brighter is judged by its bright core, and the page says so ("core only"). A nebula worth trying gets a
+  short session to start with (20 of the longest frames) and no promised result. The camera's overexposure is not in the
+  model: a long frame may burn out a bright centre.
+- **Compare setups** (closed at first): per eyepiece and Barlow the field, the pixel scale, the light kept behind the
+  eyepiece and how many galaxies, nebulae and clusters are in reach on that night and on at least one of 53 weekly
+  nights of the coming year, each with its own Moon. Tap a row to use that setup.
+- **The coming year** (closed at first): one row per month with its darkest night (the most dark hours without the Moon,
+  checked every night), the Moon's lit share, the dark hours without the Moon and the most objects the picked eyepiece
+  and Barlow reach on one of the month's scanned nights. Tap a month to plan that night.
 
 All numbers are estimates until a calibrated sky session measures the camera. The explainer page
-(<https://birkanozer.github.io/openastrocam/explain.html>) says why in plain words, worked out for the eyepiece, Barlow,
-telescope and camera you pick at its top (the same rig as the calculator): surface brightness, pixel scale, field,
+(<https://birkanozer.github.io/openastrocam/explain.html>) says why in plain words, worked out for the setup you gave the
+calculator and the eyepiece and Barlow you pick at its top: surface brightness, pixel scale, field,
 exit pupil, read noise, throughput, gain, darks, how to pick your sky (the Bortle class by eye; later Iris
 measures it from its own frames), the Moon, and why removing sky glow (background extraction,
 also done by Iris's stack) takes away its level and gradient but not its noise, so a bright sky still needs more
@@ -260,6 +275,8 @@ as FITS and stacks them (aligned on the stars) when the last one is in. Live vie
 it runs and until its stack is done. Timing: the first frame comes about **2 minutes after Start** (RAW setup, then the 60 s the sensor settles);
 then each frame takes its exposure, because its save and calibration (about 4.7 s with a master dark, 3 s without)
 overlap the next frame; at shorter exposures they set the pace. The stack then takes about 50 s plus 5 s per frame.
+Over 200 frames, Start first shows the shooting time, the stacking time and the card space, and asks. A session holds 999
+frames at most: four times the frames make the picture only twice as clean, so a few hundred is plenty for most targets.
 
 **Last stack** (its own card): the last finished session's folder on the card, the stack picture (in colour, full size,
 scaled to the screen) and **Stack JPEG**, **Stack FITS** and **session.txt** under it (downloads at full size). Every

@@ -2,7 +2,7 @@
 // GET /api/objects?raw=1 (objects.bin v2, untrusted card bytes), the preset as the model's rig, the objects it can
 // reach (reach.js: the byte copy of pages/reach.js, the model and its constants K / CAMERAS), the nights they are up in
 // the dark, and for each a Frame preset and a ready-made session. Every result is an estimate (± PLAN.label mag).
-import { K, CAMERAS, OCL, optics, frames, snr1, neededFrames, presetSb, darkMinutes, bestNight, skyAt } from "./reach.js";
+import { K, CAMERAS, NEB, OCL, optics, frames, snr1, neededFrames, presetSb, darkMinutes, bestNight, skyAt } from "./reach.js";
 
 // The app's own values (the model's stay in reach.js): read noise (e-) per gain, assumed equal until the sky night
 // (m21) measures it; ses.js's session time (a frame takes at least frameFloorS, the stack stackS + stackFrameS a frame,
@@ -20,14 +20,15 @@ export const PLAN = {
 export const TYPES = ["Other", "*", "**", "*Ass", "OCl", "GCl", "Cl+N", "G", "GPair", "GTrpl", "GGroup", "PN", "HII",
   "DrkN", "EmN", "Neb", "RfN", "SNR", "Nova", "NonEx", "Dup"];
 export const GROUP_OF = { G: 0, GPair: 0, GTrpl: 0, GGroup: 0, PN: 1, HII: 1, EmN: 1, Neb: 1, RfN: 1, SNR: 1,
-  "Cl+N": 1, GCl: 2, OCl: 3, "*Ass": 3 };
+  GCl: 2, OCl: 3, "*Ass": 3, "Cl+N": 3 };
 const NO_MAG = 32767, MAX_OBJECTS = 100000, ID_MAX = 23;
 
 // objects.bin (core/Objects.hpp has the layout) -> {ver, objs} | {err: "head" | "version" | "record"}. Every bound is
 // checked as core/Objects checkHead and the record walk do; any bad record refuses the whole file. Version 1 has no
 // surface brightness: {ver: 1, objs: []} (search only). objs: the model's four groups only (a Dup row is none), each
 // {id, names, type, m, ra, dec (deg), mag, maj, min (arcmin), sb (mag/arcsec2), group}; null = none. A missing sb comes from
-// the magnitude and the axes as reach_estimate.py load() does.
+// the magnitude and the axes, M 42 (Cl+N) stays a nebula and a nebula under K.starSb has no sb (its star's light), as reach_estimate.py
+// load() does.
 export function parseObjects(buf) {
   if (!(buf instanceof ArrayBuffer) || buf.byteLength < 40) return { err: "head" };
   const u = new Uint8Array(buf), v = new DataView(buf), len = buf.byteLength;
@@ -47,14 +48,16 @@ export function parseObjects(buf) {
     const id = at + fixed, idn = u.subarray(id, end).indexOf(0);
     if (ra >= 8640000 || Math.abs(dec) > 3240000 || type >= TYPES.length || m > 110 || idn < 1 || idn > ID_MAX ||
       u.subarray(id + idn + 1, end).indexOf(0) >= 0) return { err: "record" };
-    const group = GROUP_OF[TYPES[type]];
+    let group = GROUP_OF[TYPES[type]];
     if (group !== undefined) {
+      if (m === 42) group = NEB; // Cl+N, but known for its nebula
       const mag = v.getInt16(at + 9, true), maj = v.getUint16(at + 11, true), mn = v.getUint16(at + 13, true);
       const sb = v.getInt16(at + 15, true);
       const o = { id: txt(id, id + idn), names: txt(id + idn + 1, end).split(",").map((s) => s.trim()).filter(Boolean),
         type: TYPES[type], m, ra: ra / 24000, dec: dec / 36000, mag: mag === NO_MAG ? null : mag / 100, maj: maj ? maj / 10 : null,
         min: mn ? mn / 10 : null, sb: sb === NO_MAG ? null : sb / 100, group };
       if (o.sb == null && o.mag != null && o.maj) o.sb = o.mag + 2.5 * Math.log10(Math.PI / 4 * o.maj * (o.min || o.maj) * 3600);
+      if (group === NEB && o.type !== "PN" && o.sb != null && o.sb < K.starSb) o.sb = null; // its star's light
       objs.push(o);
     }
     at = end;

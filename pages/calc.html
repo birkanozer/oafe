@@ -1,8 +1,9 @@
 <!doctype html>
-<!-- OpenAstroCam imaging calculator (Pages): which objects each eyepiece x Barlow can show from a site, and the frames each
-     needs, with the Moon, for a planned date and the year after it; a session planner; the model is pages/reach.js (= firmware/iris/tools/reach_estimate.py), the rig form
-     pages/rig.js (shared with explain.html), the objects ngc.json (OpenNGC, built
-     by .github/workflows/pages.yml). Static, no server: nothing typed here leaves the browser. -->
+<!-- OpenAstroCam imaging calculator (Pages): what can be shot from a site on a night, and what a session on one object
+     gives, with the Moon; then the setups side by side and the year after that night. The model is pages/reach.js (=
+     firmware/iris/tools/reach_estimate.py), the setup form pages/rig.js (the explainer reads the same setup), the list's
+     logic pages/tonight.js, the objects ngc.json (OpenNGC, built by .github/workflows/pages.yml). Static, no server:
+     nothing typed here leaves the browser. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -20,61 +21,89 @@
   <label><span data-t="langPick"></span> <select id="lang"></select></label>
 </header>
 <main>
-  <p class="dim" data-t="assume"></p>
   <form id="f" autocomplete="off" novalidate>
-    <div id="rig"></div>
-    <fieldset><legend data-t="fSite"></legend><div class="grid">
+    <fieldset><legend data-t="fSite"></legend>
+    <p><button id="gps" type="button" data-t="gps"></button> <span id="gpsMsg" class="dim" role="status"></span></p>
+    <div class="grid">
       <label><span data-t="lat"></span><input id="lat" type="number" min="-90" max="90" step="any" inputmode="decimal"></label>
       <label><span data-t="lon"></span><input id="lon" type="number" min="-180" max="180" step="any" inputmode="decimal"></label>
-    </div>
-    <p><button id="gps" type="button" data-t="gps"></button> <span id="gpsMsg" class="dim" role="status"></span></p>
-    </fieldset>
-    <fieldset><legend data-t="fDate"></legend><div class="grid">
       <label><span data-t="date"></span><input id="date" type="date" required></label>
     </div>
-    <p><button id="today" type="button" data-t="today"></button></p>
+    <p><button type="submit" data-t="calc"></button> <button id="today" type="button" data-t="today"></button></p>
     <p class="dim" data-t="dateNote"></p>
     </fieldset>
-    <p><button type="submit" data-t="calc"></button> <button id="reset" type="button" data-t="reset"></button></p>
+    <details id="rig">
+      <summary><b data-t="rigH"></b> <span id="rigSum"></span> <u data-t="rigChange"></u></summary>
+      <div id="rigForm"></div>
+      <p><button id="reset" type="button" data-t="reset"></button></p>
+    </details>
+    <p id="skyMeas" hidden></p>
   </form>
   <p id="msg" role="status"></p>
 
-  <section id="out" hidden>
+  <div id="out" hidden>
+    <h2 id="listH" tabindex="-1" data-t="listH"></h2>
     <p id="night"></p>
-    <div class="scroll"><table id="combos"></table></div>
-    <p class="dim" data-t="cellHint"></p>
-
-    <div id="yearBox" hidden>
-    <h2 data-t="yearH"></h2>
-    <p id="yearInfo" class="dim"></p>
-    <div class="scroll"><table id="yearT"></table></div>
-    </div>
-
-    <h2 data-t="listH"></h2>
+    <section id="listBox" aria-labelledby="listH">
+    <p id="listWhat" class="dim" data-t="listWhat"></p>
     <div class="grid">
-      <label><span data-t="listCombo"></span><select id="combo"></select></label>
+      <label><span data-t="thCombo"></span><select id="combo"></select></label>
+      <label><span data-t="order"></span><select id="order">
+        <option value="easy" data-t="orderEasy"></option>
+        <option value="mag" data-t="orderMag"></option>
+        <option value="up" data-t="orderUp"></option></select></label>
       <label><span data-t="search"></span><input id="q" type="search" data-ph="searchPh"></label>
     </div>
-    <label><input id="only" type="checkbox" checked> <span data-t="onlyTonight"></span></label>
-    <p id="listInfo" class="dim"></p>
+    <div class="toggles" id="kinds" role="group" aria-labelledby="kindH">
+      <span id="kindH" class="dim" data-t="thType"></span>
+      <button type="button" data-kind="all" aria-pressed="true"></button>
+      <button type="button" data-kind="neb" aria-pressed="false"></button>
+      <button type="button" data-kind="gal" aria-pressed="false"></button>
+      <button type="button" data-kind="clu" aria-pressed="false"></button>
+    </div>
+    <p id="listInfo" role="status"></p>
     <div class="scroll"><table id="list"></table></div>
+    </section>
 
-    <div id="planner">
-    <h2 data-t="planH"></h2>
+    <section id="planner" aria-labelledby="planH" hidden>
+    <h2 id="planH" tabindex="-1" data-t="planH"></h2>
     <p id="planTarget"></p>
+    <p id="planTry" data-t="tryWhy" hidden></p>
+    <ul id="facts"></ul>
+    <p class="dim" id="factsNote" data-t="factsNote"></p>
+    <p class="dim" id="factsBig" data-t="exExNote"></p>
+    <p id="planBest"></p>
+    <div id="planForm">
     <div class="grid">
-      <label><span data-t="planStart"></span><input id="t0" type="time" value="22:00" required></label>
+      <label><span data-t="planStart"></span><input id="t0" type="time" required></label>
       <label><span data-t="planExp"></span><input id="pexp" type="number" min="1" step="any" inputmode="decimal" required></label>
-      <label><span data-t="planN"></span><input id="pn" type="number" min="1" max="999" step="1" inputmode="numeric" value="100" required></label>
+      <label><span data-t="planN"></span><input id="pn" type="number" min="1" max="999" step="1" inputmode="numeric" required></label>
     </div>
     <p><button id="plan" type="button" data-t="planGo"></button></p>
-    <p id="planMsg" role="status"></p>
-    <div class="scroll"><table id="planT"></table></div>
-    <p class="dim" data-t="planNote"></p>
     </div>
-  </section>
+    <p id="planMsg" role="status"></p>
+    <details id="planMore" hidden>
+      <summary data-t="details"></summary>
+      <p id="planSnr"></p>
+      <div class="scroll"><table id="planT"></table></div>
+      <p class="dim" data-t="planNote"></p>
+    </details>
+    </section>
+
+    <details>
+      <summary data-t="cmpSetups"></summary>
+      <div class="scroll"><table id="combos"></table></div>
+      <p id="cellHint" class="dim" data-t="cellHint"></p>
+    </details>
+    <details id="yearBox" hidden>
+      <summary data-t="yearH"></summary>
+      <p id="yearInfo" class="dim"></p>
+      <div class="scroll"><table id="yearT"></table></div>
+    </details>
+  </div>
 
   <h2 data-t="assumedH"></h2>
+  <p class="dim" data-t="assume"></p>
   <p class="dim" id="assumed"></p>
   <p class="dim"><span data-t="credit"></span>
     <a href="https://github.com/mattiaverga/OpenNGC">OpenNGC</a> ·

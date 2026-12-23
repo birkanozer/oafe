@@ -26,7 +26,9 @@ Model:
   down: then the moonless count); "this year" = on at least one of the nights scanned (one a week from the date, each
   with its own Moon; one night's run, no multi-night stacking yet)
   galaxies: OpenNGC SurfBr is the mean over the whole disc; the core is taken as 2.5 mag brighter (a guess), counted
-  for galaxies of total mag 12 or brighter; open clusters by total mag <= 11 (their stars, not surface brightness)
+  for galaxies of total mag 12 or brighter; open clusters by total mag <= 11 (their stars, not surface brightness);
+  a cluster with nebulosity (Cl+N) is one of them, its catalog magnitude is its stars' (M 42 alone stays a nebula)
+  a nebula, planetaries apart, brighter as a whole than STAR_SB (a guess) carries its star's light: no surface brightness
 """
 import argparse, csv, datetime as dt, math, os
 
@@ -36,10 +38,11 @@ TYPE = 'mirror'  # 'refractor': its full area, no central obstruction (a catadio
 NOISE_E, SKY, LENS_PUPIL, AFOV = 13.0, 20.5, 1.4, 50.0
 EXP, MAX_FRAMES, MIN_ALT, SUN_ALT, STEP_MIN = 26.0, 999, 30.0, -18.0, 10
 CORE_GAIN, CORE_MAG, OCL_MAG = 2.5, 12.0, 11.0
+STAR_SB = 16.0
 BIN, EXT = 2, 0.172
 EYEPIECES, BARLOWS = [25.0, 12.5, 8.0], [1.0, 2.0, 3.0, 0.5]
-GROUPS = {'Galaxies': {'G', 'GPair', 'GTrpl', 'GGroup'}, 'Nebulae': {'PN', 'HII', 'EmN', 'Neb', 'RfN', 'SNR', 'Cl+N'},
-          'Globulars': {'GCl'}, 'Open clusters': {'OCl', '*Ass'}}
+GROUPS = {'Galaxies': {'G', 'GPair', 'GTrpl', 'GGroup'}, 'Nebulae': {'PN', 'HII', 'EmN', 'Neb', 'RfN', 'SNR'},
+          'Globulars': {'GCl'}, 'Open clusters': {'OCl', '*Ass', 'Cl+N'}}
 
 
 def fnum(s):
@@ -63,13 +66,18 @@ def load(d):
                 g = next((k for k, v in GROUPS.items() if r['Type'] in v), None)
                 if not g or not r['RA'] or not r['Dec']:
                     continue
+                m = r['M'].lstrip('0')
+                if m == '42':
+                    g = 'Nebulae'  # Cl+N, but known for its nebula
                 a, b = fnum(r['MajAx']), fnum(r['MinAx'])
                 b = b or a
                 mag = fnum(r['V-Mag']) or fnum(r['B-Mag'])
                 sb = fnum(r['SurfBr'])
                 if sb is None and mag is not None and a:
                     sb = mag + 2.5 * math.log10(math.pi / 4 * a * b * 3600)  # mean over the ellipse
-                out.append(dict(name=r['Name'], m=r['M'].lstrip('0'), common=r['Common names'].split(',')[0],
+                if g == 'Nebulae' and r['Type'] != 'PN' and sb is not None and sb < STAR_SB:
+                    sb = None  # its star's light
+                out.append(dict(name=r['Name'], m=m, common=r['Common names'].split(',')[0],
                                 group=g, ra=sexa(r['RA'], True), dec=sexa(r['Dec'], False), a=a, mag=mag, sb=sb))
     return out
 
@@ -95,17 +103,24 @@ def frames(o, sb, snr, moon=1.0):
     return math.ceil(x * x)
 
 
+def preset_sb(o, ob):
+    """The surface brightness the presets use (the core's for a galaxy whose disc is out of reach), or None when the object
+    is judged by its stars or has none."""
+    sb = ob['sb']
+    if ob['group'] == 'Open clusters' or sb is None:
+        return None
+    if ob['group'] == 'Galaxies' and ob['mag'] is not None and ob['mag'] <= CORE_MAG and frames(o, sb, 10) > MAX_FRAMES:
+        return sb - CORE_GAIN
+    return sb
+
+
 def needed_frames(o, ob, moon=1.0):
     """Frames of the clear preset under the Moon factor moon, or None when the object is judged by its stars (the Moon
     ignored) / has no surface brightness. Disc or core is chosen without the Moon; the Moon only adds frames."""
     if ob['group'] == 'Open clusters':
         return 1 if ob['mag'] is not None and ob['mag'] <= OCL_MAG else None
-    if ob['sb'] is None:
-        return None
-    sb = ob['sb']
-    if ob['group'] == 'Galaxies' and ob['mag'] is not None and ob['mag'] <= CORE_MAG and frames(o, sb, 10) > MAX_FRAMES:
-        sb -= CORE_GAIN  # its core
-    return frames(o, sb, 10, moon)
+    sb = preset_sb(o, ob)
+    return None if sb is None else frames(o, sb, 10, moon)
 
 
 def fits(o, ob, n0, night, k):
@@ -313,18 +328,15 @@ def main():
         o = optics(e, bl)
         print('%g mm x %s, presets %g s x2 faint / clear / good:' % (e, 'none' if bl == 1 else '%gx' % bl, EXP))
         for nm in a.objects.split(','):
-            if nm not in byname or byname[nm][0]['sb'] is None:
+            ob, tn = byname.get(nm, (None, 0))
+            sb = preset_sb(o, ob) if ob else None
+            if sb is None:
                 continue
-            ob, tn = byname[nm]
-            sb = ob['sb']
-            core = ob['group'] == 'Galaxies' and frames(o, sb, 10) > MAX_FRAMES and (ob['mag'] or 99) <= CORE_MAG
-            if core:
-                sb -= CORE_GAIN
             cells = ['x%d (%s)' % (n, hm(n)) if n <= MAX_FRAMES else 'over %d' % MAX_FRAMES
                      for n in (frames(o, sb, s) for s in (5, 10, 20))]
             print('  %s%s %s: %s; up %.1f h in the dark tonight%s%s' % (
                 ('M' + ob['m'] + ' ') if ob['m'] else '', nm, ob['common'], ' / '.join(cells), tn / 60,
-                ' [core]' if core else '', ' [wider than the field]' if ob['a'] and ob['a'] > o['fw'] else ''))
+                ' [core]' if sb != ob['sb'] else '', ' [wider than the field]' if ob['a'] and ob['a'] > o['fw'] else ''))
 
 
 if __name__ == '__main__':

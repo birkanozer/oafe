@@ -17,6 +17,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.insert(0, os.path.join(ROOT, "firmware", "iris", "tools"))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
 import reach_estimate as R  # noqa: E402
+import make_objects  # noqa: E402
 import make_pages_ngc  # noqa: E402
 
 G = list(R.GROUPS)
@@ -38,6 +39,30 @@ ROWS = [
     ["NGC 12", "", "", 1, 270.0, -80.0, 4.0, 9.0, 20.0],
     ["NGC 13", "", "", 0, 15.0, 85.0, 2.0, 11.0, 22.0],
 ]
+# What load() decides by the type, as a made-up CSV: a cluster with nebulosity numbered M 42 (a nebula) and an HII region,
+# a cluster with nebulosity with and without a magnitude, a nebula and a planetary as bright as a star (only the planetary
+# keeps it), a nebula just fainter than the limit, a galaxy as bright.
+ROW = make_objects.row
+TYPED = [make_objects.FIXTURE[0],
+         ROW("NGC0020", "Cl+N", "05:30:00.0", "-05:00:00", "80.00", "", "4.50", "042", minax="50.00"),
+         ROW("NGC0021", "HII", "05:32:00.0", "+05:00:00", "5.00", "", "8.00"),
+         ROW("NGC0022", "Cl+N", "06:30:00.0", "+05:00:00", "10.00", "", "5.00"),
+         ROW("NGC0023", "Cl+N", "06:40:00.0", "+10:00:00", "10.00"),
+         ROW("NGC0024", "RfN", "05:06:00.0", "+30:00:00", "2.00", "", "5.00"),
+         ROW("NGC0025", "PN", "05:06:00.0", "+31:00:00", "2.00", "", "5.00"),
+         ROW("NGC0026", "RfN", "05:06:00.0", "+32:00:00", "2.00", "", "6.50"),
+         ROW("NGC0027", "G", "05:06:00.0", "+33:00:00", "2.00", "", "5.00", surfbr="15.00")]
+
+
+def load_rows(lines):
+    with tempfile.TemporaryDirectory() as d:
+        for fn, text in (("NGC.csv", lines), ("addendum.csv", lines[:1])):
+            with open(os.path.join(d, fn), "w", encoding="utf-8") as f:
+                f.write("\n".join(text) + "\n")
+        return make_pages_ngc.rows(R.load(d))
+
+
+ROWS += load_rows(TYPED)
 DEFAULT = dict(d=76, fl=700, eyepieces=[25, 12.5, 8], barlows=[1, 2, 3, 0.5], camFl=3.6, pixUm=1.4, w=2556, h=1920,
                pupil=1.4, afov=50, sky=20.5)
 REFRACTOR = dict(d=80, fl=400, eyepieces=[20, 6], barlows=[1, 2], camFl=3.6, pixUm=1.4, w=2556, h=1920, pupil=1.4, afov=50,
@@ -101,13 +126,8 @@ def python_case(p, sites=SITES):
                 o = R.optics(e, bl)
                 pre = []
                 for ob in objs:
-                    if ob["group"] == "Open clusters" or ob["sb"] is None:
-                        pre.append(None)
-                        continue
-                    sb = ob["sb"]
-                    if ob["group"] == "Galaxies" and R.frames(o, sb, 10) > R.MAX_FRAMES and (ob["mag"] or 99) <= R.CORE_MAG:
-                        sb -= R.CORE_GAIN
-                    pre.append([R.frames(o, sb, s) for s in (5, 10, 20)])
+                    sb = R.preset_sb(o, ob)
+                    pre.append(None if sb is None else [R.frames(o, sb, s) for s in (5, 10, 20)])
                 cnt, mes, per_night = R.count(o, objs, nights[0], year)
                 combos.append(dict(o=[o["fw"], o["fh"], o["light"], o["scale"]],
                                    need=[R.needed_frames(o, ob) for ob in objs],
@@ -360,6 +380,26 @@ class PageHelpers(unittest.TestCase):
         # 2026-12-30 + 40 days: Dec (days 0-1), Jan (2-32), Feb (33-39); best = most moonless (first of equals);
         # objects = most on a scanned night (day 7j) in the month
         self.assertEqual(self.j["months"], [[11, "2026-12-30", 1, 5], [0, "2027-01-01", 3, 9], [1, "2027-02-01", 33, 10]])
+
+
+class Brightness(unittest.TestCase):
+    def test_load_decides_by_type(self):
+        got = {r[0]: (r[3], r[8]) for r in ROWS if r[0] >= "NGC 20" and r[0] <= "NGC 27"}
+        neb, ocl = G.index("Nebulae"), G.index("Open clusters")
+        self.assertEqual({k: g for k, (g, _) in got.items()},
+                         {"NGC 20": neb, "NGC 21": neb, "NGC 22": ocl, "NGC 23": ocl, "NGC 24": neb, "NGC 25": neb,
+                          "NGC 26": neb, "NGC 27": G.index("Galaxies")})
+        self.assertIsNone(got["NGC 24"][1])  # its star's light
+        for k, sb in (("NGC 20", 22.13), ("NGC 21", 20.1), ("NGC 25", 15.1), ("NGC 26", 16.6), ("NGC 27", 15.0)):
+            self.assertAlmostEqual(got[k][1], sb, delta=0.05, msg=k)
+
+    def test_only_a_galaxy_has_a_core(self):
+        o = R.optics(25, 1)
+        ob = lambda **k: dict(dict(group="Galaxies", m="42", mag=4.5, sb=22.4), **k)  # noqa: E731
+        self.assertGreater(R.frames(o, 22.4, 10), R.MAX_FRAMES)
+        self.assertEqual(R.preset_sb(o, ob()), 22.4 - R.CORE_GAIN)
+        self.assertEqual(R.preset_sb(o, ob(sb=20.1)), 20.1)
+        self.assertEqual(R.preset_sb(o, ob(group="Nebulae")), 22.4)
 
 
 class Limits(unittest.TestCase):

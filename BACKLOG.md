@@ -5,6 +5,10 @@ cycle picks a set of them. Done items move to the cycle's `CHANGELOG.md` entry a
 file. Slices and their order: `docs/architecture.md` §8.
 
 ## Incoming
+- [ ] (user 2026-12-23) Stack in batches while a long session shoots: today the stack starts after the last frame (50 s + 5 s a
+  frame, 999 frames about 84 min). A session holds about 6 MB of the 8 MB PSRAM, so the present stack (up to 5.8 MB) cannot
+  run beside it; a small-strip batch stack (about 25 frames, sigma-clipped, batches merged at the end) might. Measure first on
+  the board: free PSRAM and internal RAM during a guided session, card time per frame, lost frames at 10 s and 26 s.
 
 - [ ] **A slanted strip at the top of every binned frame has its colours one row off** (user's phone test, 2026-12-23): above a line
   from about row 75 at the left to row 0 at the right the bright Bayer channel sits in the other row (GRBG below, one row shifted
@@ -277,6 +281,10 @@ file. Slices and their order: `docs/architecture.md` §8.
 - Notes: bench 2026-12-21 (leaving the options lands on FOCUS and the next click enters them again); user 2026-12-22:
   select first, then the step size, then the move.
 
+### m35-pages-calc — the Pages calculator answers "what can I shoot tonight?", the explainer without a rig form · status: shipped v0.25.0-beta.2, phone check open ([design](plans/m35-pages-calc/design.md))
+- [ ] Look at the calculator and the explainer on an iPhone (Safari) and in Firefox: location button, list, a tapped object, offline.
+- [ ] On Iris: the question before a session over 200 frames; a real long session has never been run.
+
 ### m34-page-alerts — results of a tap drop from the top as alert boxes · status: shipped v0.25.0-beta.1, iPhone check open
 - [x] t01 phone page (`notify` in `app/ui.js`), t02 web pages (`pages/alert.js`). Rules: at most 3 failures and 1 success; a failure
   stays until closed or retried, a success leaves after 5 s in view; hidden while a question is open; the end of a long job is said
@@ -304,8 +312,6 @@ file. Slices and their order: `docs/architecture.md` §8.
 - [ ] (user 2026-12-21) Site elevation in the image metadata by the location mode, like SKYALT/SKYALTB: whole metres
   only in `exact`, else a 100 m band (e.g. 800-900 m); none without an elevation. Today the phone keeps it (`oac-alt`)
   and no file carries it. Bench at the next manual day: the GPS hop's card shows "Elevation N m" or "not given" (patch)
-- [ ] (bench 2026-12-21) Pages calculator UX: the object list sits far down under long help text; the year view has
-  no visible entry point (it runs by itself, low on the page) (patch)
 - [ ] (bench 2026-12-21) A watcher's refused Hold gives no feedback (Step and Align show a thin line) (trivial)
 - (bench 2026-12-21) DEC motor current: lower the standstill hold from 30 % to 15 % (`DEC_HOLD_PERCENT`). The
   maintainer wants DEC to slew faster with more run current, but 800 mA ran the motor too hot before: find a run
@@ -433,6 +439,8 @@ file. Slices and their order: `docs/architecture.md` §8.
   pass and a fallback (needs the gate and a bench flash); dropping a clip iteration changes results (not done). (patch)
 
 ## Later
+- **Nebulae whose catalog magnitude is still their stars'** (m35 t05): IC 4703 has the cluster's magnitude; NGC 2247, NGC 1973 and
+  IC 2145 look star-lit. The reach model takes them as they are, so their times read too short. (trivial)
 - **Card jobs on Iris's server task** (m32 review): `GET /api/motus/backups` and `POST /api/catalog/upload` wait for the SD
   task there, so a WebSocket STOP waits behind a long card job (a wide star query, a slow card). Move the list to
   `net/Files`' worker and the upload's writes to a posted job.

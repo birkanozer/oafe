@@ -57,13 +57,14 @@ const withAlt = (jd) => (o) => {
 };
 
 // ---- Search "from the card": the object catalog on Iris (OpenNGC with common names), debounced ----
-// OpenNGC types -> the page's type texts; the rest show as OpenNGC writes them.
+// OpenNGC types -> the page's type texts; the rest show as OpenNGC writes them. Cl+N as reachplan.js plans it: an open
+// cluster, except M 42.
 const NGC_TYPE = { G: "gx", GPair: "gx", GTrpl: "gx", GGroup: "gx", OCl: "oc", GCl: "gc", PN: "pn", SNR: "sn", Neb: "neb",
-  HII: "neb", EmN: "neb", RfN: "neb", "Cl+N": "neb", DrkN: "neb", "*": "star", "**": "ds", "*Ass": "ast" };
+  HII: "neb", EmN: "neb", RfN: "neb", "Cl+N": "oc", DrkN: "neb", "*": "star", "**": "ds", "*Ass": "ast" };
 let card = { q: "", list: [] }, cardTimer = 0, cardSeq = 0;
 function cardObj(c) {
   const m = c.m ? "M" + c.m : "", name = (c.names && c.names[0]) || m || c.id;
-  return { id: m || c.id, name, nameTr: name, type: NGC_TYPE[c.type] || "", rawType: c.type, mag: typeof c.mag === "number" ? c.mag : 99,
+  return { id: m || c.id, name, nameTr: name, type: +c.m === 42 ? "neb" : NGC_TYPE[c.type] || "", rawType: c.type, mag: typeof c.mag === "number" ? c.mag : 99,
     kind: "object", card: true, ids: [m, c.id].filter((x) => x && x !== name), j2000: { ra: c.ra, dec: c.dec },
     get: (j) => A.precess(c.ra, c.dec, j) };
 }
@@ -193,7 +194,7 @@ export function planFor(tg, pairs, hint = true) {
   return ob && reachable(rig.mx.get(ob.id)) ? planAt(ob, pairs, scan && scan.rig === rig ? 0 : -1, hint) : null;
 }
 export const HINT = { flip: "ptFlip", long: "ptLong", gone: "ptGone" }; // planOf's hints as text keys (ses.js too)
-const dur = (s) => { const m = Math.max(1, Math.round(s / 60)); return m < 60 ? t("ptM", m) : t("ptHM", Math.floor(m / 60), m % 60); };
+export const dur = (s) => { const m = Math.max(1, Math.round(s / 60)); return m < 60 ? t("ptM", m) : t("ptHM", Math.floor(m / 60), m % 60); };
 const planText = (p) => t("ptPlanShort", p.exp, p.gain, p.frames) + " · " + dur(p.shootS);
 const notes = (p) => [p.capped ? t("ptCapped", Math.floor(p.snr)) : "", p.hint ? t(HINT[p.hint]) : "",
   { true: t("ptDarkOk"), false: t("ptNoDark") }[haveOf(R.pairs, R.have, p.exp, p.gain)] || ""].filter(Boolean);

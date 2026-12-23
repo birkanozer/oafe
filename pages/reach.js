@@ -11,7 +11,7 @@
 // model, Krisciunas & Schaefer's Mauna Kea value (a hazier site scatters more moonlight).
 export const K = {
   clearCm2: 42, d0: 76, throughput: 0.25, f0: 1e6, noise: 13, exp: 26, maxFrames: 999, minAlt: 30, sunAlt: -18,
-  stepMin: 10, coreGain: 2.5, coreMag: 12, oclMag: 11, ext: 0.172,
+  stepMin: 10, coreGain: 2.5, coreMag: 12, oclMag: 11, starSb: 16, ext: 0.172,
 };
 // Camera profiles, one row per camera (add a camera here, nothing else): the lens in front of it (afocal, behind the
 // eyepiece: focal length and entrance pupil), pixel size and count, read noise (e- per pixel per frame), the share of

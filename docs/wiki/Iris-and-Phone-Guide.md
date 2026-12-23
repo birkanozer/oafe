@@ -155,7 +155,7 @@ are set.
 **Arrived card.** After GO with the camera behind an eyepiece, a card at the top of Point follows the GoTo ("Slewing to
 Orion Nebula…"), then Iris's automatic centring (round, offset, "Centred: 0.6′ from the target.", or why it was
 skipped: the Sun, Moon or a planet, a typed position, no star catalog, Centre after every GoTo off), then shows one
-frame with the target and its distance from the centre. With a ready-made plan for the object it also shows **Start M81 ready-made (25 s x2 · 64)**, which starts that session at once (it waits while the slew and the centring run; the dark box of the Camera page appears first when a pair has no master dark). The same session is the first option of the Camera page's Frame preset picker. **Centre on target** runs it again, **Open in Camera** goes to
+frame with the target and its distance from the centre. With a ready-made plan for the object it also shows **Start M81 ready-made (25 s x2 · 64)**, which starts that session at once (it waits while the slew and the centring run; the dark box of the Camera page appears first when a pair has no master dark, and a plan of more than 200 frames first shows its times and card space and asks). The same session is the first option of the Camera page's Frame preset picker. **Centre on target** runs it again, **Open in Camera** goes to
 the Camera page, **Close** ends it (so do STOP, leaving or hiding the page). With the camera on the finder or no camera
 there is no card ([Camera and Imaging](Camera-and-Imaging#framing)).
 

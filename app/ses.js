@@ -14,7 +14,7 @@ import { stopLoop, holdLoop, closeSet, utcNow, sesBusy, targetOf } from "./cam.j
 import { watching } from "./prime.js";
 import { commonName } from "./catalog.js";
 import { openView, savesByShare } from "./images.js";
-import { planFor, HINT } from "./point.js";
+import { planFor, HINT, dur } from "./point.js";
 import { PLAN, pairsOf, fitsCard, haveOf as marksOf } from "./reachplan.js";
 
 let ses = null, darks = null, cam = null, timer = 0, said = null, custom = null, checked = "";
@@ -95,6 +95,11 @@ function choice() {
   const [exp, gain] = v.startsWith("r:") ? [(pairsOf(darks.pairs)[0] || {}).exp, (pairsOf(darks.pairs)[0] || {}).gain] : v.slice(2).split("x").map(Number);
   return { kind: "preset", exp, gain, count, target, have: haveOf(exp, gain) };
 }
+
+// More than kLongFrames frames: the shooting and stacking time and the card space first. True = start.
+const kLongFrames = 200;
+export const longOk = (c) => c.count <= kLongFrames ||
+  ask(t("sesLongAsk", c.count, dur(c.count * Math.max(c.exp, kFrameMinS)), dur(PLAN.stackS + c.count * kStackFrameS), gbOf(c.count)), t("sesStart"));
 
 function line() {
   if (!darks) return void ($("sesLine").textContent = "", $("sesStart").textContent = t("sesStart"));
@@ -366,7 +371,7 @@ $("sesStart").onclick = async () => {
   const reserved = noTargetName(c.target);
   if (reserved) return notify("sesTitle", t("sesTargetNt", reserved));
   if (c.kind === "moon") return void (await startSession(bodyOf(c, c.count))); // no dark box, no dark advice
-  if (c.kind !== "preset" && c.kind !== "ready") return void ((await startSession(bodyOf(c, c.count))) && keepLater({ advice: true }));
+  if (c.kind !== "preset" && c.kind !== "ready") return void ((await longOk(c)) && (await startSession(bodyOf(c, c.count))) && keepLater({ advice: true }));
   $("sesStart").disabled = $("sesQuick").disabled = true;
   if (!(await startWithDark(c))) render();
 };
@@ -383,6 +388,7 @@ async function startWithDark(c) {
     if (fit && fit.shortened && !(await ask(t("sesReadyFit", fit.frames, c.count), t("sesStart")))) return false;
     if (fit) c.count = fit.frames;
   }
+  if (!(await longOk(c))) return false;
   const body = bodyOf(c, c.count);
   // No master dark for this preset, or a check that got no answer (409, timeout: said, never skipped): make it now,
   // later, or go without.

@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- OpenAstroCam imaging explainer (Pages): the ideas behind the calculator (calc.html), in plain words, every number and figure
-     worked out for the rig picked at the top (pages/rig.js, shared with the calculator). Text in pages/lang/. -->
+     worked out for the rig set in the calculator (pages/rig.js). Text in pages/lang/. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -19,16 +19,12 @@
 </header>
 <main>
   <p data-t="exIntro"></p>
+  <p class="dim"><span id="rigSum"></span> <a href="calc.html#rig" data-t="rigChange"></a></p>
   <div class="grid">
     <label><span data-t="exPickEye"></span><select id="eye"></select></label>
     <label><span data-t="exPickBar"></span><select id="bar"></select></label>
   </div>
   <p id="you"></p>
-  <details>
-    <summary data-t="exRigH"></summary>
-    <form id="f" autocomplete="off" novalidate><div id="rig"></div></form>
-  </details>
-  <p id="msg" role="status"></p>
 
   <h2 data-t="exSbH"></h2>
   <p data-t="exSb"></p>
@@ -46,6 +42,7 @@
   <h2 data-t="exTimeH"></h2>
   <p id="exTime"></p>
   <ul id="examples"></ul>
+  <p id="exTry" data-t="tryWhy" hidden></p>
   <p id="exExNote" class="dim" data-t="exExNote"></p>
 
   <h2 data-t="exScaleH"></h2>

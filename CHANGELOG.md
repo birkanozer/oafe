@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.25.0-beta.2] - 2026-12-23
+
+Not tried on a real board yet: on Iris only the phone page and the version number changed; Motus is the same as in beta.1.
+
+### Added
+- **A long session says what it costs before it starts:** over 200 frames, the phone page shows the shooting time, the stacking time
+  and the card space, and starts only after a yes. The limit stays 999 frames.
+
+### Changed
+- **Pages calculator: it answers "what can I shoot this night?"** Give a location and read the list: each object with
+  the time a clear picture takes under that night's Moon and the hours it is up in the dark, in an order you can change
+  (easiest, brightest, longest up), and buttons for one type: nebulae, galaxies or clusters. The setup that reaches the
+  most is picked at first. Tap an object for "What do I get if I shoot this?": frames for a faint, clear and good
+  result, its best night of the year, and a session whose start and frame count are filled in. The setup is one line
+  that opens: eyepieces by focal length, Barlows as buttons, camera values under Advanced. The table of setups and the
+  coming year are at the bottom, closed. Search also finds what does not fit that night, and says why; the "Only what
+  this setup reaches" box is gone.
+- **Nebulae on the Pages calculator and explainer: "worth trying" instead of "out of reach".** The catalog gives one average
+  brightness for a whole nebula, or none, so M 42 read "out of reach" though its bright parts show early. Such nebulae
+  that are up that night now follow the reached objects in the list, and a tap offers a short session to try.
+- **Clusters with a nebula, on the Pages calculator and in the phone page's Tonight lists:** one such as NGC 2264 or
+  NGC 1980 counts, and is labelled, as an open cluster, by its stars: the catalog has only their light. A nebula whose
+  catalog brightness is its star's (NGC 1788, NGC 6164, NGC 6165) has no usable brightness and is no longer "clear in 26 s".
+- **Pages explainer:** it no longer asks for the telescope; it uses the calculator's setup and links to it.
+
+### Fixed
+- **Pages calculator:** removing an eyepiece recalculates at once; the session's start time is right for a site in another time zone.
+
 ## [v0.25.0-beta.1] - 2026-12-23
 
 ### Changed

@@ -1,7 +1,8 @@
-// The explainer page (explain.html): every number and figure for the rig picked at the top (rig.js, the calculator's
-// stored rig) and one eyepiece x Barlow of it. The model is reach.js; the example objects come from ngc.json.
+// The explainer page (explain.html): every number and figure for the rig set in the calculator (rig.js, read only) and
+// one eyepiece x Barlow of it, picked at the top. The model is reach.js; the example objects come from ngc.json.
 import * as M from "./reach.js";
 import * as Rig from "./rig.js";
+import { judge } from "./tonight.js";
 import { init, t, lang } from "./text.js";
 
 const $ = (id) => document.getElementById(id);
@@ -9,7 +10,7 @@ const EXAMPLES = ["57", "27", "13", "42", "31", "51"]; // Messier numbers, looke
 const SB_EX = 21; // the example nebula (mag/arcsec2) of the noise and Moon sections
 const RED = "#dd4444";
 let objs = null;
-let p = null; // the last valid rig
+let p = null; // the rig
 
 const num = (x, d) => x.toLocaleString(lang, { minimumFractionDigits: d, maximumFractionDigits: d });
 const secs = (s) => {
@@ -37,15 +38,13 @@ function clear(o, sb, exp) {
 }
 
 function draw() {
-  const r = Rig.read();
-  $("msg").textContent = r.bad ? t("bad", r.bad) : "";
-  if (r.bad && !p) return;
-  if (!r.bad) { p = r.p; Rig.store(p); }
+  p = Rig.current();
+  $("rigSum").textContent = Rig.summary(p);
   picks();
   const eye = p.eyepieces[+$("eye").value], b = M.barlowSet(p.barlows)[+$("bar").value];
   const o = M.optics(p, eye.f, b, eye.afov), exp = M.expOf(p), ep = p.d / o.mag;
   const sw = p.w * o.scale / 60, sh = p.h * o.scale / 60, circle = eye.afov / o.mag * 60;
-  const name = t("combo", Rig.eyeLabel(eye, p.eyepieces), Rig.barlowLabel(b));
+  const name = Rig.comboLabel(eye, b, p.eyepieces);
   $("you").textContent = t("exYou", name, Rig.fmt(p.d), Rig.fmt(p.fl), num(o.mag, 0), num(o.fw, 0), num(o.fh, 0),
     num(o.scale, 2), num(ep, 1), Math.round(100 * o.light));
 
@@ -53,12 +52,14 @@ function draw() {
   $("exTime").textContent = t("exTime", Rig.fmt(exp), sky(p.sky));
   const ul = $("examples");
   ul.textContent = "";
+  $("exTry").hidden = true;
   for (const m of EXAMPLES) {
     const ob = objs && objs.find((x) => x.m === m);
     if (!ob) continue;
-    const label = "M " + m + (ob.common ? " (" + ob.common + ")" : ""), sb = M.presetSb(p, o, ob), n = M.neededFrames(p, o, ob);
+    const label = "M " + m + (ob.common ? " (" + ob.common + ")" : ""), sb = M.presetSb(p, o, ob), { n, tryIt } = judge(p, o, ob, null);
+    if (tryIt) $("exTry").hidden = false;
     const li = document.createElement("li");
-    li.textContent = n == null ? t("exExOver", label, M.K.maxFrames) : n > M.K.maxFrames ? t("exExOver", label, M.K.maxFrames)
+    li.textContent = tryIt ? t("exExTry", label) : n == null ? t("exExOver", label, M.K.maxFrames) : n > M.K.maxFrames ? t("exExOver", label, M.K.maxFrames)
       : t(sb !== ob.sb ? "exExCore" : "exEx", label, n, secs(n * exp));
     ul.appendChild(li);
   }
@@ -112,8 +113,7 @@ function draw() {
     num(1 / worth, 1), sky(p.sky - 2.5 * Math.log10(half)));
 }
 
-Rig.build($("rig"), draw);
-Rig.fill(Object.assign({}, M.DEFAULTS, Rig.stored()));
 $("eye").onchange = $("bar").onchange = draw;
-init(() => { Rig.relabel(); draw(); }).then(() => { Rig.relabel(); draw(); });
+addEventListener("pageshow", (e) => { if (e.persisted) draw(); }); // back from the calculator: the setup may have changed
+init(draw).then(draw);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});

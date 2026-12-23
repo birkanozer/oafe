@@ -19,9 +19,9 @@ class ServiceWorkerTest(unittest.TestCase):
         for name, body in re.findall(r"^const (\w+) = \[(.*?)\];", read("sw.js"), re.M | re.S):
             self.lists[name] = set(re.findall(FILE, body)).union(*(self.lists[k] for k in re.findall(r"\.\.\.(\w+)", body)))
 
-    # compare.html and every page file it loads: scripts, styles, import, import(), a Worker, every language
-    def loaded(self):
-        seen, todo = set(), ["compare.html"]
+    # a page and every page file it loads: scripts, styles, import, import(), a Worker, every language
+    def loaded(self, page="compare.html"):
+        seen, todo = set(), [page]
         while todo:
             name = todo.pop()
             if name in seen:
@@ -47,6 +47,11 @@ class ServiceWorkerTest(unittest.TestCase):
         at_install = set().union(*(self.lists[k] for k in re.findall(r"addAll\((\w+)\)", read("sw.js"))))
         self.assertEqual(need - at_install, set())
         self.assertEqual(need - self.lists["FILES"], set())  # the fetch handler serves only these
+
+    def test_the_calculator_and_the_explainer_are_kept_when_fetched(self):
+        need = self.loaded("calc.html") | self.loaded("explain.html")
+        self.assertTrue({"calc.js", "tonight.js", "explain.js", "rig.js"} <= need, need)
+        self.assertEqual(need - self.lists["FILES"], set())
 
 
 if __name__ == "__main__":

@@ -1,19 +1,25 @@
-// The calculator page (calc.html): reads the rig (rig.js) and site, draws the eyepiece x Barlow table, the object list
-// and the session planner. The model is reach.js; nothing leaves the browser (the inputs are kept in localStorage).
+// The calculator page (calc.html): reads the site, the night and the rig (rig.js), draws the list of what can be shot, a
+// session on the picked object, the setups side by side and the coming year. The model is reach.js, the list's logic
+// tonight.js; nothing leaves the browser (the inputs are kept in localStorage).
 import * as M from "./reach.js";
 import * as Rig from "./rig.js";
+import { at, bestSetup, judge, KINDS, list, reached, start } from "./tonight.js";
 import { alertBox, alertSays, clearAlert } from "./alert.js";
 import { init, t, lang } from "./text.js";
 
 const $ = (id) => document.getElementById(id);
 const LIST_MAX = 100;
+const TRY_FRAMES = 20; // a session's frames at first on a nebula worth trying (tonight.js): a short look
 const PLAN_ROW_MS = 15 * 60000; // one planner row per quarter hour
 const DATE_KEY = "oac-calc-date"; // the planned date, kept for this tab only (sessionStorage)
 const DATE_RE = /^(19\d\d|[2-9]\d{3})-(\d{2})-(\d{2})$/;
 
 let objs = null, dataErr = "";
 let res = null; // the last calculation: { p, combos: [{o, eye, cnt}], site, tonight, night, year, days, scanned }
-let target = -1; // the planner's object (index into objs)
+let mine = null; // the setup the user picked ({ f, afov, b }); null: the one that reaches the most objects that night
+let kind = "all"; // the list's type button (KINDS)
+let target = -1; // the picked object (index into objs)
+const typed = new Set(); // the session fields the user changed for it (ids); the others follow the setup and the night
 let run = 0;   // a newer Calculate stops an older year scan
 
 const dataReady = fetch("ngc.json").then((r) => {
@@ -27,7 +33,10 @@ const secs = (s) => {
   return s < 60 ? t("sec", Math.round(s)) : m < 60 ? t("min", m) : t("hmin", Math.floor(m / 60), String(m % 60).padStart(2, "0"));
 };
 const hm = (n) => secs(n * M.expOf(res.p));
-const comboLabel = (c) => t("combo", Rig.eyeLabel(c.eye, res.p.eyepieces), Rig.barlowLabel(c.o.b));
+const comboLabel = (c) => Rig.comboLabel(c.eye, c.o.b, res.p.eyepieces);
+const optionLabel = (c) => (res.tonight ? t("comboCount", comboLabel(c), reached(c)) : comboLabel(c));
+const setup = () => res.combos[+$("combo").value];
+const obName = (ob) => [ob.m ? "M " + ob.m : "", ob.name, ob.common].filter(Boolean).join(" · ");
 const clock = (ms) => new Date(ms).toLocaleTimeString(lang, { hour: "2-digit", minute: "2-digit" });
 const day = (i, opt) => new Date(Date.UTC(res.site.y, res.site.m - 1, res.site.d + i)).toLocaleDateString(lang, { timeZone: "UTC", ...opt });
 const pct = (x) => x.toLocaleString(lang, { style: "percent", maximumFractionDigits: 0 });
@@ -51,7 +60,7 @@ function setDate(v) {
   try { if (v === today()) sessionStorage.removeItem(DATE_KEY); else sessionStorage.setItem(DATE_KEY, v); } catch (e) { /* not kept */ }
 }
 
-// The form as the model's rig plus the site, or the label of the first bad field.
+// The form as the model's rig plus the site, or the first bad field and its label (as Rig.read).
 function read() {
   const r = Rig.read();
   if (r.bad) return r;
@@ -65,7 +74,7 @@ function read() {
   }
   const dm = validDate($("date").value);
   if (!dm) bad.push("date");
-  if (bad.length) return { bad: $(bad[0]).closest("label").querySelector("span").textContent };
+  if (bad.length) return { el: $(bad[0]), bad: $(bad[0]).closest("label").querySelector("span").textContent };
   if (site) Object.assign(site, { y: +dm[1], m: +dm[2], d: +dm[3] });
   return { p, site };
 }
@@ -75,6 +84,14 @@ function td(tr, text, th) {
   c.textContent = text;
   tr.appendChild(c);
   return c;
+}
+// A table row's first cell: a button, so the keyboard reaches the row (the click is the row's).
+function rowButton(tr, text, sel) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = text;
+  if (sel) { tr.className = "sel"; b.setAttribute("aria-current", "true"); }
+  td(tr, "").append(b);
 }
 
 function drawCombos() {
@@ -87,8 +104,7 @@ function drawCombos() {
   res.combos.forEach((c, i) => {
     const tr = body.insertRow(), o = c.o;
     tr.dataset.i = i;
-    if (i === +$("combo").value) tr.className = "sel";
-    td(tr, comboLabel(c));
+    rowButton(tr, comboLabel(c), c === setup());
     td(tr, num(o.fw, 0) + "′ × " + num(o.fh, 0) + "′");
     td(tr, num(o.scale, 2) + "″/px");
     td(tr, pct(o.light));
@@ -100,62 +116,50 @@ function drawCombos() {
 }
 
 function drawList() {
-  const tb = $("list"), c = res.combos[+$("combo").value];
-  if (!objs || !c) return;
-  const q = $("q").value.toLowerCase().replace(/\s+/g, ""), only = $("only").checked && !!res.tonight;
-  const rows = [];
-  for (let k = 0; k < objs.length; k++) {
-    const ob = objs[k];
-    if (q && !(ob.name + "|m" + ob.m + "|" + ob.common).toLowerCase().replace(/\s+/g, "").includes(q)) continue;
-    const n = M.neededFrames(res.p, c.o, ob);
-    const fits = n != null && n <= M.K.maxFrames;
-    const ok = !!res.tonight && M.fits(res.p, c.o, ob, n, res.tonight, k);
-    if (only && !ok) continue;
-    rows.push({ k, ob, n: fits ? n : Infinity, ok });
-  }
-  rows.sort((a, b) => (b.ok - a.ok) || (a.n - b.n) || (a.ob.mag ?? 99) - (b.ob.mag ?? 99));
-  $("listInfo").textContent = t("listCount", Math.min(rows.length, LIST_MAX), rows.length);
+  if (!objs) return;
+  const tb = $("list"), c = setup(), q = $("q").value.trim(), night = res.tonight;
+  const rows = list(res.p, c.o, objs, night, q, $("order").value, kind), shown = Math.min(rows.length, LIST_MAX);
+  const tries = rows.filter((r) => r.tryIt).length, n = rows.length - tries, last = shown - n; // last: the tries shown
+  $("listWhat").hidden = !night;
+  $("order").querySelector("[value=up]").disabled = !night;
+  const names = { all: t("kindAll"), neb: t("grp")[M.NEB], gal: t("grp")[M.GAL], clu: t("kindClu") };
+  $("kinds").querySelectorAll("button").forEach((b) => {
+    b.textContent = names[b.dataset.kind] + (night ? " " + reached(c, b.dataset.kind) : "");
+    b.setAttribute("aria-pressed", String(b.dataset.kind === kind));
+  });
+  $("listInfo").textContent = !q && !night ? "" : !rows.length && kind !== "all" ? t("kindEmpty", names[kind], names.all)
+    : q ? t(rows.length ? "listFound" : "listNone", rows.length, shown) : !rows.length ? t("listEmpty")
+      : (n ? t("listCount", n, KINDS[kind].map((g) => [c.cnt.cnt[g][0], t("grp")[g]]).filter((x) => x[0]).map((x) => x[1] + " " + x[0]).join(", "), Math.min(n, shown))
+        : kind === "all" ? t("listEmpty") : "") + (last > 0 ? " " + t("listTry", tries, last) : "");
   tb.textContent = "";
+  if (!rows.length) return;
   const h = tb.createTHead().insertRow();
-  td(h, t("thName"), true); td(h, t("thType"), true); td(h, t("thPresets", M.expOf(res.p)), true);
-  if (res.tonight) { td(h, t("thUp"), true); td(h, t("thBest"), true); }
+  for (const k of night ? ["thName", "thType", "thTotal", "thUp"] : ["thName", "thType", "thTotal"]) td(h, t(k), true);
   const body = tb.createTBody();
   for (const r of rows.slice(0, LIST_MAX)) {
-    const ob = r.ob, tr = body.insertRow();
+    const ob = r.ob, tr = body.insertRow(), ocl = ob.group === M.OCL;
     tr.dataset.k = r.k;
-    if (r.k === target) tr.className = "sel";
-    td(tr, [ob.m ? "M " + ob.m : "", ob.name, ob.common].filter(Boolean).join(" · "));
+    rowButton(tr, obName(ob), r.k === target);
     td(tr, t("grp1")[ob.group]);
-    let pre;
-    if (ob.group === M.OCL) pre = t(ob.mag != null && ob.mag <= M.K.oclMag ? "starsOk" : "starsFaint");
-    else {
-      const sb = M.presetSb(res.p, c.o, ob);
-      if (sb == null) pre = t("noSb");
-      else {
-        pre = M.SNR.map((s) => { const n = M.frames(res.p, c.o, sb, s); return n > M.K.maxFrames ? t("over", M.K.maxFrames) : "×" + n + " (" + hm(n) + ")"; }).join(" / ");
-        if (sb !== ob.sb) pre += " · " + t("core");
-      }
-    }
-    if (ob.a && ob.a > c.o.fw) pre += " · " + t("wide");
-    td(tr, pre);
-    if (res.tonight) {
-      const f = res.tonight.moon[r.k], bi = res.scanned ? M.bestNight(res.p, c.o, ob, r.k, res.year) : -1;
-      td(tr, t("hours", num(res.tonight.mins[r.k] / 60, 1)) + (f > 1.005 ? " · " + t("upMoon", num(res.p.sky - 2.5 * Math.log10(f), 1)) : ""));
-      td(tr, !res.scanned ? "…" : bi < 0 ? "–" : day(7 * bi, { month: "long", day: "numeric" }));
-    }
+    const notes = [r.tryIt ? t("tryIt") : r.n == null ? t(ocl && ob.mag != null ? "starsFaint" : "noSb") : r.n > M.K.maxFrames ? t("over", M.K.maxFrames) : ocl ? t("starsOk") : hm(r.n)];
+    if (!r.tryIt && r.n != null && r.n <= M.K.maxFrames && !r.ok && r.up) notes.push(t("tooLong"));
+    if (!ocl && r.n != null && M.presetSb(res.p, c.o, ob) !== ob.sb) notes.push(t("core"));
+    if (ob.a && ob.a > c.o.fw) notes.push(t("wide"));
+    td(tr, notes.join(" · "));
+    if (night) td(tr, r.up ? t("hours", num(r.up / 60, 1)) : t("notUp"));
   }
 }
 
 function draw() {
   if (!res) return;
   $("out").hidden = false;
-  if (objs && res.tonight) {
-    const n = res.night;
-    $("night").textContent = t("night", day(0, { dateStyle: "long" }), num(n.dark / 60, 1)) +
-      " " + t("nightMoon", Math.round(100 * n.illum), num(n.moonless / 60, 1));
-  } else $("night").textContent = objs ? t("noSite") : t("noData", dataErr || "…");
+  $("rigSum").textContent = Rig.summary(res.p);
+  const n = res.night;
+  $("night").textContent = !objs ? t("noData", dataErr || "…") : !res.tonight ? t("noSite")
+    : t("night", day(0, { dateStyle: "long" }), num(n.dark / 60, 1)) + " " + t("nightMoon", Math.round(100 * n.illum), num(n.moonless / 60, 1));
+  $("listBox").hidden = !objs;
+  $("cellHint").hidden = !(objs && res.tonight);
   drawCombos();
-  $("list").closest("section").querySelectorAll("h2, .grid, label, #listInfo, #list, #planner").forEach((el) => { el.hidden = !objs; });
   drawYear();
   drawList();
   drawPlan();
@@ -164,7 +168,7 @@ function draw() {
 // The coming year by month (after the scan): each month's night with the most dark hours without the Moon, and the
 // most objects the picked combination reaches on one of its scanned nights. A row plans that night.
 function drawYear() {
-  const tb = $("yearT"), c = res.combos[+$("combo").value];
+  const tb = $("yearT"), c = setup();
   $("yearBox").hidden = !(res.scanned && c);
   tb.textContent = "";
   if ($("yearBox").hidden) return;
@@ -175,7 +179,7 @@ function drawYear() {
   for (const mo of M.months(res.site.y, res.site.m, res.site.d, res.days, c.cnt.nights)) {
     const tr = body.insertRow(), n = mo.night;
     tr.dataset.day = mo.best;
-    td(tr, new Date(mo.t).toLocaleDateString(lang, { timeZone: "UTC", month: "long", year: "numeric" }));
+    rowButton(tr, new Date(mo.t).toLocaleDateString(lang, { timeZone: "UTC", month: "long", year: "numeric" }));
     td(tr, day(mo.best, { weekday: "short", day: "numeric", month: "short" }));
     td(tr, pct(n.illum));
     td(tr, t("ofHours", num(n.moonless / 60, 1), num(n.dark / 60, 1)));
@@ -183,37 +187,74 @@ function drawYear() {
   }
 }
 
-// The planner: the clicked object through a session from the start time on the evening's date (a time before noon is
-// the next morning; this device's clock), with the combination picked above. tapped: the user asked for this plan, so a
-// refusal drops from the top instead of the line under the button.
+// The best night of the year for the picked object, once the year is scanned.
+function drawBest() {
+  const ob = objs && objs[target];
+  if (!ob) return;
+  const i = res.scanned ? M.bestNight(res.p, setup().o, ob, target, res.year) : -1;
+  $("planBest").textContent = !res.tonight ? "" : t("planBest", !res.scanned ? "…" : i < 0 ? "–" : day(7 * i, { dateStyle: "long" }));
+}
+
+// What the picked object gives: the frames for each result, then a session on it from the start time (this device's
+// clock) with the setup picked above. A field the user did not change holds the clear result's numbers. tapped: the user
+// asked for this plan, so a refusal drops from the top instead of the line under the button.
 function drawPlan(tapped) {
-  const tb = $("planT"), c = res && res.combos[+$("combo").value], ob = objs && objs[target];
-  tb.textContent = "";
-  $("pexp").max = M.expOf(res.p);
-  if (!$("pexp").value || +$("pexp").value > M.expOf(res.p)) $("pexp").value = M.expOf(res.p);
-  $("planTarget").textContent = ob ? t("planTarget", [ob.m ? "M " + ob.m : "", ob.name, ob.common].filter(Boolean).join(" · "), comboLabel(c)) : t("planPick");
-  $("planMsg").textContent = "";
+  const ob = objs && objs[target];
+  $("planner").hidden = !ob;
   if (tapped) clearAlert("plan"); // a new try; a redraw leaves the last refusal up
   if (!ob) return;
+  const c = setup(), tb = $("planT"), s = res.site, max = M.expOf(res.p), sb = M.presetSb(res.p, c.o, ob);
+  const { tryIt } = judge(res.p, c.o, ob, res.tonight, target);
+  const need = (snr, exp, moon) => Math.ceil((snr / M.snr1(res.p, c.o, sb, exp, moon)) ** 2);
+  const moon = res.tonight ? res.tonight.moon[target] : 1;
+  $("pexp").max = max;
+  if (!typed.has("pexp") || +$("pexp").value > max) $("pexp").value = max;
+  const exp = +$("pexp").value, okExp = exp >= 1 && exp <= max;
+  const clear = tryIt ? TRY_FRAMES : sb != null && okExp ? Math.min(M.K.maxFrames, need(10, exp, moon)) : 1; // frames
+  const from = s && start(s, ob, clear * (okExp ? exp : max) * 1000);
+  $("planTarget").textContent = t("planTarget", obName(ob), comboLabel(c));
+  $("facts").textContent = tb.textContent = $("planMsg").textContent = "";
+  $("planTry").hidden = !tryIt;
+  $("planForm").hidden = sb == null && !tryIt;
+  $("factsBig").hidden = tryIt || sb == null || !(ob.a > c.o.fw || need(10, max, moon) > M.K.maxFrames);
+  $("planMore").hidden = true;
+  if (sb != null) M.SNR.forEach((snr, i) => {
+    const n = need(snr, max, moon), name = t("qual")[i + 1];
+    if (tryIt && n > M.K.maxFrames) return; // only what its mean says it can give
+    $("facts").append(Object.assign(document.createElement("li"),
+      { textContent: n > M.K.maxFrames ? t("exExOver", name, M.K.maxFrames) : t("exEx", name, n, hm(n)) }));
+  });
+  $("factsNote").hidden = !$("facts").children.length;
+  drawBest();
   const no = (text) => { if (tapped) alertBox("plan", text); if (!alertSays("plan", text)) $("planMsg").textContent = text; };
-  if (!res.site) return no(t("noSite"));
-  const exp = +$("pexp").value, n = +$("pn").value, tm = /^(\d{2}):(\d{2})/.exec($("t0").value);
-  if (!(exp >= 1 && exp <= M.expOf(res.p))) return no(t("bad", $("pexp").closest("label").querySelector("span").textContent));
-  if (!(Number.isInteger(n) && n >= 1 && n <= M.K.maxFrames)) return no(t("bad", $("pn").closest("label").querySelector("span").textContent));
-  if (!tm) return no(t("bad", $("t0").closest("label").querySelector("span").textContent));
-  const sb = M.presetSb(res.p, c.o, ob);
-  if (sb == null) return no(t(ob.group === M.OCL ? "planStars" : "noSb"));
+  if (ob.group === M.OCL && M.neededFrames(res.p, c.o, ob)) { // nothing to plan: one frame is the answer
+    clearAlert("plan");
+    $("planMsg").textContent = t("planStars") + (!s ? "" : " " + (from ? t("planFrom", clock(from)) : t("planNever")));
+    return;
+  }
+  if (sb == null && !tryIt) return no(t(ob.group === M.OCL && ob.mag != null ? "starsFaint" : "noSb"));
+  const d0 = new Date(from ?? 0);
+  if (!typed.has("pn") && okExp) $("pn").value = clear;
+  if (!typed.has("t0")) $("t0").value = from ? pad(d0.getHours()) + ":" + pad(d0.getMinutes()) : "";
+  if (!s) return no(t("planSite"));
+  const n = +$("pn").value, tm = /^(\d{2}):(\d{2})/.exec($("t0").value), bad = (id) => no(t("bad", $(id).closest("label").querySelector("span").textContent));
+  if (!okExp) return bad("pexp");
+  if (!(Number.isInteger(n) && n >= 1 && n <= M.K.maxFrames)) return bad("pn");
+  if (!tm) return from || typed.has("t0") ? bad("t0") : no(t("planNever"));
   clearAlert("plan");
-  const s = res.site, t0 = new Date(s.y, s.m - 1, s.d + (+tm[1] < 12 ? 1 : 0), +tm[1], +tm[2]).getTime();
-  const r = M.session(res.p, c.o, ob, sb, s.lat, s.lon, t0, exp, n);
-  const marked = r.fr.filter((f) => f.why).length, q = (x) => t("qual")[x >= 20 ? 3 : x >= 10 ? 2 : x >= 5 ? 1 : 0];
+  const t0 = at(s, +tm[1], +tm[2]), r = M.session(res.p, c.o, ob, sb ?? 99, s.lat, s.lon, t0, exp, n);
+  // without a brightness (sb 99) only the marks count: the Moon's is the sky noise's
+  const marked = r.fr.filter((f) => f.why).length,
+    q = (x) => t("qual")[M.SNR.filter((snr) => x >= 0.95 * snr).length]; // 5 % short counts: the frames come from the night's mean Moon
   const f0 = r.fr[0], last = r.fr[r.fr.length - 1];
-  $("planMsg").textContent = t("planSum", n, num(exp, exp % 1 ? 1 : 0), secs(n * exp), clock(last.t + exp * 1000), num(r.stack, 1), q(r.stack)) +
-    (marked ? " " + t("planKept", marked, num(r.kept, 1), q(r.kept)) : "") +
+  $("planMsg").textContent = t("planSum", n, num(exp, exp % 1 ? 1 : 0), secs(n * exp), clock(last.t + exp * 1000), tryIt ? t("tryIt") : q(r.stack)) +
+    (marked && !tryIt ? " " + t("planKept", marked, q(r.kept)) : "") +
     " " + t("planMoon", Math.round(100 * f0.illum), Math.round(f0.moonSep), f0.moonAlt > 0 ? t("planMoonUp") : t("planMoonDown")) +
-    (sb !== ob.sb ? " " + t("core") + "." : "");
+    (sb !== ob.sb ? " " + t("planCore") : "");
+  $("planMore").hidden = false;
+  $("planSnr").textContent = tryIt ? "" : t("planSnr", num(r.stack, 1), num(r.kept, 1));
   const h = tb.createTHead().insertRow();
-  for (const k of ["thTime", "thAlt", "thMoonAlt", "thSky", "thSnr", "thNote"]) td(h, t(k), true);
+  for (const k of ["thTime", "thAlt", "thMoonAlt", "thSky", ...(tryIt ? [] : ["thSnr"]), "thNote"]) td(h, t(k), true);
   const body = tb.createTBody();
   let row = -1;
   for (const f of r.fr) {
@@ -224,7 +265,7 @@ function drawPlan(tapped) {
     td(tr, Math.round(f.alt) + "°");
     td(tr, f.moonAlt > 0 ? Math.round(f.moonAlt) + "°" : t("planMoonDown"));
     td(tr, num(res.p.sky - 2.5 * Math.log10(f.moon), 1));
-    td(tr, num(f.snr, 2));
+    if (!tryIt) td(tr, num(f.snr, 2));
     td(tr, f.why ? t({ low: "whyLow", sun: "whySun", moon: "whyMoon" }[f.why]) : "");
   }
 }
@@ -237,6 +278,8 @@ async function calculate(tapped) {
     const text = t("bad", r.bad);
     if (tapped) alertBox("calc", text);
     $("msg").textContent = alertSays("calc", text) ? "" : text;
+    for (let d = r.el.closest("details"); d; d = d.parentElement.closest("details")) d.open = true; // a bad field is never out of sight
+    if (tapped) r.el.focus();
     return;
   }
   clearAlert("calc"); // every field reads again
@@ -245,16 +288,21 @@ async function calculate(tapped) {
   $("msg").textContent = t("busy");
   await dataReady;
   const combos = M.combos(p);
+  if (id !== run) return; // a newer one waited for the objects too
   res = { p, combos, site, tonight: null, year: [], days: [], scanned: false };
-  const sel = $("combo"), prev = sel.value;
-  sel.textContent = "";
-  combos.forEach((c, i) => sel.add(new Option(comboLabel(c), i)));
-  sel.value = prev !== "" && +prev < combos.length ? prev : "0";
-  if (!objs || !site) { $("msg").textContent = ""; draw(); return; }
-  const night = M.darkMinutes(objs, site.lat, site.lon, site.y, site.m, site.d, p.sky);
-  Object.assign(res, { tonight: night, night: M.moonNight(site.lat, site.lon, site.y, site.m, site.d), year: [], days: [] });
-  for (const c of combos) c.cnt = M.count(p, c.o, objs, night, []); // tonight now, the year after the scan
+  if (objs && site) {
+    res.tonight = M.darkMinutes(objs, site.lat, site.lon, site.y, site.m, site.d, p.sky);
+    res.night = M.moonNight(site.lat, site.lon, site.y, site.m, site.d);
+    for (const c of combos) c.cnt = M.count(p, c.o, objs, res.tonight, []); // tonight now, the year after the scan
+  }
+  const i = mine ? combos.findIndex((c) => c.eye.f === mine.f && c.eye.afov === mine.afov && c.o.b === mine.b) : -1;
+  if (i < 0) mine = null; // the eyepiece or the Barlow is gone
+  $("combo").textContent = "";
+  combos.forEach((c, k) => $("combo").add(new Option(optionLabel(c), k)));
+  $("combo").value = i >= 0 ? i : res.tonight ? bestSetup(combos) : 0;
   draw();
+  if (!res.tonight) { $("msg").textContent = ""; return; }
+  const night = res.tonight;
   // The year: the objects one night a week (as reach_estimate.py), the Moon every night, then the counts one
   // combination at a time; one week or one combination per frame so the page stays responsive. draw() only reads
   // the counts (a language switch recomputes nothing).
@@ -274,7 +322,9 @@ async function calculate(tapped) {
   }
   res.scanned = true;
   $("msg").textContent = "";
-  draw();
+  drawCombos(); // the list and the session do not change: the reader's place in them stays
+  drawYear();
+  drawBest();
 }
 
 function redrawText() {
@@ -282,15 +332,29 @@ function redrawText() {
   const p = res ? res.p : M.DEFAULTS;
   $("assumed").textContent = t("assumed", M.expOf(p), M.K.maxFrames, Math.round(100 * (p.tp ?? M.K.throughput)), num(p.noise ?? M.K.noise, 1));
   if (res) {
-    [...$("combo").options].forEach((op, i) => { op.text = comboLabel(res.combos[i]); });
+    [...$("combo").options].forEach((op, i) => { op.text = optionLabel(res.combos[i]); });
     draw();
   }
 }
 
-Rig.build($("rig"));
+// A setup picked in the list's menu or in the table.
+function pickSetup(i) {
+  const c = res.combos[i];
+  mine = { f: c.eye.f, afov: c.eye.afov, b: c.o.b };
+  $("combo").value = i;
+  drawCombos(); drawYear(); drawList(); drawPlan();
+}
+// "#rig" (the explainer's link) opens the setup.
+function openRig() {
+  if (location.hash !== "#rig") return;
+  $("rig").open = true;
+  $("rig").scrollIntoView();
+}
+
+Rig.build($("rigForm"));
 $("rig").addEventListener("change", () => calculate()); // Bortle, SQM, optics: recount at once (a change then submit: the run counter drops the older)
 const kept = Rig.stored();
-Rig.fill(Object.assign({}, M.DEFAULTS, kept));
+Rig.fill(Rig.current());
 for (const k of ["lat", "lon"]) if (kept[k] != null) $(k).value = kept[k];
 const measured = M.skyOfQuery(location.search); // "?sky=<sqm>[&floor=1]" from Iris page's session list
 if (measured !== null) Rig.setMeasured(measured);
@@ -300,6 +364,8 @@ $("date").value = validDate(keptDate || "") ? keptDate : today();
 // A complete, real date plans that night; anything else waits for the field to be left (no flash while typing).
 $("date").onchange = () => { if (validDate($("date").value)) { setDate($("date").value); calculate(); } };
 $("date").onblur = () => { if (!validDate($("date").value)) calculate(); };
+// The site as soon as both numbers are in.
+$("lat").onchange = $("lon").onchange = () => { if (($("lat").value === "") === ($("lon").value === "")) calculate(); };
 $("today").onclick = () => { setDate(today()); calculate(true); };
 $("yearT").onclick = (e) => {
   const tr = e.target.closest("tr[data-day]");
@@ -307,21 +373,34 @@ $("yearT").onclick = (e) => {
   const d = new Date(Date.UTC(res.site.y, res.site.m - 1, res.site.d + +tr.dataset.day));
   setDate(ymd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()));
   calculate(true);
-  $("night").scrollIntoView({ block: "nearest" });
+  $("listH").focus();
 };
 $("f").onsubmit = (e) => { e.preventDefault(); calculate(true); };
 $("reset").onclick = () => { Rig.fill(M.DEFAULTS); calculate(true); };
-$("combo").onchange = () => { drawCombos(); drawYear(); drawList(); drawPlan(); };
+$("combo").onchange = () => pickSetup(+$("combo").value);
 $("combos").onclick = (e) => {
   const tr = e.target.closest("tr[data-i]");
-  if (tr) { $("combo").value = tr.dataset.i; drawCombos(); drawYear(); drawList(); drawPlan(); }
+  if (!tr) return;
+  pickSetup(+tr.dataset.i);
+  $("combos").querySelector("[aria-current]").focus(); // the table was drawn anew
 };
 $("list").onclick = (e) => {
   const tr = e.target.closest("tr[data-k]");
-  if (tr) { target = +tr.dataset.k; drawList(); drawPlan(true); $("planTarget").scrollIntoView({ block: "nearest" }); }
+  if (!tr) return;
+  target = +tr.dataset.k;
+  typed.clear();
+  drawList();
+  drawPlan(true);
+  $("planH").focus({ preventScroll: true });
+  $("planH").scrollIntoView();
 };
-$("plan").onclick = () => { if (res) drawPlan(true); };
-$("q").oninput = $("only").onchange = drawList;
+$("kinds").onclick = (e) => {
+  const b = e.target.closest("button");
+  if (b) { kind = b.dataset.kind; drawList(); }
+};
+for (const id of ["t0", "pexp", "pn"]) $(id).addEventListener("input", () => typed.add(id));
+$("plan").onclick = () => drawPlan(true);
+$("q").oninput = $("order").onchange = drawList;
 $("gps").onclick = () => {
   clearAlert("gps");
   if (!navigator.geolocation) return alertBox("gps", t("gpsFail", "Geolocation"));
@@ -334,5 +413,6 @@ $("gps").onclick = () => {
   }, (e) => { $("gpsMsg").textContent = ""; alertBox("gps", t("gpsFail", e.message || "?")); }, { timeout: 30000, maximumAge: 600000 });
 };
 
-init(redrawText).then(() => { redrawText(); calculate(); });
+addEventListener("hashchange", openRig);
+init(redrawText).then(() => { redrawText(); openRig(); calculate(); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
