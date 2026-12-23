@@ -1,7 +1,7 @@
 // Entry: router, header, the docked STOP bar, the mount polls, Status, banners and the automatic clock.
 import { t, errText, getLang, setLang, LANGS, ready } from "./text.js";
 import { link, onLink, send, stop, connect, hangUp, stopPending, onStopOwed, pageMoving, onMove, lastAct } from "./lx.js";
-import { $, S, L, parseXu, lockText, on, emit, ask, el, fillGrid, fmtDeg, getJson, postJson, setText, stopMark, stopped, sleep, LINGER_MS } from "./ui.js";
+import { $, S, L, parseXu, lockText, on, emit, ask, notify, el, fillGrid, fmtDeg, getJson, postJson, setText, stopMark, stopped, sleep, LINGER_MS } from "./ui.js";
 import "./help.js";
 import * as A from "./astro.js";
 import "./point.js";
@@ -54,7 +54,7 @@ addEventListener("hashchange", route);
 // :XU#) keeps the last state words for GRACE_MS, but the action is STOP from its first moment (what it shows is what it
 // does: a tap then stops, never starts); after that "Not connected" / "No reply".
 const GRACE_MS = 3000;
-let stopUntil = 0, barErr = "", graceSt = "", badSince = 0; // graceSt: the last state key from a live, fresh state
+let stopUntil = 0, graceSt = "", badSince = 0; // graceSt: the last state key from a live, fresh state
 const stale = () => !S.xu || Date.now() - S.xuAt > 4000;
 const ACT = { stop: ["stop", ":Q#"], track0: ["trackStop", ":MT0#"], track1: ["trackStart", ":MT1#"], unpark: ["unpark", ":hU#"] };
 function barNow() { // [state text key, action]
@@ -110,6 +110,7 @@ $("stop").onclick = async () => {
     if (barFace()[1] !== "track0") return halt(); // asked for tracking off, and something changed: :Q# ends it too
   }
   stopUntil = Date.now() + LINGER_MS; // a second tap from here on is a STOP
+  notify(ACT[act][0], "");
   renderBar();
   const m = stopMark(); // a STOP from here on (the bar, any page) sends nothing more
   if (act !== "track0") { // a start never acts on an old state: read it again, a STOP unless it still offers this start
@@ -123,9 +124,8 @@ $("stop").onclick = async () => {
   if (stopped(m)) return;
   const r = await send(ACT[act][1]);
   if (stopped(m)) return; // a STOP dropped or overtook it: no "refused"
-  barErr = r === "1" ? "" : lockText() || refusedText(); // :MT1# "0": the setup lock says why (v0.20 Motus)
-  if (barErr) setTimeout(() => { barErr = ""; banner(); }, 6000);
-  banner();
+  if (r === "1" && act === "track0") emit("trackOff");
+  if (r !== "1") notify(ACT[act][0], lockText() || refusedText()); // :MT1# "0": the setup lock says why (v0.20 Motus)
   poll();
 };
 setInterval(renderBar, 1000); // also while the polls stall: the age of the last :XU# turns it to STOP
@@ -148,6 +148,7 @@ if (vv) {
     const on = typing(), k = on ? Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) : 0;
     if (!on) tall = innerHeight;
     document.documentElement.style.setProperty("--kb", k + "px");
+    document.documentElement.style.setProperty("--vt", (on ? Math.max(0, Math.round(vv.offsetTop)) : 0) + "px"); // iOS scrolls the page under the keyboard: the alerts follow
     document.documentElement.classList.toggle("kb", k > 60 || (on && innerHeight < tall - 120));
   };
   vv.addEventListener("resize", fit);
@@ -325,19 +326,16 @@ export function faultText(xu) {
 // ---- banners ----
 // A language whose file did not load (text.js retries it first): the page stays as it was and a banner says so.
 let langFail = null;
-let ignoreErr = ""; // why the last Ignore on the default-password banner failed
 function banner() {
   const b = [];
   if (stopPending()) b.push([t("stopPending")]);
-  if (barErr) b.push([barErr]);
   b.push(...primeBanner()); // one controlling phone (prime.js): watching / waiting, or a Stellarium move with Stop
   if (!link.up) b.push([t("connDown")]);
   else if (S.xu) {
     if (S.xu.fault || S.xu.state === 7) b.push([t("stFault") + ": " + faultText(S.xu)]);
     // date/time, site, home (v0.20 Motus; the clock alone before). The site: one tap confirms the stored one (as the LCD).
     if (S.xu.lock === "s" && S.site) b.push([lockText(), t("lkSiteUse", fmtDeg(S.site.lat, 2), fmtDeg(S.site.lonEast, 2)), async () => {
-      barErr = (await confirmSite()) ? "" : refusedText();
-      if (barErr) setTimeout(() => { barErr = ""; banner(); }, 6000);
+      notify("site", (await confirmSite()) ? "" : refusedText());
       render();
     }]);
     else if (lockText()) b.push([lockText()]);
@@ -350,10 +348,10 @@ function banner() {
   }]);
   if (langFail) b.push([t("langFail", LANGS[langFail]), t("langRetry"), () => switchLang(langFail)]);
   // Ignore is stored on Iris (every phone); it shows again when the password is set to a default later.
-  if (S.info && S.info.defaultPass && !S.info.defaultPassIgnored) b.push([t("defaultPass") + ignoreErr, t("bIgnore"), async () => {
+  if (S.info && S.info.defaultPass && !S.info.defaultPassIgnored) b.push([t("defaultPass"), t("bIgnore"), async () => {
     const r = await postJson("/api/wifi", { ignoreDefault: true });
     const ok = r.status === 200 && r.j.ok;
-    ignoreErr = ok ? "" : " " + t("fail", errText(r.j.error ?? r.status));
+    notify("network", ok ? "" : t("fail", errText(r.j.error ?? r.status)));
     if (ok) S.info.defaultPassIgnored = true;
     render();
   }]);

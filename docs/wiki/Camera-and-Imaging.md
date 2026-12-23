@@ -110,7 +110,9 @@ in Settings > Optics first"), FITS files get no optics cards, and guiding runs o
 
 What a setup can show before you buy or set it up: the **imaging calculator** on the project's GitHub Pages site
 (<https://birkanozer.github.io/openastrocam/calc.html>, also linked at the top of Settings > Optics; it needs internet).
-To compare your own images there is a second Pages tool, [Compare Images](Compare-Images).
+To compare your own images there is a second Pages tool, [Compare Images](Compare-Images). A button that cannot do its
+job (a field out of range, no location) says why in a box that drops from the top and stays until you close it or try
+again.
 
 - **Your rig**: telescope; each eyepiece with its own apparent field (and an optional name, so two 10 mm eyepieces
   with different fields both count); Barlows and reducers ("none" is always in the table); a **camera** profile (the

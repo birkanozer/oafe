@@ -5,7 +5,7 @@
 // correction from the guide drift ("polarFix": ALT/AZ nudges between frames, at most 20' per Iris boot) with its state.
 // Calibrating and the guide settings live in Settings › Camera.
 import { t, errText, getLang } from "./text.js";
-import { $, S, on, emit, el, getJson, postJson } from "./ui.js";
+import { $, S, on, emit, el, getJson, postJson, notify } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
 
 let g = null, timer = 0;
@@ -124,7 +124,7 @@ async function load() {
 
 async function post(body) {
   const r = await postJson("/api/guide", body);
-  $("gdMsg").textContent = r.status === 200 ? "" : t("fail", errText(r.j.error ?? r.status));
+  notify("gdTitle", r.status === 200 ? "" : t("fail", errText(r.j.error ?? r.status)));
   setTimeout(load, 500);
 }
 $("gdAuto").onchange = (e) => post({ auto: e.target.checked }); // stored on Iris, on by default

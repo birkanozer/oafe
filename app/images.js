@@ -7,7 +7,7 @@
 // deletes after a confirm (POST /api/files). Iris does one card job at a time (one more may wait). Settings › SD card
 // keeps a plain browser of the BACKUP and FIRMWARE folders with the same rows.
 import { t, errText, getLang, framesText } from "./text.js";
-import { $, S, on, el, ask, sleep, runFile, fetchApi, getJson } from "./ui.js";
+import { $, notify, emit, S, on, el, ask, sleep, runFile, fetchApi, getJson } from "./ui.js";
 import { commonName } from "./catalog.js";
 
 const ROOTS = ["OAC/BACKUP", "OAC/FIRMWARE", "OAC/LOGS"]; // the SD card browser; images are the Images page's
@@ -170,8 +170,9 @@ export async function openView(path) {
 }
 $("fsViewShare").onclick = () => {
   // a cancelled sheet is AbortError: not an error
+  notify("fsShare", "");
   if (shareFile) navigator.share({ files: [shareFile] }).catch((e) => { if (e.name === "AbortError") return;
-    $("fsViewMsg").textContent = t("fsShareFail");
+    notify("fsShare", t("fsShareFail"));
     $("fsViewDl").hidden = false; // the sheet failed: the download is the way left
   });
 };
@@ -250,31 +251,31 @@ function pager(ul, more, msg, opts) {
 }
 
 // After a delete (202, done in the background): GET /api/files with no folder says when Iris is through and how
-// it went. -> the text to show; "" once the page that asked is left (alive() false: it stops asking).
-async function idle(alive) {
+// it went, also with another page in front. True: all deleted.
+async function idle() {
   for (let i = 0; i < 300; i++) {
     await sleep(2000);
-    if (!alive()) return "";
     const r = await call("/api/files");
-    if (r.status === 200 && !r.j.deleting) return t(r.j.last === "failed" ? "fsDelFailed" : "fsDeleted");
+    if (r.status === 200 && !r.j.deleting) return r.j.last !== "failed";
   }
-  return t("fsDelFailed");
+  return false;
 }
 
 // One delete path (Images, the SD card's folders): a file or a run folder after its confirm, then only its list is
-// read again (reload) and the answer goes to that list's own msg; nothing more once its page is left. `raw`: a dark
+// read again (reload, while its page still shows) and the answer is an alert box; msg says it is going on. `raw`: a dark
 // run's Delete RAW, which Iris refuses (409 nomaster) when the run's master dark is not on the card: the list is
 // read again then, so its line says so.
 async function del(path, question, msg, reload, alive, raw = false) {
   if (!(await ask(question, t("fsDelete")))) return;
+  notify("fsDelete", "");
   const r = await call("/api/files", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(raw ? { delete: path, raw: true } : { delete: path }) });
   if (r.status === 409 && r.j.error === "nomaster" && alive()) await reload();
-  if (r.status !== 202) return void (msg.textContent = fail(r));
+  if (r.status !== 202) return notify("fsDelete", fail(r));
   msg.textContent = t("fsDeleting");
-  const said = await idle(alive);
-  if (!alive()) return;
-  await reload();
-  msg.textContent = said;
+  const ok = await idle();
+  msg.textContent = "";
+  notify("fsDelete", t(ok ? "fsDeleted" : "fsDelFailed"), ok);
+  if (alive()) await reload();
 }
 
 // ---- Settings › SD card: the BACKUP and FIRMWARE folders ----
@@ -308,11 +309,13 @@ const btn = (label, onclick, cls) => el("button", { type: "button", class: cls |
 const shown = () => S.page === "images";
 
 // Stack again (POST /api/cam/stack): the run's frames stacked once more on Iris (a light session made before its
-// master dark gets it; a dark run makes its master). Its progress shows on the Camera page; here only its end, then the
-// list again.
+// master dark gets it; a dark run makes its master). Its progress shows on the Camera page, its end as an alert box
+// (ses.js); here the list again.
 async function restack(path, msg, reload, dark) {
   const r = await call("/api/cam/stack", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dir: path }) });
-  if (r.status !== 202) return void (msg.textContent = fail(r));
+  notify("imRestack", r.status === 202 ? "" : fail(r));
+  if (r.status !== 202) return;
+  emit("restack");
   msg.textContent = t("imRestacking");
   for (let i = 0; i < 1200 && shown(); i++) { // 3 s polls, up to an hour (a 999-frame stack)
     await sleep(3000);
@@ -321,7 +324,7 @@ async function restack(path, msg, reload, dark) {
     if (!shown()) return;
     await reload();
     if (dark && shown()) await loadDarks(true); // it may have made the master
-    msg.textContent = s.state === "done" ? t("imRestacked") : t("fail", errText(s.error || s.state));
+    if (msg.textContent === t("imRestacking")) msg.textContent = "";
     return;
   }
 }
@@ -511,13 +514,15 @@ async function afterChoice(gone) {
 $("imLayoutFormat").onclick = async () => {
   if (!(await ask(t("sdWarn"), t("imLayoutFormat")))) return;
   const r = await call("/api/sd/format", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: "format" }) });
-  $("imLayoutMsg").textContent = r.status === 202 ? t("sdStarted") : fail(r);
-  if (r.status === 202) afterChoice((sd) => !sd.busy);
+  notify("sd", r.status === 202 ? t("sdStarted") : fail(r), r.status === 202);
+  if (r.status !== 202) return;
+  emit("sdFormat"); // net.js waits for its end
+  afterChoice((sd) => !sd.busy);
 };
 $("imLayoutUse").onclick = async () => {
   if (!(await ask(t("imLayoutAsk"), t("imLayoutUse")))) return;
   const r = await call("/api/sd/layout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ confirm: "use" }) });
-  $("imLayoutMsg").textContent = r.status === 202 ? "" : fail(r);
+  notify("imLayoutUse", r.status === 202 ? "" : fail(r));
   if (r.status === 202) afterChoice((sd) => !(sd.check && sd.check.state === "unknown") || (sd.check && sd.check.error === "marker"));
 };
 

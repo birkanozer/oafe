@@ -9,7 +9,7 @@
 // STOP, a lost socket and a sub-tab change all end it).
 import { t } from "./text.js";
 import { link, onLink, send, stop, holdActive } from "./lx.js";
-import { $, S, L, lockText, on, emit, ask, el, fetchApi, getJson, postJson } from "./ui.js";
+import { $, S, L, lockText, on, emit, ask, notify, el, fetchApi, getJson, postJson, stopMark, runStart, runSeen, runOpen, runOwn, runEnd } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
 import { autofocusView } from "./cam.js";
 import { getOptics } from "./optics.js";
@@ -134,35 +134,35 @@ function renderAdjust() {
 export function adjustGo(s) {
   release();
   sub = s;
-  say("");
   renderAdjust();
   emit("adsub", sub);
 }
 for (const b of $("adSub").children) b.onclick = () => adjustGo(b.dataset.sub);
 on("adgo", adjustGo); // the Camera page's link to Check (guide.js)
 
-const say = (k, ...a) => ($("adMsg").textContent = k === "refused" ? refusedText() : k ? t(k, ...a) : "");
+// The answer of an action as an alert box: who (an axis, or the button's text key), then the text key ("": none).
+const say = (who, k, ...a) => notify(who, k === "refused" ? refusedText() : k ? t(k, ...a) : "", k === "done2");
 
 async function step(sg) {
   const l = list();
   if (!l) return;
-  const s = l.sizes[selIdx(l)];
-  say("");
+  const s = l.sizes[selIdx(l)], who = NAMES[axis];
+  say(who, "");
   if (l.angle) { // v0.20: by the angle at the bar's rate (Focus: Iris answers :XCM3)
     const r = await send(stepCmd(axis, s, sg, rate));
     if (axis === 3) loadFocus();
-    if (r !== "1") say(r === "" ? "adOldMotus" : "refused");
+    if (r !== "1") say(who, r === "" ? "adOldMotus" : "refused");
     return;
   }
   if (irisFocus()) {
     const r = await postJson("/api/focus", { move: sg * s });
-    if (!r.j.ok) say("fail", r.j.error ?? r.status);
+    if (!r.j.ok) say(who, "fail", r.j.error ?? r.status);
     return loadFocus();
   }
   // :MX is signed counter steps: RA + is east, as :Me# (the counter goes down for it at northern sites)
   const d = axis === 0 ? sg * raCounterSign(S.site && S.site.lat) : sg;
   const r = await send(":MX" + S.steps[axis].letter + (d < 0 ? "-" : "") + s + "#");
-  if (r !== "1") say("refused");
+  if (r !== "1") say(who, "refused");
 }
 $("adMinus").onclick = () => step(-1);
 $("adPlus").onclick = () => step(1);
@@ -243,6 +243,7 @@ function startHold(btn, id, sg) {
   if (id !== 3 && S.xu && S.xu.lcd) return;
   const plan = holdPlan(id, sg, rate), h = { btn, plan };
   held = h;
+  say(NAMES[id], "");
   holdActive(plan.stops);
   for (const c of plan.start) {
     const r = send(c);
@@ -252,7 +253,7 @@ function startHold(btn, id, sg) {
       if (x === "1" || x === null || held !== h) return; // this press's reply only (not a newer press of the same square)
       held = null;
       holdActive(null);
-      say(x === "" ? "adOldMotus" : "refused");
+      say(NAMES[id], x === "" ? "adOldMotus" : "refused");
       renderAll();
     });
   }
@@ -327,30 +328,30 @@ $("fcTo").onsubmit = async (e) => {
   if (isNaN(n)) return;
   await send(":F4#"); // the full rate: a Step move or a hold at a slower speed leaves the motor's one rate there
   const r = await postJson("/api/focus", { to: n });
-  say(r.j.ok ? "" : "fail", r.j.error ?? r.status);
+  say(NAMES[3], r.j.ok ? "" : "fail", r.j.error ?? r.status);
   loadFocus();
 };
 $("fcBacklash").onchange = async (e) => {
   const n = parseInt(e.target.value, 10);
-  if (!(n >= 0 && n <= 2000)) return say("invalidNum");
+  if (!(n >= 0 && n <= 2000)) return say("fcBacklash", "invalidNum");
   const r = await postJson("/api/focus", { backlash: n });
-  say(r.j.ok ? "" : "fail", r.j.error ?? r.status);
+  say("fcBacklash", r.j.ok ? "" : "fail", r.j.error ?? r.status);
   loadFocus();
 };
 // The focuser in mm (v0.20): stored on Iris, which hands the LCD its half steps per mm.
 for (const [id, k, int] of [["fcTurn", "turnSteps", true], ["fcGear", "gear", false], ["fcMmTurn", "mmTurn", false]]) {
   $(id).onchange = async (e) => {
     const n = int ? parseInt(e.target.value, 10) : parseFloat(e.target.value);
-    if (!(n >= (int ? 1 : 0.01) && n <= (int ? 100000 : 1000))) return say("invalidNum");
+    if (!(n >= (int ? 1 : 0.01) && n <= (int ? 100000 : 1000))) return say(id, "invalidNum"); // the field's id is its label's text key
     const r = await postJson("/api/focus", { [k]: int ? n : Math.round(n * 100) / 100 });
-    say(r.j.ok ? "" : "fail", r.j.error ?? r.status);
+    say(id, r.j.ok ? "" : "fail", r.j.error ?? r.status);
     loadFocus();
   };
 }
 $("fcZero").onclick = async () => {
   if (!(await ask(t("fcZeroAsk"), t("fcZero")))) return;
   const r = await postJson("/api/focus", { zero: true });
-  say(r.j.ok ? "" : "fail", r.j.error ?? r.status);
+  say("fcZero", r.j.ok ? "" : "fail", r.j.error ?? r.status);
   loadFocus();
 };
 
@@ -367,7 +368,6 @@ function camAfShown() {
   $("camAf").hidden = !focus || (getOptics() || {}).position === "finder";
 }
 on("optics", camAfShown);
-const afSay = (s) => ($("afMsg").textContent = s);
 $("afForm").onsubmit = async (e) => {
   e.preventDefault();
   // Range and step from Align > Camera and focus settings; empty = Auto (Iris: from the focal ratio).
@@ -375,17 +375,22 @@ $("afForm").onsubmit = async (e) => {
   if (rs !== "") body.range = +rs;
   if (ss !== "") body.step = +ss;
   const ok = (v) => v === undefined || (Number.isInteger(v) && v >= 1 && v <= 100000);
-  if (!ok(body.range) || !ok(body.step) || (body.range && body.step && body.step > body.range)) return afSay(t("afInvalid"));
+  if (!ok(body.range) || !ok(body.step) || (body.range && body.step && body.step > body.range)) return notify("afTitle", t("afInvalid"));
+  notify("afTitle", "");
   const cam = S.page === "camera";
   if (cam) await autofocusView(true); // its frames are the live view's: the Frame loop gives the camera up
   await send(":F4#"); // as Go to
-  const r = await postJson("/api/focus/auto", body);
-  afSay(r.j.ok ? "" : afErr(r.j.error ?? r.status));
+  const m = stopMark(), r = await postJson("/api/focus/auto", body);
+  if (r.j.ok) runStart("af", m);
+  else notify("afTitle", afErr(r.j.error ?? r.status));
   if (cam && !r.j.ok) autofocusView(false);
   loadAf();
 };
 $("afStop").onclick = async () => {
-  await postJson("/api/focus/auto", { stop: true });
+  runOwn("af");
+  const r = await postJson("/api/focus/auto", { stop: true });
+  if (!r.j.ok) runOwn("af", false);
+  notify("afTitle", r.j.ok ? "" : afErr(r.j.error ?? r.status));
   loadAf();
 };
 // Iris codes for the autofocus (POST errors and the run's error) -> text.
@@ -394,6 +399,7 @@ const AF_ERR = { invalid: "afInvalid", busy: "afBusy", off: "afOff", nocam: "afN
 const afErr = (code) => (AF_ERR[code] ? t(AF_ERR[code]) : t("fail", code));
 async function loadAf() {
   clearTimeout(afPoll);
+  const asked = performance.now();
   try {
     const r = await fetchApi("/api/focus/auto", { cache: "no-store" });
     const j = await r.json().catch(() => null);
@@ -402,16 +408,24 @@ async function loadAf() {
     af = null;
   }
   renderAf();
-  if (af && af.state === "running" && ["adjust", "camera"].includes(S.page) && !pushed("af")) afPoll = setTimeout(loadAf, 1000);
+  const going = !!af && af.state === "running", end = af && !going && runEnd("af", asked);
+  if (end) {
+    if (af.state === "done") notify("afTitle", [t("af_done"), af.best != null ? t("afBest", af.best) : ""].filter(Boolean).join(" · "), true);
+    else if (af.error && !end.own) notify("afTitle", afErr(af.error));
+    if (!["adjust", "camera"].includes(S.page)) wantPush("af", false);
+  }
+  if (going ? !pushed("af") && (runOpen("af") || ["adjust", "camera"].includes(S.page)) : runOpen("af")) afPoll = setTimeout(loadAf, 1000);
 }
 // Iris's pushes while the Adjust page is open: the GET bodies (503 "off" bodies included).
 on("push:focus", showFocus);
 on("push:af", (j) => {
   af = j && j.error === "off" ? { state: "off" } : j && typeof j.state === "string" ? j : null;
   renderAf();
+  if (runOpen("af") && !(af && af.state === "running")) loadAf(); // its end is read from an answer asked for now, not from a push
 });
 function renderAf() {
   const running = !!af && af.state === "running";
+  if (running && !S.autoRun && !watching()) runSeen("af"); // the Align run says its own end
   S.af = af; // the Camera page holds its Frame loop off while a run goes (cam.js)
   emit("af");
   $("afStart").disabled = running || (!!af && af.state === "off");
@@ -445,9 +459,10 @@ function renderAf() {
 
 // ---- Home ----
 const clears = (k) => t(k) + (S.xu && S.xu.synced ? " " + t("clearsSync") : "");
-// Set home for all, as the LCD's Set home all (also the Align page's Home card). v0.20 Motus: every axis (Focus
+// Set home for all, as the LCD's Set home all. v0.20 Motus: every axis (Focus
 // included, its counter kept), "1"/"0"; an older Motus answers "" to it: RA/DEC and AZ/ALT as before.
-export async function setHomeAll(sayKey) {
+$("adSetAll").onclick = async () => {
+  const sayKey = (k) => say("adHomeAll", k);
   if (!(await ask(clears("askHomeAll"), t("adHomeAll")))) return;
   if (!L.idle()) return sayKey("homeStopFirst"); // tracking or moving: :XHPA# would answer 0 (the LCD's rule)
   const r = await send(":XHPA#");
@@ -455,26 +470,26 @@ export async function setHomeAll(sayKey) {
   const altAz = [2, 4].some((id) => S.steps[id] && S.steps[id].fitted);
   const a = (await send(":SHP#")) === "1", b = !altAz || (await send(":hZ#")) === "1";
   sayKey(a && b ? "done2" : "refused");
-}
-$("adSetAll").onclick = () => setHomeAll(say);
+};
 $("adHomeAx").onclick = async () => {
   const id = axis, nm = NAMES[id];
   const q = t("askHomeAx", nm) + (id < 2 && S.xu && S.xu.synced ? " " + t("clearsSync") : ""); // RA/DEC drop a Sync
   if (!(await ask(q, t("adHomeAx", nm)))) return;
-  if (!L.idle()) return say("homeStopFirst");
+  if (!L.idle()) return say(t("adHomeAx", nm), "homeStopFirst");
   const r = await send(":XHP" + id + "#"); // "1" set, "0" refused, "" a v0.19 Motus (no per-axis home)
-  say(r === "1" ? "done2" : r === "" ? "adOldMotus" : "refused");
+  say(t("adHomeAx", nm), r === "1" ? "done2" : r === "" ? "adOldMotus" : "refused");
 };
 $("adGoHome").onclick = async () => {
-  if (lockText(true)) return void ($("adMsg").textContent = lockText(true)); // :hP# would do nothing (v0.20)
+  const no = watching() ? refusedText() : lockText(true); // :hP# has no reply: Iris drops a watching phone's, Motus (v0.20) a locked one
+  notify("adGoHome", no);
+  if (no) return;
   if (!(await ask(t("askGoHome"), t("adGoHome")))) return;
-  await send(":hP#"); // silent: the LCD's Go home (ends idle at the markers); :XU shows Homing
-  say("adHoming");
+  await send(":hP#"); // silent: the LCD's Go home (ends idle at the markers); :XU and the bar show Homing
 };
 
 on("page", (p) => {
   wantPush("focus", p === "adjust" || focusMoving());
-  wantPush("af", p === "adjust" || p === "camera");
+  wantPush("af", p === "adjust" || p === "camera" || runOpen("af"));
   placeAf();
   if (p === "camera") loadFocus().then(loadAf);
   clearInterval(focusPoll);
@@ -482,7 +497,6 @@ on("page", (p) => {
     if (!document.hidden && (p === "adjust" ? irisFocus() || sub === "hold" : focusMoving()) && !pushed("focus")) loadFocus();
   }, 1000);
   if (p !== "adjust") return;
-  say("");
   loadFocus().then(loadAf);
   renderAdjust();
   pollPos();

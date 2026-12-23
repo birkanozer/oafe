@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.25.0-beta.1] - 2026-12-23
+
+### Changed
+- **The answer to a tap on the phone page is an alert box that drops from the top**, on every page (refused, failed, invalid, saved,
+  and how a long job ended). It stood in small text beside the button, often below the screen. A failure stays until it is closed or
+  the same thing is tried again, a success leaves after 5 seconds; the boxes never cover the docked STOP. Progress and states stay in
+  their place.
+- **Pages calculator and compare page:** what went wrong (or was done) after a tap drops from the top in the same kind of box.
+
 ## [v0.24.0] - 2026-12-23
 
 Stable release: everything in v0.24.0-beta.1 to beta.4 (see those sections), plus the mount check and the phone fixes below. The

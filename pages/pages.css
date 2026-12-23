@@ -40,7 +40,6 @@ body.cmp main { max-width:none; }
 .panel canvas:focus-visible { outline:2px solid var(--fg); }
 .panel .label { margin:4px 0; font-size:.9rem; overflow-wrap:anywhere; }
 .panel input[type=range] { min-height:32px; padding:0; border:0; accent-color:var(--fg); }
-#msg p { margin:4px 0; }
 dialog.sheet { width:min(100vw, 34rem); max-width:none; height:min(100dvh, 52rem); max-height:none; padding:0; color:var(--fg); background:#000; border:1px solid var(--bd); }
 dialog.sheet[open] { display:flex; flex-direction:column; } dialog.sheet::backdrop { background:rgba(0,0,0,.6); }
 .shbody { flex:1; overflow:auto; overscroll-behavior:contain; padding:0 12px 8px; } .shbody p { margin:6px 0; } .shbody details { margin:0; } .shbody li { margin:6px 0; overflow-wrap:anywhere; }
@@ -73,3 +72,12 @@ svg.bench .ax, svg.bench .box { stroke:var(--bd); fill:none; } svg.bench .spread
 svg.bench .med { stroke:var(--fg); stroke-width:2; } svg.bench .ref { stroke:var(--dim); stroke-dasharray:5 4; }
 svg.bench .pt { fill:var(--dim); fill-opacity:.8; } svg.bench .mine { fill:none; stroke:var(--fg); stroke-width:3; }
 #benchList { padding-left:1.2rem; } #benchList li { margin:4px 0; overflow-wrap:anywhere; }
+/* alert.js: boxes that drop from the top, in the open dialog when there is one; never more than the top third */
+.alerts { position:fixed; z-index:9; top:env(safe-area-inset-top); left:0; right:0; max-width:34rem; max-height:33vh; max-height:33dvh; margin:0 auto; padding:0 8px; overflow-y:auto; overscroll-behavior:contain; pointer-events:none; }
+.alert { display:flex; gap:10px; align-items:flex-start; margin:8px 0 0; padding:4px 4px 4px 12px; background:var(--btn); border:3px double var(--fg); border-radius:8px; pointer-events:auto; }
+.alert.ok { padding:0 12px; border:1px solid var(--bd); pointer-events:none; }
+.alert > b, .alert p { margin:10px 0; } .alert > div { flex:1; min-width:0; overflow-wrap:anywhere; }
+.alert button { flex:none; min-width:44px; padding:0; }
+dialog.sheet .alerts { position:absolute; top:3.6rem; } /* below the sheet's title bar: Close stays in reach */
+@media (prefers-reduced-motion: no-preference) { .alert { animation:drop .2s ease-out; } }
+@keyframes drop { from { transform:translateY(-100%); } }

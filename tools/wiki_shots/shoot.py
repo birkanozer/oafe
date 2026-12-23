@@ -56,7 +56,7 @@ OVERLAP = 40  # px of the page shown again at the top of the next screen: about 
 # and layers are left out).
 SCREEN = r"""(() => {
   const hd = document.querySelector('header').getBoundingClientRect(), dk = document.querySelector('.dock').getBoundingClientRect();
-  const LAYERS = '.overlay, #vset, #helpSheet, #pickPanel, #camAlert, #pick', has = (e) => e.getClientRects().length;
+  const LAYERS = '.overlay, #vset, #helpSheet, #pickPanel, #alerts .card, #pick', has = (e) => e.getClientRects().length;
   const vis = (e) => has(e) && getComputedStyle(e).visibility !== 'hidden' && !e.closest('[hidden]') &&
     !e.closest('details:not([open]) > :not(summary)');
   const below = [], lists = {};

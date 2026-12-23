@@ -1,7 +1,7 @@
 // Settings > Setup (clock, site from the phone's GPS or typed, Polar alt) and the firmware settings rows (:XC).
 import { t, getLang, TEXT } from "./text.js";
 import { link, send } from "./lx.js";
-import { $, S, on, emit, ask, el, fillGrid, fmtDeg, setText, sleep } from "./ui.js";
+import { $, S, on, emit, ask, notify, el, fillGrid, fmtDeg, setText, sleep } from "./ui.js";
 import { pad } from "./astro.js";
 import { refusedText } from "./prime.js";
 
@@ -67,7 +67,7 @@ export async function confirmSite() {
 }
 async function applySite(p) {
   const ok = await sendSite(p.lat, p.lon);
-  $("suMsg").textContent = ok ? t("suApplied") : refusedText();
+  notify("site", ok ? t("suApplied") : refusedText(), ok);
   try {
     if (!ok) return emit("siteChanged"); // Motus kept its old site: keep its elevation too
     if (p.alt != null) localStorage.setItem("oac-alt", String(p.alt));
@@ -78,15 +78,14 @@ async function applySite(p) {
 // The site's question, in the page's confirm box: a card below the form was off a phone's screen.
 async function offer(p) {
   const ok = p && p.lat >= -90 && p.lat <= 90 && p.lon >= -180 && p.lon <= 180;
-  if (!ok) return void ($("suMsg").textContent = t("suBad"));
+  notify("site", ok ? "" : t("suBad"));
+  if (!ok) return;
   p.alt = p.alt >= -500 && p.alt <= 9000 ? p.alt : null; // null >= -500 is true: an absent one stays null
-  $("suMsg").textContent = "";
   const text = t("suAsk", p.lat.toFixed(4), p.lon.toFixed(4)) +
     " " + (p.alt != null ? t("suAskAlt", Math.round(p.alt)) : t("suAskNoAlt")) + (p.acc >= 0 && p.acc < 1e6 && p.acc != null ? " " + t("suAskAcc", Math.round(p.acc)) : "") +
     (S.xu && S.xu.synced ? " " + t("clearsSync") : "");
   if (!(await ask(text, t("apply")))) return;
   await applySite(p);
-  $("suMsg").scrollIntoView({ block: "center" }); // "nearest" ends behind the docked STOP
 }
 
 $("suSite").onsubmit = (e) => {
@@ -209,7 +208,7 @@ async function setRow(r, input) {
   const back = parseInt(await send(":XCG" + r.id + "#"), 10);
   if (!isNaN(back)) r.value = back;
   input.value = r.type === "I" ? (r.value / k).toFixed(r.dec) : r.value;
-  $({ N: "netMsg", M: "motMsg" }[r.group] || "rowsMsg").textContent = ok ? t("savedRow") : t("refusedRow", r.min / k, r.max / k);
+  notify(rowWords(r).label, ok ? t("savedRow") : t("refusedRow", r.min / k, r.max / k), ok);
   emit("rows");
 }
 
@@ -222,9 +221,7 @@ function drvText(r) {
   return f.length === 5 ? (t("drvRes")[+f[0]] ?? f[0]) + " (" + t("drvLine", f[1], f[2], f[3], f[4]) + ")" : "-";
 }
 function renderDrv() {
-  const none = drv && drv.every(([, r]) => r === ""), down = drv && drv.every(([, r]) => r === null); // "" = a v0.19 Motus (no :XCD)
-  $("drvMsg").textContent = none ? t("drvNone") : down ? t("noReply") : "";
-  fillGrid($("drvGrid"), drv && !none && !down ? drv.map(([name, r]) => [name, drvText(r)]) : []); // a failed row shows "-"
+  fillGrid($("drvGrid"), drv && drv.some(([, r]) => r) ? drv.map(([name, r]) => [name, drvText(r)]) : []); // a failed row shows "-"
 }
 $("drvRead").onclick = async () => {
   $("drvRead").disabled = true; // one read at a time
@@ -232,6 +229,7 @@ $("drvRead").onclick = async () => {
     const rows = [];
     for (const [id, name] of DRV_AXES) if (!(S.xu && S.xu.fitted[id] === "0")) rows.push([name, await send(":XCD" + id + "#")]);
     drv = rows.length ? rows : null;
+    notify("drvTitle", !drv ? "" : rows.every(([, r]) => r === "") ? t("drvNone") : rows.every(([, r]) => r === null) ? t("noReply") : ""); // "" = a v0.19 Motus (no :XCD)
     renderDrv();
   } finally {
     $("drvRead").disabled = false;

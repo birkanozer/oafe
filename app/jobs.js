@@ -2,11 +2,12 @@
 // core/Jobs.hpp). One chip per job; a tap opens its line with Stop (a confirm box first: Stop / Keep going) or the note that
 // it cannot be stopped now. The server decides what is safe: "cancel":false on the job, 409 "notnow" when it passed that point.
 import { t } from "./text.js";
-import { $, on, el, ask, getJson, postJson, keepAwake } from "./ui.js";
+import { $, on, emit, el, ask, notify, getJson, postJson, keepAwake, runSeen, runOpen, runOwn, stopCam } from "./ui.js";
 import { pushed } from "./push.js";
 
 const POLL_MS = 3000; // while Iris does not push
-let jobs = [], open = null, msgTimer = 0;
+let jobs = [], open = null;
+const NAME = { light: "jobLight", dark: "jobDark", all: "jobAll", restack: "jobRestack", iris: "jobIris", motus: "jobMotus", catalog: "jobCatalog", check: "jobCheck" };
 
 function chipText(j) {
   const p = j.percent != null ? j.percent + "%" : "";
@@ -14,14 +15,13 @@ function chipText(j) {
     case "light": return j.state === "stacking" ? t("jobLightStack") : t("jobLight") + " " + j.done + "/" + j.count;
     case "dark": return t("jobDark") + (j.pairs ? " " + j.pair + "/" + j.pairs : "");
     case "all": return [t("jobAll"), j.steps ? j.step + "/" + j.steps : "", p].filter(Boolean).join(" ");
-    default: return [t({ restack: "jobRestack", iris: "jobIris", motus: "jobMotus", catalog: "jobCatalog", check: "jobCheck" }[j.kind]), p].filter(Boolean).join(" ");
+    default: return [t(NAME[j.kind]), p].filter(Boolean).join(" ");
   }
 }
 
-// The three parts are built once and only their insides change: the note stays one aria-live region (a rebuilt one is not
-// announced), and a rebuild keeps the focus on the same chip or Stop button.
-const chipsBox = el("div", { class: "chips" }), panelBox = el("div", { class: "jobPanel" }), note = el("p", { class: "msg", role: "status", "aria-live": "polite" });
-$("jobs").append(chipsBox, panelBox, note);
+// The two parts are built once and only their insides change; a rebuild keeps the focus on the same chip or Stop button.
+const chipsBox = el("div", { class: "chips" }), panelBox = el("div", { class: "jobPanel" });
+$("jobs").append(chipsBox, panelBox);
 let shape = ""; // the chips' kinds, the open one and its cancel flag: an unchanged shape only updates the numbers
 // Where the focus goes when its chip or Stop button is gone (a stopped job): another chip, else the page title (a
 // focused element removed from the page leaves the focus on <body>).
@@ -71,11 +71,16 @@ async function stop(j) {
   // A session's stack stops as a re-stack does: the RAW frames stay, no stack is written.
   const key = j.state === "stacking" && (j.kind === "light" || j.kind === "dark") ? "jobAsk_restack" : "jobAsk_" + j.kind;
   if (!(await ask(t(key), t("jobStop"), null, t("jobKeep")))) return;
+  const say = (s) => notify(NAME[j.kind], s);
+  say("");
   // A session has its own stop (frames stay and are stacked); the other jobs go through Iris's cancel rules.
-  const r = j.kind === "light" || j.kind === "dark" ? await postJson("/api/cam/session", { stop: true }) : await postJson("/api/jobs/cancel", { kind: j.kind });
+  const cam = j.kind === "light" || j.kind === "dark";
+  if (!cam) runOwn(j.kind);
+  const r = cam ? await stopCam() : await postJson("/api/jobs/cancel", { kind: j.kind });
+  if (!cam && r.status !== 200) runOwn(j.kind, false);
   if (r.status === 409 && r.j.error === "notnow") say(t("jobLate"));
   else if (r.status !== 200 && r.j.error !== "nojob") say(r.status === 0 ? t("noIris") : String(r.j.error || r.status));
-  else if (j.kind !== "light" && j.kind !== "dark") { // cancelled (or already gone): its chip goes now, not at the next push
+  else if (!cam) { // cancelled (or already gone): its chip goes now, not at the next push
     seq++; // a GET already on its way must not bring it back
     jobs = jobs.filter((x) => x.kind !== j.kind);
     render();
@@ -83,15 +88,25 @@ async function stop(j) {
   poll();
 }
 
-function say(text) {
-  note.textContent = text;
-  clearTimeout(msgTimer);
-  msgTimer = setTimeout(() => { note.textContent = ""; }, 6000);
-}
-
+// "jobend" (kind): one of the camera's jobs this page started or saw running left the list; ses.js reads how it went.
 function set(body) {
   jobs = (body && Array.isArray(body.jobs) ? body.jobs : []);
   render();
+  for (const kind of ["light", "dark", "restack"])
+    if (jobs.some((j) => j.kind === kind)) kind === "dark" ? seeDark() : runSeen(kind);
+    else {
+      if (kind === "dark") darkAsked = false;
+      if (runOpen(kind)) emit("jobend", kind);
+    }
+}
+// A Sky test is listed as "dark" too: only the dark run's own status opens one, asked once while the job is listed.
+let darkAsked = false;
+async function seeDark() {
+  if (darkAsked || runOpen("dark")) return;
+  darkAsked = true;
+  const s = await getJson("/api/cam/darks");
+  if (!s) darkAsked = false; // no answer: asked again with the next list
+  else if (s.state === "running") runSeen("dark");
 }
 let seq = 0; // the newest request or push wins: an older GET answering late must not undo a fresher body
 async function poll() {

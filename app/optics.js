@@ -4,12 +4,12 @@
 // position (eyepiece or finder: the Camera page's layout and guide calibration); the Status and Camera pages switch it
 // from a dropdown, always after a confirm, never while a session, solve or calibration runs.
 import { t, errText } from "./text.js";
-import { $, on, emit, el, ask, getJson, postJson, sleep } from "./ui.js";
+import { $, notify, on, emit, el, ask, getJson, postJson, sleep } from "./ui.js";
 const lensSeen = () => { try { return localStorage.getItem("oac-lens-ok") !== null; } catch (e) { return false; } };
 const lensOk = () => { try { localStorage.setItem("oac-lens-ok", "1"); } catch (e) { /* not kept */ } };
 
 let o = null;
-let pending = 0; // changes in flight (post): steps 2 and 3 are disabled until Iris answers
+let pending = 0; // changes in flight (post): the whole tab is disabled until Iris answers
 export const getOptics = () => o;
 const finder = (p) => !!p && p.pos === "finder";
 
@@ -41,7 +41,7 @@ const fallback = (gone) => modePresets().find(([, i]) => !gone.includes(i))?.[0]
 const afterText = (next) => (next ? t("optInstead", presetName(next), next.scale.toFixed(2)) : t("optNoneAfter"));
 
 // ---- the chips (Status, Camera) ----
-function fillChip(sel, msg) {
+function fillChip(sel, msg) { // msg: why there is nothing to choose
   if (!o) {
     sel.replaceChildren(el("option", { value: "" }, t("noIris")));
     sel.disabled = true;
@@ -55,38 +55,39 @@ function fillChip(sel, msg) {
   sel.disabled = !items.length;
   msg.textContent = o.tel === 0 ? t("optNoTel") : !items.length ? t("optChipNone") : o.active < 0 ? t("optNoActive") : "";
 }
-for (const [id, msg] of [["optChip", "optChipMsg"], ["optChipCam", "optChipCamMsg"]]) {
+for (const id of ["optChip", "optChipCam"]) {
   $(id).onchange = (e) => {
     const i = +e.target.value;
     e.target.value = String(o ? o.active : ""); // only a confirmed switch changes it
-    switchTo(i, $(msg));
+    switchTo(i);
   };
 }
 
 // Every change of the active preset goes through here: a fresh state (busy), then the confirm, then the POST.
-async function switchTo(i, msg) {
+async function switchTo(i) {
   await load();
   if (!o || i === o.active || !o.presets[i]) return;
-  if (o.busy) return void (msg.textContent = t("optInUse"));
+  if (o.busy) return notify("optTab", t("optInUse"));
   const p = o.presets[i], now = o.presets[o.active];
   const q = t("optAskSwitch", presetName(p), p.scale.toFixed(2)) +
     (finder(p) !== finder(now) ? " " + t("optAskPos", t(finder(p) ? "posFinder" : "posEyepiece")) : "");
-  if (await ask(q, t("optSwitch"))) await post({ preset: i }, msg);
+  if (await ask(q, t("optSwitch"))) await post({ preset: i });
 }
 
 // ---- render ----
-function render() {
+function render(typed = false) { // typed: a refused Save, what stands in the forms stays
   $("afFov").textContent = o && o.scale > 0 ? fovText() : "";
   fillChip($("optChip"), $("optChipMsg"));
   fillChip($("optChipCam"), $("optChipCamMsg"));
   const noTel = !o || o.tel === 0;
-  $("optStep2").disabled = $("optStep3").disabled = noTel || pending > 0; // a change in flight: the lists wait for it
+  $("optStep1").disabled = $("optStep4").disabled = pending > 0; // a change in flight: the tab waits for it
+  $("optStep2").disabled = $("optStep3").disabled = noTel || pending > 0;
   $("optStart").hidden = !o || o.tel !== 0;
   $("optNew").hidden = noTel;
   emit("optics", o); // the Camera page: field, scale and the eyepiece or finder layout
   if (!o) return;
   // Step 1 and the camera.
-  const val = (id, v) => { if (document.activeElement !== $(id)) $(id).value = v; };
+  const val = (id, v) => { if (document.activeElement !== $(id) && !(typed && $(id).form)) $(id).value = v; };
   val("optName", o.name); val("optType", o.type || "mirror"); val("optTel", o.tel || ""); val("optAp", o.ap || "");
   val("optLens", o.lens); val("optFap", o.fap || ""); val("optPitch", o.pitch); val("optMode", o.camMode); val("optWbR", o.wbR); val("optWbB", o.wbB); val("optLoc", o.location || "off");
   // The camera cannot report its lens: afocal presets with the lens still at the default (core/Optics opticsDefaults
@@ -135,7 +136,6 @@ function renderPresets() {
   $("optPresets").replaceChildren(...items.map(([p, i]) => {
     const on = i === o.active;
     if (renaming === i) { // the name, and whether this preset is the finder (with the finder's focal length)
-      const msg = $("optMsg3");
       const inp = el("input", { value: p.n, maxlength: 23, placeholder: presetName({ ...p, n: "" }), "aria-label": t("optPname"), title: t("help_optPname") });
       const box = el("input", { type: "checkbox", checked: finder(p), "data-help": "help_optFinder" });
       const fl = el("input", { type: "number", min: 30, max: 2000, step: "any", inputmode: "decimal", value: finder(p) ? p.ffl : "" });
@@ -143,9 +143,9 @@ function renderPresets() {
       box.onchange = () => { flRow.hidden = !box.checked; };
       const ok = async () => {
         const fin = box.checked, f = num(+fl.value, 1);
-        if (fin && !(f >= 30 && f <= 2000)) return void (msg.textContent = t("optFflBad"));
-        if (inp.value.trim() !== p.n && !(await post({ namePreset: i, pname: bytes23(inp.value) }, msg))) return;
-        if ((fin !== finder(p) || (fin && f !== p.ffl)) && !(await post(fin ? { posPreset: i, pos: "finder", ffl: f } : { posPreset: i, pos: "eyepiece" }, msg))) return;
+        if (fin && !(f >= 30 && f <= 2000)) return notify("optTab", t("optFflBad"));
+        if (inp.value.trim() !== p.n && !(await post({ namePreset: i, pname: bytes23(inp.value) }))) return;
+        if ((fin !== finder(p) || (fin && f !== p.ffl)) && !(await post(fin ? { posPreset: i, pos: "finder", ffl: f } : { posPreset: i, pos: "eyepiece" }))) return;
         renaming = -1;
         render();
       };
@@ -163,7 +163,7 @@ function renderPresets() {
       el("span", { class: "name" + (on ? " on" : "") }, (on ? "● " : "") + presetName(p),
         el("span", { class: "meta" }, meta.join(" · ") + (wt ? " · ⚠ " + wt : ""))),
       on ? el("span", { class: "hint" }, t("optInUseTag")) :
-        el("button", { type: "button", onclick: () => switchTo(i, $("optMsg3")) }, t("optUse")),
+        el("button", { type: "button", onclick: () => switchTo(i) }, t("optUse")),
       el("button", { type: "button", title: t("optRename"), "aria-label": t("optRename"), onclick: () => { renaming = i; render(); } }, "✎"));
   }));
 }
@@ -201,12 +201,12 @@ async function retry(body, snap) {
   return r;
 }
 // One change; Iris answers with the new state. True when applied.
-export async function post(body, msg = $("optMsg")) {
+export async function post(body) {
   const before = o && o.active >= 0 ? ident(o, o.presets[o.active]) : null;
   const snap = o;
   pending++;
-  msg.textContent = t("optSaving");
-  $("optStep2").disabled = $("optStep3").disabled = true; // no render here: the ticked box stays as it is
+  notify("optTab", "");
+  for (const n of [1, 2, 3, 4]) $("optStep" + n).disabled = true; // no render here: the ticked box stays as it is
   let r;
   try {
     r = await postJson("/api/optics", body);
@@ -216,32 +216,32 @@ export async function post(body, msg = $("optMsg")) {
   }
   if (r.status !== 200) {
     const e = r.j.error ?? r.status;
-    msg.textContent = r.status === 0 ? t("optNotSaved") : e === "inuse" ? t("optInUse") : t("fail", ERR[e] ? t(ERR[e]) : errText(e));
-    render(); // a refused tick shows the stored state again
+    notify("optTab", r.status === 0 ? t("optNotSaved") : e === "inuse" ? t("optInUse") : t("fail", ERR[e] ? t(ERR[e]) : errText(e)));
+    render(true); // a refused tick shows the stored state again
     return false;
   }
   o = r.j;
-  msg.textContent = "";
+  let text = t("savedRow");
   // A removal took the active preset with it: say what is in use now.
   if (before && ("delEye" in body || "delBarlow" in body || "delPreset" in body)) {
     const now = o.active >= 0 ? o.presets[o.active] : null;
-    if (!now) msg.textContent = t("optFallbackNone");
-    else if (ident(o, now) !== before) msg.textContent = t("optFallback", presetName(now));
+    if (!now) text = t("optFallbackNone");
+    else if (ident(o, now) !== before) text = t("optFallback", presetName(now));
   }
+  notify("optTab", text, true);
   render();
   return true;
 }
 
 // Removing an eyepiece or Barlow removes its presets: confirm when it has any, and say what replaces the active one.
 async function delEntry(kind, i) {
-  const msg = $("optMsg2");
   const hit = () => o.presets.map((p, k) => [p, k]).filter(([p]) => (kind === "e" ? p.e : p.b) === i);
   if (hit().some(([, k]) => k === o.active)) await load(); // fresh "busy" before the active preset can go
   const gone = hit();
   const body = kind === "e" ? { delEye: i } : { delBarlow: i };
   if (gone.length) {
     const activeGoes = gone.some(([, k]) => k === o.active);
-    if (activeGoes && o.busy) return void (msg.textContent = t("optInUse"));
+    if (activeGoes && o.busy) return notify("optTab", t("optInUse"));
     let q = t("optAskDel", kind === "e" ? eyeName(o.eyes[i]) : barlowName(o.barlows[i]), gone.map(([p]) => presetName(p)).join(", "));
     if (activeGoes) {
       const next = fallback(gone.map(([, k]) => k));
@@ -252,23 +252,22 @@ async function delEntry(kind, i) {
   endEdit("e"); // indices shift: an edit or rename in progress would hit another entry
   endEdit("b");
   renaming = -1;
-  post(body, msg);
+  post(body);
 }
 
 // A matrix cell: tick adds the preset, untick removes it (the active one only after a confirm).
 async function toggle(e, b, k, box) {
-  const msg = $("optMsg3");
   renaming = -1; // preset indices shift
-  if (box.checked) return void post({ addPreset: true, pe: e, pb: b }, msg);
-  if (k !== o.active) return void post({ delPreset: k }, msg);
+  if (box.checked) return void post({ addPreset: true, pe: e, pb: b });
+  if (k !== o.active) return void post({ delPreset: k });
   await load();
   if (o.busy) {
-    msg.textContent = t("optInUse");
+    notify("optTab", t("optInUse"));
     return render();
   }
   const next = fallback([k]);
   const q = t("optAskUntick", presetName(o.presets[k])) + " " + afterText(next);
-  if (await ask(q, t("optRemove"))) post({ delPreset: k }, msg);
+  if (await ask(q, t("optRemove"))) post({ delPreset: k });
   else render();
 }
 
@@ -301,24 +300,24 @@ $("optEyeForm").onsubmit = async (e) => {
   e.preventDefault();
   const fl = num(+$("optAddEye").value, 2), afov = $("optAfov").value ? num(+$("optAfov").value, 1) : 0;
   const body = editing.e >= 0 ? { setEye: editing.e, fl, afov } : afov ? { addEye: fl, afov } : { addEye: fl };
-  if (await post(body, $("optMsg2"))) endEdit("e");
+  if (await post(body)) endEdit("e");
 };
 $("optBarlowForm").onsubmit = async (e) => {
   e.preventDefault();
   const f = num(+$("optAddBarlow").value, 3);
-  if (await post(editing.b >= 0 ? { setBarlow: editing.b, factor: f } : { addBarlow: f }, $("optMsg2"))) endEdit("b");
+  if (await post(editing.b >= 0 ? { setBarlow: editing.b, factor: f } : { addBarlow: f })) endEdit("b");
 };
 
 // Step 1.
 $("optTelForm").onsubmit = (e) => {
   e.preventDefault();
-  post({ name: bytes23($("optName").value), type: $("optType").value, tel: num(+$("optTel").value, 3), ap: num(+$("optAp").value, 3) }, $("optMsg1"));
+  post({ name: bytes23($("optName").value), type: $("optType").value, tel: num(+$("optTel").value, 3), ap: num(+$("optAp").value, 3) });
 };
 $("optNew").onclick = async () => {
   if (!(await ask(t("optAskNew"), t("optNew")))) return;
   endEdit("e");
   endEdit("b");
-  post({ clear: true }, $("optMsg1"));
+  post({ clear: true });
 };
 
 // The camera: the mode picks the other kind of preset, so it is a preset change too.
@@ -328,7 +327,7 @@ $("optMode").onchange = async (e) => {
   e.target.blur(); // render() leaves a focused field alone
   await load();
   if (!o || m === o.camMode) return;
-  if (o.busy) return void ($("optMsg").textContent = t("optInUse"));
+  if (o.busy) return notify("optTab", t("optInUse"));
   const next = o.presets.find((p) => (p.e < 0) === (m === "prime")), label = t(m === "prime" ? "optPrime" : "optAfocal");
   const q = next ? t("optAskMode", label, presetName(next), next.scale.toFixed(2)) : t("optAskModeNone", label);
   if (await ask(q, t("optSwitch"))) post({ mode: m });
@@ -345,13 +344,12 @@ $("optCamForm").onsubmit = (e) => {
   const v = (id) => num(+$(id).value, 3);
   post({ lens: v("optLens"), fap: Math.round(+$("optFap").value) || 0, pitch: v("optPitch"), wbR: v("optWbR"), wbB: v("optWbB") });
 };
-// After a plate solve: set the camera lens so the derived scale matches the measured one (afocal only); the answer goes
-// to msg (the Align page's Advanced card).
-export async function useMeasured(scale, msg) {
+// After a plate solve: set the camera lens so the derived scale matches the measured one (afocal only).
+export async function useMeasured(scale) {
   if (!o || o.mode !== "afocal") return;
   if (!(await ask(t("optAskMeasured", scale.toFixed(3), mm(o.lens), mm((o.lens * o.scale) / scale)), t("apply")))) return;
   lensOk();
-  await post({ measured: num(scale, 4) }, msg);
+  await post({ measured: num(scale, 4) });
 }
 
 on("page", (p) => { if (["status", "point", "camera", "adjust"].includes(p)) load(); }); // point: the eyepiece gate; adjust: Align's Use measured

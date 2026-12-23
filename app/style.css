@@ -7,7 +7,7 @@
   --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --r1:6px; --r2:8px; --tap:44px; --hq:24px;
   --fs-xs:.8rem; --fs-s:.875rem; --fs-m:1rem; --fs-l:1.125rem; --fs-xl:1.375rem; --fs-xxl:1.625rem;
   --sat:env(safe-area-inset-top,0px); --sab:env(safe-area-inset-bottom,0px); --sal:env(safe-area-inset-left,0px); --sar:env(safe-area-inset-right,0px);
-  --kb:0px; --jobsH:0px; --stopH:56px; --navH:48px; --dock:calc(var(--stopH) + var(--navH) + 20px + var(--sab) + var(--jobsH)); }
+  --kb:0px; --vt:0px; --jobsH:0px; --stopH:56px; --navH:48px; --dock:calc(var(--stopH) + var(--navH) + 20px + var(--sab) + var(--jobsH)); }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { background:var(--bg); scrollbar-color:var(--bd) var(--bg); -webkit-text-size-adjust:100%; text-size-adjust:100%; overscroll-behavior-y:none; }
 body { margin:0; background:var(--bg); color:var(--fg); font:var(--fs-m)/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; }
@@ -214,8 +214,6 @@ details.night { border-top:1px solid var(--line); } details.night > summary { fo
 #jobs .chip.on { border-color:var(--fg); }
 #jobs .jobPanel { display:flex; align-items:center; justify-content:space-between; gap:var(--s2); font-size:var(--fs-s); }
 #jobs .jobStop { min-height:var(--tap); padding:var(--s1) var(--s4); }
-#jobs .msg { margin:0; }
-#jobs .msg:empty { display:none; }
 /* The bar: the mount's state and its action on one line (two when a language needs it); red for a stop, neutral for a start. */
 #stop { display:block; min-height:var(--stopH); padding:var(--s1) var(--s2); font-size:var(--fs-l); font-weight:800; line-height:1.2; background:var(--stop); color:var(--stopfg); border-color:var(--fg); }
 #stop.go { background:var(--btn); color:var(--fg); border-color:var(--bd); }
@@ -315,7 +313,7 @@ dt > .hq, h2 > .hq, summary > .hq { margin-left:var(--s2); }
 .seg2 { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:var(--s1); margin:var(--s2) 0; }
 .seg2 button { min-width:0; padding:var(--s2) var(--s1); }
 .card.tight { padding:var(--s2) var(--s3); } .card.tight h2 { margin-bottom:var(--s1); } .card.tight .row { margin:var(--s1) 0; }
-.card.tight .msg:empty, #gdPostMsg:empty { min-height:0; margin:0; } .card.tight label.inline { margin:0; } .card.tight .hint { margin:var(--s1) 0; }
+.card.tight .msg:empty { min-height:0; margin:0; } .card.tight label.inline { margin:0; } .card.tight .hint { margin:var(--s1) 0; }
 .two { display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:var(--s2); } .two label { margin:0; }
 .nudge4 { display:grid; grid-template-columns:auto 1fr 1fr auto 1fr 1fr; gap:var(--s1); align-items:center; margin:var(--s2) 0 var(--s1); }
 .nudge4 button { font-size:var(--fs-l); font-weight:700; min-height:var(--tap); padding:0; touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
@@ -333,9 +331,20 @@ dt > .hq, h2 > .hq, summary > .hq { margin-left:var(--s2); }
   max-height:42vh; overflow:auto; max-width:34rem; margin:0 auto; border-color:var(--fg); }
 #vset h2 { display:flex; justify-content:space-between; align-items:center; margin-top:0; }
 #pick { z-index:27; } #helpSheet { z-index:28; } /* above the view settings sheet (its pickers and ? open over it) */
-#camAlert { position:fixed; left:calc(var(--s3) + var(--sal)); right:calc(var(--s3) + var(--sar)); top:calc(var(--s3) + var(--sat)); z-index:29;
-  max-width:32rem; margin:0 auto; display:flex; gap:var(--s3); align-items:center; border-color:var(--fg); }
-#camAlert p { flex:1; margin:0; min-width:0; overflow-wrap:anywhere; }
+/* The alert boxes (ui.js notify): over the boxes and sheets, never over the dock (its own scroll when they are too tall); taps beside them go through */
+#alerts { position:fixed; left:calc(var(--s3) + var(--sal)); right:calc(var(--s3) + var(--sar)); top:calc(var(--s3) + var(--sat) + var(--vt)); z-index:29;
+  max-width:32rem; margin:0 auto; pointer-events:none; overflow:auto; overscroll-behavior:contain;
+  max-height:min(60vh, calc(100vh - var(--dock) - var(--kb) - var(--vt) - var(--sat) - 2 * var(--s3)));
+  max-height:min(60dvh, calc(100dvh - var(--dock) - var(--kb) - var(--vt) - var(--sat) - 2 * var(--s3))); }
+#alerts .card { display:flex; gap:var(--s3); align-items:center; margin:0 0 var(--s2); padding:var(--s2) var(--s3); border-color:var(--fg); pointer-events:auto; }
+#alerts .card:not(.ok) { border-width:2px; }
+#alerts .mk { font-size:var(--fs-l); font-weight:700; }
+#alerts p { flex:1; margin:0; min-width:0; overflow-wrap:anywhere; }
+#alerts button { flex:none; min-width:var(--tap); }
+@media (prefers-reduced-motion:no-preference) {
+  #alerts .card { animation:drop .25s ease-out; }
+  @keyframes drop { from { transform:translateY(-100%); opacity:0; } }
+}
 #optChipCamMsg:empty { min-height:0; margin:0; }
 #adLock + h2 { margin-top:var(--s2); } /* the Home block sits right under the sub-tabs, so every sub reaches it on the first screen */
 /* Camera: Frame / Live on its own line, then the Start session shortcut with Frame / Live's "?" at its right */

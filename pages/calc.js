@@ -2,6 +2,7 @@
 // and the session planner. The model is reach.js; nothing leaves the browser (the inputs are kept in localStorage).
 import * as M from "./reach.js";
 import * as Rig from "./rig.js";
+import { alertBox, alertSays, clearAlert } from "./alert.js";
 import { init, t, lang } from "./text.js";
 
 const $ = (id) => document.getElementById(id);
@@ -183,22 +184,26 @@ function drawYear() {
 }
 
 // The planner: the clicked object through a session from the start time on the evening's date (a time before noon is
-// the next morning; this device's clock), with the combination picked above.
-function drawPlan() {
+// the next morning; this device's clock), with the combination picked above. tapped: the user asked for this plan, so a
+// refusal drops from the top instead of the line under the button.
+function drawPlan(tapped) {
   const tb = $("planT"), c = res && res.combos[+$("combo").value], ob = objs && objs[target];
   tb.textContent = "";
   $("pexp").max = M.expOf(res.p);
   if (!$("pexp").value || +$("pexp").value > M.expOf(res.p)) $("pexp").value = M.expOf(res.p);
   $("planTarget").textContent = ob ? t("planTarget", [ob.m ? "M " + ob.m : "", ob.name, ob.common].filter(Boolean).join(" · "), comboLabel(c)) : t("planPick");
   $("planMsg").textContent = "";
+  if (tapped) clearAlert("plan"); // a new try; a redraw leaves the last refusal up
   if (!ob) return;
-  if (!res.site) { $("planMsg").textContent = t("noSite"); return; }
+  const no = (text) => { if (tapped) alertBox("plan", text); if (!alertSays("plan", text)) $("planMsg").textContent = text; };
+  if (!res.site) return no(t("noSite"));
   const exp = +$("pexp").value, n = +$("pn").value, tm = /^(\d{2}):(\d{2})/.exec($("t0").value);
-  if (!(exp >= 1 && exp <= M.expOf(res.p))) { $("planMsg").textContent = t("bad", $("pexp").closest("label").querySelector("span").textContent); return; }
-  if (!(Number.isInteger(n) && n >= 1 && n <= M.K.maxFrames)) { $("planMsg").textContent = t("bad", $("pn").closest("label").querySelector("span").textContent); return; }
-  if (!tm) { $("planMsg").textContent = t("bad", $("t0").closest("label").querySelector("span").textContent); return; }
+  if (!(exp >= 1 && exp <= M.expOf(res.p))) return no(t("bad", $("pexp").closest("label").querySelector("span").textContent));
+  if (!(Number.isInteger(n) && n >= 1 && n <= M.K.maxFrames)) return no(t("bad", $("pn").closest("label").querySelector("span").textContent));
+  if (!tm) return no(t("bad", $("t0").closest("label").querySelector("span").textContent));
   const sb = M.presetSb(res.p, c.o, ob);
-  if (sb == null) { $("planMsg").textContent = t(ob.group === M.OCL ? "planStars" : "noSb"); return; }
+  if (sb == null) return no(t(ob.group === M.OCL ? "planStars" : "noSb"));
+  clearAlert("plan");
   const s = res.site, t0 = new Date(s.y, s.m - 1, s.d + (+tm[1] < 12 ? 1 : 0), +tm[1], +tm[2]).getTime();
   const r = M.session(res.p, c.o, ob, sb, s.lat, s.lon, t0, exp, n);
   const marked = r.fr.filter((f) => f.why).length, q = (x) => t("qual")[x >= 20 ? 3 : x >= 10 ? 2 : x >= 5 ? 1 : 0];
@@ -224,9 +229,17 @@ function drawPlan() {
   }
 }
 
-async function calculate() {
+// tapped: from a button, so a bad field is an alert box; a change while filling the form stays on the line.
+async function calculate(tapped) {
   const r = read();
-  if (r.bad) { run++; $("msg").textContent = t("bad", r.bad); return; } // also stops an older scan writing over it
+  if (r.bad) {
+    run++; // also stops an older scan writing over it
+    const text = t("bad", r.bad);
+    if (tapped) alertBox("calc", text);
+    $("msg").textContent = alertSays("calc", text) ? "" : text;
+    return;
+  }
+  clearAlert("calc"); // every field reads again
   const id = ++run, { p, site } = r;
   Rig.store({ ...p, lat: $("lat").value, lon: $("lon").value });
   $("msg").textContent = t("busy");
@@ -275,7 +288,7 @@ function redrawText() {
 }
 
 Rig.build($("rig"));
-$("rig").addEventListener("change", calculate); // Bortle, SQM, optics: recount at once (a change then submit: the run counter drops the older)
+$("rig").addEventListener("change", () => calculate()); // Bortle, SQM, optics: recount at once (a change then submit: the run counter drops the older)
 const kept = Rig.stored();
 Rig.fill(Object.assign({}, M.DEFAULTS, kept));
 for (const k of ["lat", "lon"]) if (kept[k] != null) $(k).value = kept[k];
@@ -287,17 +300,17 @@ $("date").value = validDate(keptDate || "") ? keptDate : today();
 // A complete, real date plans that night; anything else waits for the field to be left (no flash while typing).
 $("date").onchange = () => { if (validDate($("date").value)) { setDate($("date").value); calculate(); } };
 $("date").onblur = () => { if (!validDate($("date").value)) calculate(); };
-$("today").onclick = () => { setDate(today()); calculate(); };
+$("today").onclick = () => { setDate(today()); calculate(true); };
 $("yearT").onclick = (e) => {
   const tr = e.target.closest("tr[data-day]");
   if (!tr) return;
   const d = new Date(Date.UTC(res.site.y, res.site.m - 1, res.site.d + +tr.dataset.day));
   setDate(ymd(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()));
-  calculate();
+  calculate(true);
   $("night").scrollIntoView({ block: "nearest" });
 };
-$("f").onsubmit = (e) => { e.preventDefault(); calculate(); };
-$("reset").onclick = () => { Rig.fill(M.DEFAULTS); calculate(); };
+$("f").onsubmit = (e) => { e.preventDefault(); calculate(true); };
+$("reset").onclick = () => { Rig.fill(M.DEFAULTS); calculate(true); };
 $("combo").onchange = () => { drawCombos(); drawYear(); drawList(); drawPlan(); };
 $("combos").onclick = (e) => {
   const tr = e.target.closest("tr[data-i]");
@@ -305,19 +318,20 @@ $("combos").onclick = (e) => {
 };
 $("list").onclick = (e) => {
   const tr = e.target.closest("tr[data-k]");
-  if (tr) { target = +tr.dataset.k; drawList(); drawPlan(); $("planTarget").scrollIntoView({ block: "nearest" }); }
+  if (tr) { target = +tr.dataset.k; drawList(); drawPlan(true); $("planTarget").scrollIntoView({ block: "nearest" }); }
 };
-$("plan").onclick = () => { if (res) drawPlan(); };
+$("plan").onclick = () => { if (res) drawPlan(true); };
 $("q").oninput = $("only").onchange = drawList;
 $("gps").onclick = () => {
-  if (!navigator.geolocation) { $("gpsMsg").textContent = t("gpsFail", "Geolocation"); return; }
+  clearAlert("gps");
+  if (!navigator.geolocation) return alertBox("gps", t("gpsFail", "Geolocation"));
   $("gpsMsg").textContent = t("gpsAsk");
   navigator.geolocation.getCurrentPosition((pos) => {
     $("lat").value = pos.coords.latitude.toFixed(3);
     $("lon").value = pos.coords.longitude.toFixed(3);
     $("gpsMsg").textContent = "";
-    calculate();
-  }, (e) => { $("gpsMsg").textContent = t("gpsFail", e.message || "?"); }, { timeout: 30000, maximumAge: 600000 });
+    calculate(true);
+  }, (e) => { $("gpsMsg").textContent = ""; alertBox("gps", t("gpsFail", e.message || "?")); }, { timeout: 30000, maximumAge: 600000 });
 };
 
 init(redrawText).then(() => { redrawText(); calculate(); });

@@ -8,15 +8,16 @@
 // picker's first option: a Custom body with the plan's frames, dither on over 20 frames, through the same dark box.
 import { t, errText, getLang, framesText } from "./text.js";
 import { getOptics } from "./optics.js";
-import { $, S, on, emit, el, ask, getJson, postJson, stopMark, stopped, sleep, runFile, runTarget, runAuto, fetchBlob, darkCheck } from "./ui.js";
+import { $, notify, S, on, emit, el, ask, getJson, postJson, stopMark, stopped, sleep, runFile, runTarget, runAuto, fetchBlob, darkCheck, runStart, runOpen, runEnd, stopCam } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
-import { stopLoop, holdLoop, closeSet, utcNow, sesBusy, targetOf, alertMsg } from "./cam.js";
+import { stopLoop, holdLoop, closeSet, utcNow, sesBusy, targetOf } from "./cam.js";
+import { watching } from "./prime.js";
 import { commonName } from "./catalog.js";
 import { openView, savesByShare } from "./images.js";
 import { planFor, HINT } from "./point.js";
 import { PLAN, pairsOf, fitsCard, haveOf as marksOf } from "./reachplan.js";
 
-let ses = null, darks = null, cam = null, timer = 0, darkNote = "", custom = null, checked = "";
+let ses = null, darks = null, cam = null, timer = 0, said = null, custom = null, checked = "";
 const kMoonRefusals = ["nomoon", "moonedge", "moonbig"];
 const msText = (s) => +(s * 1000).toPrecision(3); // seconds as milliseconds, 3 digits: 0.00455 -> 4.55
 const darkRunning = () => !!ses && ses.pairs > 0;
@@ -146,9 +147,50 @@ function render() {
   }
   // a Moon refusal (nothing was shot or written) is said as it is; a run that ended early with frames stacked (the
   // Moon lost, a frame or card error) is Done with the reason
-  $("sesMsg").textContent = busy ? "" : darkNote || (ses.state === "done" ? (ses.error ? errText(ses.error) : "")
-    : ses.state !== "failed" ? "" : kMoonRefusals.includes(ses.error) ? errText(ses.error) : t("sesFailed", id, errText(ses.error), k));
+  $("sesMsg").textContent = busy || said === id ? "" : endText(ses); // an end its alert has said is not said again
   renderStack();
+}
+const endText = (s) => s.state === "done" ? (s.error ? errText(s.error) : "")
+  : s.state !== "failed" ? "" : kMoonRefusals.includes(s.error) ? errText(s.error) : t("sesFailed", s.id, errText(s.error), s.done);
+// The end of a session, dark run or re-stack this page started or saw running (ui.js's rule), said on whatever page is in
+// front. Not the Sky test's own runs (bench.js); a watching phone only sees the card.
+const followTill = {}; // kind -> until when an own start is followed here: a run can be over before the job list shows it
+const following = new Set();
+async function readEnd(kind) {
+  if (following.has(kind)) return;
+  following.add(kind);
+  while (runOpen(kind)) {
+    const asked = performance.now(), s = await getJson(kind === "dark" ? "/api/cam/darks" : "/api/cam/session");
+    if (watching() || (s && kind !== "dark" && s.pairs > 0)) runEnd(kind, Infinity); // a dark run took the status over
+    else if (s && !["running", "metering", "exposing", "saving", "stacking"].includes(s.state)) {
+      const run = runEnd(kind, asked);
+      if (run) sayEnd(kind, s, run.own);
+    } else if (s && asked > (followTill[kind] || 0)) break; // the list tells when it is over
+    if (runOpen(kind)) await sleep(1500);
+  }
+  following.delete(kind);
+}
+function follow(kind, m) {
+  runStart(kind, m);
+  followTill[kind] = performance.now() + 8000;
+  readEnd(kind);
+}
+on("jobend", (kind) => {
+  followTill[kind] = performance.now() + 8000; // an answer that still says "going" was asked for before the end: ask again
+  readEnd(kind);
+});
+on("restack", () => follow("restack"));
+function sayEnd(kind, s, own) {
+  const ok = s.state === "stopped" || (s.state === "done" && !s.error), quiet = s.state === "idle" || (own && s.error === "stopped");
+  if (kind !== "dark") {
+    if (kind === "light" && runTarget(s.id) === "BENCH-NPS1") return;
+    if (!quiet) said = s.id;
+    if (ses && S.page === "camera") update(s);
+  }
+  if (quiet) return;
+  if (kind === "dark") notify("jobDark", s.state === "done" ? t("darkDone", s.made, s.skipped) : ok ? t("darkStopped", s.made) : t("darkFailed", s.made, errText(s.error)), ok);
+  else if (kind === "restack") notify("imRestack", ok ? t("imRestacked") : t("fail", errText(s.error || s.state)), ok);
+  else notify("sesTitle", endText(s) || t("done2"), ok);
 }
 
 // The last finished light session: what, where, its stack and files under it (every other one: Images).
@@ -214,43 +256,43 @@ const keepLater = (v) => {
   try { v ? localStorage.setItem("oac-darklater", JSON.stringify(v)) : localStorage.removeItem("oac-darklater"); } catch (e) { /* not kept */ }
 };
 
-// `light`: the session request that starts once this run is done (the "make it now" choice), else null. A refusal is
-// said in msg (the session card's, or Settings › Camera's). True when it started.
+// `light`: the session request that starts once this run is done (the "make it now" choice), else null. True when it started.
 let darkWatch = false; // a start was accepted and its run not seen to end yet (a run can end before the page sees it)
-async function runDarks(pair, light = null, msg = $("sesMsg")) {
-  darkNote = "";
+async function runDarks(pair, light = null) {
+  notify("jobDark", "");
   lightAfterDark = light;
   await stopLoop();
   const r = await postJson("/api/cam/darks", { start: true, ...pair, time: utcNow() }); // the time names the dark runs
   if (r.status !== 202) {
     holdLoop(0); // the Frame view comes back
     lightAfterDark = null;
-    darkNote = t("fail", errText(r.j.error ?? r.status));
-    msg.textContent = darkNote;
-  } else darkWatch = true;
+    notify("jobDark", t("fail", errText(r.j.error ?? r.status)));
+  } else {
+    darkWatch = true;
+    follow("dark");
+  }
   if (S.page === "camera") setTimeout(load, 500);
   return r.status === 202;
 }
 
 // Settings › Camera's Create dark frames: every Frame preset without a master dark, after the lens-cap confirm. Its
-// progress and end show there (camset.js) and on the Camera page's session card.
-export async function makeDarks(msg, frames) {
-  msg.textContent = "";
+// progress shows there (camset.js) and on the Camera page's session card.
+export async function makeDarks(frames) {
+  notify("jobDark", "");
   const c = await darkCheck(null);
-  if (!c) return void (msg.textContent = t("fail", errText("timeout")));
-  if (!c.todo) return void (msg.textContent = t("darkAllThere", c.skip));
+  if (!c) return notify("jobDark", t("fail", errText("timeout")));
+  if (!c.todo) return notify("jobDark", t("darkAllThere", c.skip), true);
   const q = t("darkAsk", c.todo, minutes(c.secs), gbOf(c.todo * frames)) + (c.skip ? t("darkAskSkip", c.skip) : "");
-  if ((await ask(q, t("darkCapOn"))) && (await runDarks(null, null, msg))) msg.textContent = t("darkStarting");
+  if (await ask(q, t("darkCapOn"))) await runDarks(null);
 }
 
 // The Sky test's missing master darks (the test's own pairs, hw/Darks "bench"; c: its darkCheck answer), after the
 // lens-cap confirm. Its progress shows on the session card as any dark run.
-export async function benchDarks(test, c, msg) {
-  if ((await ask(t("bnDarkAsk", c.todo, minutes(c.secs)), t("darkCapOn"))) && (await runDarks({ bench: test }, null, msg)))
-    msg.textContent = t("darkStarting");
+export async function benchDarks(test, c) {
+  if (await ask(t("bnDarkAsk", c.todo, minutes(c.secs)), t("darkCapOn"))) await runDarks({ bench: test });
 }
 
-// A dark run ended (the session status lost "pairs"): what it did, and what waits for it.
+// A dark run ended (the session status lost "pairs"): what waits for it ("jobend" says how it went).
 let darkEnding = false;
 async function darkEnded() {
   if (darkEnding) return;
@@ -261,15 +303,9 @@ async function darkEnded() {
     darks = d;
     fillPresets();
     darkWatch = false;
-    darkNote = d.state === "done" ? t("darkDone", d.made, d.skipped) : d.state === "stopped" ? t("darkStopped", d.made)
-      : t("darkFailed", d.made, errText(d.error));
-    $("sesMsg").textContent = darkNote;
     const light = lightAfterDark;
     lightAfterDark = null;
-    if (light && d.state === "done" && (await ask(t("darkThenLight"), t("sesStart")))) {
-      darkNote = "";
-      startSession({ ...light, time: utcNow() });
-    }
+    if (light && d.state === "done" && (await ask(t("darkThenLight"), t("sesStart")))) startSession({ ...light, time: utcNow() });
   } finally {
     darkEnding = false;
   }
@@ -295,15 +331,16 @@ async function darkLaterAsk(d) {
   }
 }
 
-async function startSession(body, msg = $("sesMsg")) {
+async function startSession(body) {
+  notify("sesTitle", "");
   shotRun = false; // the camera button sets it again after its own start
   $("sesStart").disabled = $("sesQuick").disabled = true;
   await stopLoop(); // the Frame loop holds the camera
-  const r = await postJson("/api/cam/session", body);
+  const m = stopMark(), r = await postJson("/api/cam/session", body);
   if (r.status !== 202) {
     holdLoop(0);
-    msg.textContent = t("fail", errText(r.j.error ?? r.status));
-  }
+    notify("sesTitle", t("fail", errText(r.j.error ?? r.status)));
+  } else follow("light", m);
   setTimeout(load, 500);
   return r.status === 202;
 }
@@ -327,23 +364,22 @@ const noTargetName = (s) => ["NT", "FIELD"].find((n) => (s || "").toUpperCase() 
 $("sesStart").onclick = async () => {
   const c = choice();
   const reserved = noTargetName(c.target);
-  if (reserved) return void ($("sesMsg").textContent = t("sesTargetNt", reserved));
-  darkNote = "";
+  if (reserved) return notify("sesTitle", t("sesTargetNt", reserved));
   if (c.kind === "moon") return void (await startSession(bodyOf(c, c.count))); // no dark box, no dark advice
   if (c.kind !== "preset" && c.kind !== "ready") return void ((await startSession(bodyOf(c, c.count))) && keepLater({ advice: true }));
   $("sesStart").disabled = $("sesQuick").disabled = true;
-  if (!(await startWithDark(c, $("sesMsg")))) render();
+  if (!(await startWithDark(c))) render();
 };
 $("sesQuick").onclick = () => $("sesStart").click(); // the same handler, the same asks
 // A preset or ready-made session c: for a ready-made one the card's free space first (a plan that does not fit is
 // shortened, after a confirm; none fits: a note), then the dark box (make it now, later, or go without), then the
-// start. msg: where a refusal is said. True when the session started, "dark" when its dark run started first (the
+// start. True when the session started, "dark" when its dark run started first (the
 // session follows it, after the uncap ask on the Camera page), false when nothing did; a STOP meanwhile starts nothing.
-async function startWithDark(c, msg) {
+async function startWithDark(c) {
   const m = stopMark();
   if (c.kind === "ready") {
     const sd = await getJson("/api/sd"), fit = sd && sd.present ? fitsCard(c.plan, sd.freeMB) : null;
-    if (fit && !fit.frames) return void (msg.textContent = darkNote = t("sesReadyFull")); // the Camera page's render shows darkNote
+    if (fit && !fit.frames) return void notify("sesTitle", t("sesReadyFull"));
     if (fit && fit.shortened && !(await ask(t("sesReadyFit", fit.frames, c.count), t("sesStart")))) return false;
     if (fit) c.count = fit.frames;
   }
@@ -355,22 +391,21 @@ async function startWithDark(c, msg) {
   if (!chk || chk.todo) {
     const a = chk ? await ask(t("darkNeed", c.exp, c.gain), t("darkNow", minutes(chk.secs)), t("darkLater"), t("darkSkip"))
       : await ask(t("darkChkFail", c.exp, c.gain), t("darkNowAny"), t("darkLater"), t("darkSkip"));
-    if (a === true) return !stopped(m) && (await runDarks({ exp: c.exp, gain: c.gain }, body, msg)) && "dark";
+    if (a === true) return !stopped(m) && (await runDarks({ exp: c.exp, gain: c.gain }, body)) && "dark";
     if (a === "alt") later = true;
     else if (a !== "no") return false; // Escape, STOP or another box over it: nothing starts
   }
   if (stopped(m)) return false;
-  const ok = await startSession(body, msg);
+  const ok = await startSession(body);
   if (ok && later) keepLater({ exp: c.exp, gain: c.gain });
   return ok;
 }
 // The Arrived card's Start on Point (point.js, after this phone's GO): the target's ready-made session, as the picker's.
-on("ready:start", async ({ msg, done }) => {
+on("ready:start", async (done) => {
   darks = darks || (await getJson("/api/cam/darks"));
   const r = darks && readyOf();
   if (!r) return done(false);
-  darkNote = "";
-  done(await startWithDark(readyChoice(r), msg));
+  done(await startWithDark(readyChoice(r)));
 });
 // The camera button: a single shot is a light session of one frame with the card's choice (no dark box, no advice);
 // it shows on the session card as any session.
@@ -379,22 +414,20 @@ let shotRun = false;  // the last start was a single shot: its status never take
 $("camSave").onclick = async () => {
   const c = darks && choice();
   if (!c || shooting) return;
-  if (noTargetName(c.target)) return alertMsg(t("sesTargetNt", noTargetName(c.target)));
-  darkNote = "";
+  if (noTargetName(c.target)) return notify("sesTitle", t("sesTargetNt", noTargetName(c.target)));
   shooting = true;
   if (await startSession(bodyOf(c, 1))) shotRun = true;
-  else alertMsg($("sesMsg").textContent);
   setTimeout(() => { shooting = false; }, 1500); // until the session status disables the button
 };
 $("sesStop").onclick = async () => {
-  await postJson("/api/cam/session", { stop: true });
+  const r = await stopCam();
+  notify("sesTitle", r.status === 200 ? "" : t("fail", errText(r.j.error ?? r.status)));
   setTimeout(load, 500);
 };
 
 // ---- Advanced: the custom form in an overlay ----
 $("sesAdv").onclick = () => {
   closeSet(false);
-  $("sesAdvMsg").textContent = "";
   $("sesTarget").placeholder = (targetOf() || {}).id || "";
   $("sesAdvBox").hidden = false;
   $("sesExp").focus();
@@ -409,8 +442,9 @@ $("sesAdvOk").onclick = () => {
   const exp = +$("sesExp").value, count = +$("sesCount").value, gain = +$("sesGain").value, target = $("sesTarget").value.trim().toUpperCase();
   if (!(exp >= 0.01 && exp <= 26) || !Number.isInteger(count) || count < 1 || count > 999 ||
       !/^[A-Z0-9-]{0,16}$/.test(target))
-    return void ($("sesAdvMsg").textContent = t("sesInvalid"));
-  if (noTargetName(target)) return void ($("sesAdvMsg").textContent = t("sesTargetNt", noTargetName(target)));
+    return notify("sesCustomT", t("sesInvalid"));
+  if (noTargetName(target)) return notify("sesCustomT", t("sesTargetNt", noTargetName(target)));
+  notify("sesCustomT", "");
   custom = { exp: Math.round(exp * 1000) / 1000, count, gain, target }; // ponytail: kept for this page visit only
   advClose();
   line();

@@ -5,11 +5,11 @@
 // (GET/POST /api/cam "ntc"). Read while the tab is open.
 import { t, errText, getLang } from "./text.js";
 import { link, send } from "./lx.js";
-import { $, S, on, emit, el, getJson, postJson, gainOpt, darkCheck } from "./ui.js";
+import { $, notify, S, on, emit, el, getJson, postJson, gainOpt, darkCheck, sleep, stopMark, runStart, runOpen, runEnd, stopCam } from "./ui.js";
 import { makeDarks } from "./ses.js";
 import { utcNow } from "./cam.js";
 
-let darks = null, g = null, ntc = null, sub = "", timer = 0, wasRunning = false;
+let darks = null, g = null, ntc = null, sub = "", timer = 0;
 const shown = () => S.page === "settings" && sub === "cam" && !document.hidden;
 // A periodic refresh must not move a field under the user's finger.
 const val = (id, v) => { if (document.activeElement !== $(id) && v !== undefined) $(id).value = v; };
@@ -25,15 +25,11 @@ function renderDarks() {
   const run = darks.state === "running";
   $("darkMake").hidden = run;
   $("darkStop").hidden = !run;
-  if (run) $("darkMsg").textContent = t("darkRunSet", darks.made, darks.todo);
-  else if (wasRunning) // the run ended while the tab was open
-    $("darkMsg").textContent = darks.state === "done" ? t("darkDone", darks.made, darks.skipped)
-      : darks.state === "stopped" ? t("darkStopped", darks.made) : t("darkFailed", darks.made, errText(darks.error));
-  wasRunning = run;
+  $("darkMsg").textContent = run ? t("darkRunSet", darks.made, darks.todo) : ""; // its end: ses.js
 }
 async function setDarks(body) {
   const r = await postJson("/api/cam/darks", body);
-  $("darkMsg").textContent = r.status === 200 ? "" : r.status === 400 ? t("darkBadPairs") : t("fail", errText(r.j.error ?? r.status));
+  notify("darkSettings", r.status === 200 ? "" : r.status === 400 ? t("darkBadPairs") : t("fail", errText(r.j.error ?? r.status)));
   if (r.status !== 200) return;
   darks = r.j;
   $("darkPairs").value = darks.pairs; // a blank list came back as the defaults
@@ -50,15 +46,15 @@ async function checkDarks() {
 $("darkMake").onclick = async () => {
   $("darkMake").disabled = true;
   try {
-    await makeDarks($("darkMsg"), darks ? darks.frames : 30);
+    await makeDarks(darks ? darks.frames : 30);
   } finally {
     $("darkMake").disabled = false;
   }
   load();
 };
 $("darkStop").onclick = async () => {
-  const r = await postJson("/api/cam/session", { stop: true }); // a dark run is the camera's session job
-  if (r.status !== 200) $("darkMsg").textContent = t("fail", errText(r.j.error ?? r.status));
+  const r = await stopCam(); // a dark run is the camera's session job
+  if (r.status !== 200) notify("jobDark", t("fail", errText(r.j.error ?? r.status)));
   load();
 };
 
@@ -95,6 +91,7 @@ function renderGuide() {
     calKey = "";
     return void ($("gdSetMsg").textContent = t("noIris"));
   }
+  $("gdSetMsg").setAttribute("aria-live", g.state === "calibrating" ? "polite" : "off"); // its end has an alert box
   const key = JSON.stringify([g.cals, g.position, g.state, getLang()]);
   if (key !== calKey) { // rebuilt only when it changes, so a tap on Calibrate is never lost to a redraw
     calKey = key;
@@ -121,22 +118,38 @@ function renderGuide() {
   val("gdDecMode", s.decMode);
   val("gdSettle", s.settle);
 }
-// A post's or the backlash button's answer goes to #gdPostMsg (kept until the next one); the poll writes only #gdSetMsg.
+// A post's or the backlash button's answer is an alert box; the poll writes #gdSetMsg.
 async function guidePost(body, ok = 200) {
   const r = await postJson("/api/guide", body);
-  $("gdPostMsg").textContent = r.status === ok ? "" : t("fail", errText(r.j.error ?? r.status));
+  notify("gdTitle", r.status === ok ? "" : t("fail", errText(r.j.error ?? r.status)));
   setTimeout(load, 500);
   return r.status === ok;
 }
 // The stored loop exposure and gain are used; the date names the calibration (the phone's UTC).
-const calibrate = () => guidePost({ calibrate: true, time: utcNow() }, 202);
+// Its end is said on any page. Guiding may start again right after it, on the old calibration when the new one failed:
+// only a new one of this position is a success.
+const calOf = (s, pos) => { const c = ((s && s.cals) || {})[pos]; return c && c.present ? c.date + " " + c.scale : ""; };
+async function calibrate() {
+  const m = stopMark(), pos = g.position, before = calOf(g, pos);
+  notify("gdCal", "");
+  if (!(await guidePost({ calibrate: true, time: utcNow() }, 202))) return;
+  runStart("cal", m);
+  while (runOpen("cal")) {
+    await sleep(2000);
+    const asked = performance.now(), s = await getJson("/api/guide");
+    const end = s && s.state !== "calibrating" && runEnd("cal", asked);
+    if (!end) continue;
+    const now = calOf(s, pos), ok = s.state !== "failed" && now !== "" && now !== before;
+    if (ok || !end.own) notify("gdCal", ok ? t("done2") : s.error ? t("fail", errText(s.error)) : t("af_failed"), ok);
+  }
+}
 // One tap: the measured DEC backlash into Motus's DEC backlash row (GoTos, jogs; the guide pulses already use it).
 $("gdBlApply").onclick = async () => {
   const b = blSteps();
   if (!b || b.clamped || !link.up) return;
   const ok = (await send(":XCS" + b.row.id + "," + b.n + "#")) === "1";
   if (ok) { b.row.value = b.n; emit("rows"); }
-  $("gdPostMsg").textContent = ok ? t("gdBlApplied", b.n) : t("refusedRow", b.row.min, b.row.max);
+  notify("gdTitle", ok ? t("gdBlApplied", b.n) : t("refusedRow", b.row.min, b.row.max), ok);
 };
 $("gdAutoS").onchange = (e) => guidePost({ auto: e.target.checked });
 $("gdCentreGoto").onchange = (e) => guidePost({ centreGoto: e.target.checked });
@@ -145,7 +158,7 @@ for (const [id, key, digits] of [["gdExp", "exp", 1], ["gdGain", "gain", 0], ["g
   ["gdMinPx", "minPx", 2], ["gdMaxMs", "maxMs", 0], ["gdSettle", "settle", 0]])
   $(id).onchange = (e) => {
     const v = +e.target.value;
-    if (e.target.value === "" || !isFinite(v)) return void ($("gdPostMsg").textContent = t("fail", errText("invalid")));
+    if (e.target.value === "" || !isFinite(v)) return notify("gdTitle", t("fail", errText("invalid")));
     guidePost({ [key]: Math.round(v * 10 ** digits) / 10 ** digits });
   };
 
@@ -162,7 +175,7 @@ async function ntcPost(body, again) {
   const r = await postJson("/api/cam", { ntc: body });
   // 409 guiding: finder guiding gives the camera to Live first (as cam.js's settings do); once more after that.
   if (r.status === 409 && r.j.error === "guiding" && !again) return void setTimeout(() => ntcPost(body, true), 2500);
-  $("ntcMsg").textContent = r.status === 202 ? "" : r.status === 400 ? t("ntcBad") : t("fail", errText(r.j.error ?? r.status));
+  notify("ntcTitle", r.status === 202 ? "" : r.status === 400 ? t("ntcBad") : t("fail", errText(r.j.error ?? r.status)));
   setTimeout(load, 400);
 }
 $("ntcOn").onchange = (e) => ntcPost({ on: e.target.checked });
@@ -170,7 +183,7 @@ for (const [id, key] of [["ntcB", "b"], ["ntcR25", "r25"], ["ntcRf", "rf"]])
   $(id).onchange = (e) => {
     const v = +e.target.value;
     if (e.target.value === "" || !isFinite(v)) {
-      $("ntcMsg").textContent = t("ntcBad");
+      notify("ntcTitle", t("ntcBad"));
       return void setTimeout(load, 0); // the field goes back to the stored value
     }
     ntcPost({ [key]: v });
@@ -189,7 +202,6 @@ async function load() {
 function follow() {
   clearInterval(timer);
   if (S.page !== "settings" || sub !== "cam") return;
-  wasRunning = false;
   load().then(checkDarks);
   // ponytail: HTTP every 2 s (a calibration's steps, a dark run's count), no push subscription from Settings; upgrade:
   // wantPush("guide"/"ses") here once a second module may own a topic.

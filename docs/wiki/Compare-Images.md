@@ -52,6 +52,8 @@ stretch**, **Order** and **Blink**:
   more later. **Open a folder** (computers; not on iPhone) opens every FITS and JPEG in a folder.
 - A file that cannot be read is named with the reason ("cut short", "not a FITS or JPEG file", "a pixel format this page
   does not read") and the rest still opens.
+- What went wrong with something you tapped drops from the top of the page and stays until you close it or try again; a
+  short confirmation ("Copied.") leaves by itself after a few seconds.
 - Up to **8 images** at once. The size limits depend on the device: on a phone or tablet 24 megapixels in total and 6
   per image, on a computer 48 and 24 (a colour image counts double). The page shows the numbers for your device. A file
   over a limit is refused with the reason and nothing else changes: remove an image, then add it again.

@@ -151,7 +151,7 @@ def main():
         s = f.read_text(encoding="utf-8")
         used_help |= set(re.findall(r"\bhelp_[A-Za-z0-9_]+", s))
         used_t |= set(re.findall(r'data-t="([A-Za-z0-9_]+)"', s))
-        used_t |= set(re.findall(r'\bt\("([A-Za-z0-9_]+)"', s))
+        used_t |= set(re.findall(r'\b(?:t|notify|say)\("([A-Za-z0-9_]+)"', s))  # an alert box's head is a key too
     for k in sorted(used_help | used_t):
         if k.endswith("_"):
             continue  # a prefix the page builds a key from: t("b_" + id), help_mot_ + kind

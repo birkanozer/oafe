@@ -7,6 +7,7 @@ import * as store from "./store.js";
 import { match, recordOf, targetClass } from "./record.js";
 import { stored as myRig } from "./rig.js";
 import * as bench from "./bench.js";
+import { alertBox, clearAlert, placeAlerts } from "./alert.js";
 import { parseJpegExif } from "./exif.js";
 
 const $ = (id) => document.getElementById(id);
@@ -34,7 +35,7 @@ const onDead = (res) => {
   dead = true;
   for (const r of pending.values()) r({ ok: false, error: "read" });
   pending.clear();
-  say(t("cmpDead"));
+  alertBox("dead", t("cmpDead"));
 };
 const ready = new Promise((res) => {
   try {
@@ -58,11 +59,7 @@ const call = (msg, transfer = []) => new Promise((res) => {
 });
 
 const num = (x) => x.toLocaleString(lang, { maximumSignificantDigits: 4 });
-const say = (text) => {
-  const p = document.createElement("p");
-  p.textContent = text;
-  $("msg").appendChild(p);
-};
+const say = (text) => alertBox("open", text, { add: true }); // why a file did not open: a line per file
 const fits = () => panels.filter((p) => p.kind === "fits");
 const linkedTo = (p) => ($("linked").checked && ref && p.kind === "fits" && p.cls === ref.cls ? ref : p);
 const viewKey = "oac-cmp-sort"; // the only thing kept: the sort choice
@@ -115,8 +112,9 @@ async function load(name, buf, shared) {
 }
 
 async function openFiles(files, onlyImages) {
-  $("msg").textContent = "";
-  if (dead) return say(t("cmpDead"));
+  clearAlert("open");
+  clearAlert("keep");
+  if (dead) return alertBox("dead", t("cmpDead"));
   for (const f of files) {
     if (onlyImages && !IS_IMAGE.test(f.name)) continue;
     if (panels.length >= MAX) { say(t("cmpCapCount", f.name, MAX)); break; }
@@ -151,7 +149,7 @@ async function keepFile(f) {
   try {
     id = await store.putFile(db, f.name, f);
   } catch (e) {
-    say(t("cmpKeepFull", f.name));
+    alertBox("keep", t("cmpKeepFull", f.name), { add: true });
   }
   drawStored();
   return id;
@@ -264,6 +262,7 @@ async function startKeep() {
   if (!items.length) return;
   $("keptText").textContent = t("cmpKeptDlg", items.length, mb(items.reduce((a, x) => a + x.bytes, 0)));
   $("keptDlg").showModal();
+  placeAlerts();
 }
 
 // Keep in the dialog: the kept files open again as if opened now (through the Worker, the same caps) with their class
@@ -310,6 +309,7 @@ $("storedAll").onclick = async () => {
 };
 $("keep").onchange = async () => {
   $("keepNote").textContent = "";
+  clearAlert("keep");
   if (!$("keep").checked) {
     forgetTyped();
     return store.setKeep(false);
@@ -317,8 +317,7 @@ $("keep").onchange = async () => {
   db ||= await store.open();
   if (!db) { // private mode or storage blocked
     $("keep").checked = false;
-    $("keepNote").textContent = t("cmpKeepNo");
-    return;
+    return alertBox("keep", t("cmpKeepNo"));
   }
   store.setKeep(true);
   await store.askPersist();
@@ -328,7 +327,7 @@ $("keep").onchange = async () => {
     if (!p.fileId && p.file) p.fileId = await keepFile(p.file);
     await keepRecord(p);
   }
-  if (panels.some((p) => !p.fileId)) $("keepNote").textContent = t("cmpKeepLate");
+  if (panels.some((p) => !p.fileId)) alertBox("keep", t("cmpKeepLate"), { add: true });
   drawStored();
 };
 
@@ -482,9 +481,9 @@ function fillTable(tb, panels, rows, name = (k) => k) {
 $("copy").onclick = async () => {
   try {
     await navigator.clipboard.writeText(tableTsv(tableOf(shown), shown.map((p) => p.name)));
-    $("copyNote").textContent = t("cmpCopied");
+    alertBox("copy", t("cmpCopied"), { ok: true });
   } catch (e) {
-    $("copyNote").textContent = t("cmpCopyFail");
+    alertBox("copy", t("cmpCopyFail"));
   }
 };
 $("sort").onchange = () => {
@@ -849,9 +848,9 @@ function gaItem(e) {
   copy.onclick = async () => {
     try {
       await navigator.clipboard.writeText(line);
-      say(t("cmpCopied"));
+      alertBox("copy", t("cmpCopied"), { ok: true });
     } catch (err) {
-      say(t("cmpGaCopyFail"));
+      alertBox("copy", t("cmpGaCopyFail"));
     }
   };
   box.append(el("b", target), ...(r.benchver ? [` · ${t("cmpGaTest", r.benchver)}`] : []), el("p", facts.filter(Boolean).join(" · ")), el("p", line, { className: "dim" }), open, copy);
@@ -862,8 +861,11 @@ function gaItem(e) {
 let gaBusy = "", gaTk = 0; // the photo that loads; closing the Gallery drops it
 $("gaDlg").onclose = () => { gaTk++; gaBusy = ""; };
 async function openShared(e, say) {
-  if (gaBusy) return say(t("cmpGaBusy", gaBusy));
-  if (panels.length >= MAX) return say(t("cmpCapCount", e.name, MAX));
+  if (gaBusy) return say(t("cmpGaBusy", gaBusy)); // progress: the Gallery's own line
+  clearAlert("ga");
+  clearAlert("open");
+  clearAlert("keep");
+  if (panels.length >= MAX) return alertBox("ga", t("cmpCapCount", e.name, MAX));
   const tk = ++gaTk;
   gaBusy = e.name;
   say(t("cmpGaOpening"));
@@ -873,15 +875,15 @@ async function openShared(e, say) {
   } catch (err) {
     if (tk !== gaTk) return;
     gaBusy = "";
-    return say(t("cmpGaFail"));
+    say("");
+    return alertBox("ga", t("cmpGaFail"));
   }
   if (tk !== gaTk) return; // closed meanwhile
   const name = `${e.name}.fits`, file = store.keep() ? new File([buf], name) : null, n = panels.length;
-  $("msg").textContent = "";
   await addImage(name, buf, { credit: e.line, latBand: e.record.cond.latBand });
   $("gaDlg").close();
   const p = panels[n];
-  if (!p) return $("msg").scrollIntoView({ block: "center" }); // load() said why
+  if (!p) return; // load() said why
   mode = "images";
   refresh();
   p.el.scrollIntoView({ block: "center" });
@@ -896,6 +898,7 @@ $("gaOpen").onclick = async () => {
   $("gaMsg").textContent = "";
   drawGallery();
   $("gaDlg").showModal();
+  placeAlerts();
   await needIndex();
   drawGallery();
 };
@@ -950,6 +953,7 @@ function takeJpeg(s, name, buf) {
 async function openShare(p) {
   if (shOpening || sh) return;
   shOpening = true;
+  clearAlert("share");
   try {
     contrib ??= await import("./contrib.js");
     const s = { ...startOf(p.cards), fits: await fileOf(p), jpg: null, jpgName: "", jpgCode: "", band: null, object: undefined, objectBad: false, tried: !SHARE_OPEN, urls: [], tk: 0 };
@@ -965,12 +969,11 @@ async function openShare(p) {
     resetShare();
     await drawShare();
     $("shDlg").showModal();
+    placeAlerts();
     $("shBody").scrollTop = 0;
   } catch (e) {
     sh = null;
-    $("msg").textContent = "";
-    say(t(e.message === "gone" ? "cmpShGone" : "cmpShFail", p.name));
-    $("msg").scrollIntoView({ block: "center" });
+    alertBox("share", t(e.message === "gone" ? "cmpShGone" : "cmpShFail", p.name));
   } finally {
     shOpening = false;
   }
@@ -1104,6 +1107,7 @@ const endShare = () => {
   if (!sh || $("shDlg").open) return;
   clearTimeout(shTimer);
   shareEdited();
+  clearAlert("share");
   sh = null;
 };
 $("shClose").onclick = () => { $("shDlg").close(); endShare(); }; // the close event comes later: a quick next tap must work
@@ -1113,21 +1117,25 @@ $("shGet").onclick = async () => {
   s.tried = true;
   shareEdited();
   clearTimeout(shTimer);
+  clearAlert("share");
   $("shGet").disabled = $("shForm").inert = true; // the files are the form as it is now
   setText($("shMsg"), t("cmpShMaking"));
   let r = null;
   try {
     while (!r && s === sh) r = await drawShare(); // null: a JPEG came in meanwhile
   } catch (e) {
-    if (s === sh) setText($("shMsg"), t("cmpShFail"));
+    if (s === sh) { setText($("shMsg"), ""); alertBox("share", t("cmpShFail")); }
   } finally {
     $("shGet").disabled = $("shForm").inert = false;
   }
   if (!r) return;
   if (r.errs.size) {
-    setText($("shMsg"), t("cmpShCheck"));
+    setText($("shMsg"), "");
+    alertBox("share", t("cmpShCheck"));
     if (r.errs.has("note")) $("shNoteBox").open = true;
-    return $("shForm").querySelector("[aria-invalid=true]")?.focus();
+    const bad = $("shForm").querySelector("[aria-invalid=true]");
+    bad?.focus();
+    return bad?.scrollIntoView({ block: "center" }); // clear of the box at the top
   }
   if (store.keep()) for (const k of ["credit", "login"]) try { localStorage.setItem("oac-contrib-" + k, $("sh-" + k).value.trim()); } catch (e) { /* not kept */ }
   const links = Object.entries(r.files).map(([ext, buf]) => {
@@ -1136,7 +1144,8 @@ $("shGet").onclick = async () => {
     return Object.assign(document.createElement("a"), { href: url, download: `${r.name}.${ext}`, textContent: `${r.name}.${ext}` });
   });
   $("shFiles").replaceChildren(...links.map((a) => { const li = document.createElement("li"); li.append(a); return li; }));
-  setText($("shMsg"), t("cmpShMade"));
+  setText($("shMsg"), "");
+  alertBox("share", t("cmpShMade"), { ok: true });
   $("shDone").hidden = false;
   $("shDone").scrollIntoView({ block: "start" });
   for (const a of links) { // one by one: Safari drops downloads started at once

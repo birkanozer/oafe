@@ -21,6 +21,8 @@ file. Slices and their order: `docs/architecture.md` §8.
   from the core's 4 to 0, and `=16` for them has no effect.
 - (2026-12-23, m20 review) A STOP waits for the tracking catch-up after a GoTo or load check (computed 0.8 s after 19 s);
   splitting it needs `:XU#`/`:D#`/LCD states that show the catch-up, see the m20 review.
+- (2026-12-23, m34 review) When Iris restarts during a session, dark run or autofocus, the phone page says nothing about how it ended.
+- (2026-12-23, m34 review) A second Calibrate within 2 s of the first's end can say "Done" for a failed second run.
 <!-- The maintainer adds anything here, in any form. Claude empties it at every triage. -->
 
 ## Milestones
@@ -89,7 +91,7 @@ file. Slices and their order: `docs/architecture.md` §8.
   12.5 mm often `fewstars`; dark sites get a lower bound (`floor`); no master dark -> no SQM. Left from the review: no
   retry when another solve is busy; each stack strip re-reads the two-block header; the phone downloads the whole
   session text for one line; photometry inherits the solver's catalog density cap.
-### m20-mount-check — RA and DEC load (TMC2209 StallGuard) against a baseline: belt tension, binding, balance · status: ships in v0.24.0 (experimental), hand test open ([design](plans/m20-mount-check/design.md), [plan](plans/m20-mount-check/plan.md))
+### m20-mount-check — RA and DEC load (TMC2209 StallGuard) against a baseline: belt tension, binding, balance · status: shipped v0.24.0 (experimental), hand test open ([design](plans/m20-mount-check/design.md), [plan](plans/m20-mount-check/plan.md))
 - [x] t01-t06 spike, Motus, LCD, Iris, guiding watch, page. Bench without hands 2026-12-23: seven full runs (RA 1201-1248, DEC 705-721 x0.1
   counts, about 4 % spread), STOP in every leg, from tracking, Iris restarted mid-run, baseline saved from the page.
 - [ ] **Hand test (about 40 min), decides whether m20 stays:** finger drag, belt one notch tighter, looser and back, balance pose with a
@@ -275,14 +277,11 @@ file. Slices and their order: `docs/architecture.md` §8.
 - Notes: bench 2026-12-21 (leaving the options lands on FOCUS and the next click enters them again); user 2026-12-22:
   select first, then the step size, then the move.
 
-### m34-page-alerts — results of a tap drop from the top as alert boxes, not a line under the form · status: active (user OK 2026-12-23)
-- User, 2026-12-23: the text under a form (e.g. "Refused by the mount") is easy to miss; make them CSS alert boxes that drop from the
-  top, across the whole project (47 `.msg` places in `app/`, the web pages in `pages/`).
-- Proposal: one helper in `app/ui.js`, one live region, the slot and look of `#camAlert`, above the `ask` box and never over STOP.
-  Only the outcome of a tap goes there: failures stay until tapped or replaced, successes leave after a few seconds. Progress ("Dark
-  4/30"), states and empty-list texts stay where they are, else an alert would drop at every poll. Errors of a form field
-  (the Share form) stay at the field. The wrappers `say()` in adjust, bench and jobs go through the helper.
-- Same change: wiki pictures, five languages for new keys, tests and shot scripts that read `#...Msg`.
+### m34-page-alerts — results of a tap drop from the top as alert boxes · status: shipped v0.25.0-beta.1, iPhone check open
+- [x] t01 phone page (`notify` in `app/ui.js`), t02 web pages (`pages/alert.js`). Rules: at most 3 failures and 1 success; a failure
+  stays until closed or retried, a success leaves after 5 s in view; hidden while a question is open; the end of a long job is said
+  once, and only for a run this page saw; the user's own STOP is no failure. On the board 2026-12-23: mount check end and own STOP.
+- [ ] an iPhone: place with the keyboard open and at the notch, VoiceOver. On Iris: Update all, Align, Measure sky ends.
 
 ## Fixes
 - [ ] **Live view drops now and then (2026-12-22, older than v0.24):** 3 to 4 drops in 4 minutes on a strong signal, each at

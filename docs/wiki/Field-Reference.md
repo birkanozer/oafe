@@ -80,9 +80,9 @@ and nothing tracks: one made while tracking is lost if the power goes off first 
 | `knobinv` | System | Knob invert | on/off |  | Off |  | Off, On | Reverses the direction of the LCD knob. |
 | `azlim` | Motors > AZ | AZ Limit | number | 1 to 15 | 5 | deg |  | How far AZ or ALT may move from home, each way, in degrees. A move past it is refused. The OAE turns about 5 degrees. |
 | `altlim` | Motors > ALT | ALT Limit | number | 1 to 15 | 5 | deg |  | How far AZ or ALT may move from home, each way, in degrees. A move past it is refused. The OAE turns about 5 degrees. |
-| `raloadf` | Motors > RA | RA Load + | number | 0 to 510 | 0 |  |  | The load check's saved result for the + direction (lower = more load). A new check at home is compared with it. 0 = none; a change of this motor's current, steps or direction clears it. |
+| `raloadf` | Motors > RA | RA Load + | number | 0 to 510 | 0 |  |  | The mount check's saved result for the + direction (lower = more load). A new check at home is compared with it. 0 = none; a change of this motor's current, steps or direction clears it. |
 | `raloadr` | Motors > RA | RA Load - | number | 0 to 510 | 0 |  |  | The same for the - direction. |
-| `decloadf` | Motors > DEC | DEC Load + | number | 0 to 510 | 0 |  |  | The load check's saved result for the + direction (lower = more load). A new check at home is compared with it. 0 = none; a change of this motor's current, steps or direction clears it. |
+| `decloadf` | Motors > DEC | DEC Load + | number | 0 to 510 | 0 |  |  | The mount check's saved result for the + direction (lower = more load). A new check at home is compared with it. 0 = none; a change of this motor's current, steps or direction clears it. |
 | `decloadr` | Motors > DEC | DEC Load - | number | 0 to 510 | 0 |  |  | The same for the - direction. |
 <!-- /generated:lcd-settings -->
 

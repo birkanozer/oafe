@@ -6,7 +6,7 @@
 // the search, the Tonight / Next 5 nights lists and the site's sky; the model is reachplan.js.
 import { t, getLang, errText } from "./text.js";
 import { send } from "./lx.js";
-import { $, S, L, lockText, on, emit, el, fillGrid, fmtDeg, stopMark, stopped, getJson, postJson, setText, sleep, fetchApi, runFile, darkCheck } from "./ui.js";
+import { $, notify, S, L, lockText, on, emit, el, fillGrid, fmtDeg, stopMark, stopped, getJson, postJson, setText, sleep, fetchApi, runFile, darkCheck } from "./ui.js";
 import * as A from "./astro.js";
 import { OBJECTS } from "./catalog.js";
 import { oneFrame, centreText, targetOf, utcNow, sesBusy } from "./cam.js";
@@ -283,7 +283,7 @@ function renderReach() {
 // ---- The site's sky: typed, or the sky meter's newest value offered (never applied unasked) ----
 function setSky(v) {
   keep("oac-reach-sky", v.toFixed(1));
-  $("ptSkyMsg").textContent = "";
+  notify("ptSkyLabel", "");
   $("ptSkyIn").value = v.toFixed(1);
   renderList();
   renderConfirm();
@@ -320,8 +320,8 @@ $("ptSkyBtn").onclick = async () => {
 };
 $("ptSkyIn").onchange = () => {
   const v = +$("ptSkyIn").value;
-  $("ptSkyMsg").textContent = !(v >= 16 && v <= 22.5) || $("ptSkyIn").value === "" ? t("ptSkyBad") : "";
-  if (!$("ptSkyMsg").textContent) setSky(v);
+  if (!(v >= 16 && v <= 22.5) || $("ptSkyIn").value === "") notify("ptSkyLabel", t("ptSkyBad"));
+  else setSky(v);
 };
 $("ptOnly").onchange = () => { keep("oac-reach-only", $("ptOnly").checked ? "1" : "0"); renderList(); };
 for (const [id, m] of [["ptTonight", "tonight"], ["ptNext5", "next5"]]) $(id).onclick = () => { mode = mode === m ? "" : m; renderList(); };
@@ -333,15 +333,14 @@ function pick(o) {
   const p = o.get(A.jdOf(new Date()));
   $("ptRa").value = A.fmtRa(p.ra);
   $("ptDec").value = A.fmtDec(p.dec, ":");
-  $("ptMsg").textContent = "";
   renderConfirm();
 }
 
 $("ptCheck").onclick = () => {
   const ra = A.parseSexa($("ptRa").value), dec = A.parseSexa($("ptDec").value);
-  if (!(ra >= 0 && ra < 24) || !(dec >= -90 && dec <= 90)) return void ($("ptMsg").textContent = t("ptBad"));
+  if (!(ra >= 0 && ra < 24) || !(dec >= -90 && dec <= 90)) return notify("ptCoords", t("ptBad"));
   target = { name: A.fmtRa(ra * 15) + " " + A.fmtDec(dec, ":"), meta: "", kind: "typed", get: () => ({ ra: ra * 15, dec }) };
-  $("ptMsg").textContent = "";
+  notify("ptCoords", "");
   renderConfirm();
 };
 
@@ -383,28 +382,30 @@ export async function setTarget(p, m) {
 }
 $("ptGo").onclick = async () => {
   if (!target) return;
-  const tg = target, p = tg.get(A.jdOf(new Date()));
+  notify("go", "");
   $("ptMsg").textContent = "…";
+  await goTo().finally(() => { $("ptMsg").textContent = ""; });
+};
+async function goTo() {
+  const tg = target, p = tg.get(A.jdOf(new Date()));
   const m = stopMark(), eye = eyepiece();
   const before = eye ? await getJson("/api/cam/frame") : null; // the automatic Centre's count before this GoTo
   // The kind of target, so Iris skips its automatic Centre for the Sun, Moon, planets and typed positions.
   await postJson("/api/cam/frame", { mark: tg.kind, ra: +p.ra.toFixed(5), dec: +p.dec.toFixed(5) });
-  if (!(await setTarget(p, m))) return void ($("ptMsg").textContent = stopped(m) ? t("fail", errText("stopped")) : refusedText("ptRefused"));
+  if (!(await setTarget(p, m))) return notify("go", stopped(m) ? "" : refusedText("ptRefused"));
   const r = await send(":MS#");
   if (r === "0") S.goto = { label: tg.label || tg.name, id: tg.id || "", name: tg.name || "", ra: p.ra, dec: p.dec }; // cam.js
-  $("ptMsg").textContent = r === "0" ? t("msOk", tg.name) : r === null ? t("noReply") :
-    MS_REPLY[r] ? t(MS_REPLY[r]) : t("msOther", r.slice(1));
-  if (r !== "0" || !eye) return;
+  if (r !== "0") return notify("go", r === null ? t("noReply") : MS_REPLY[r] ? t(MS_REPLY[r]) : t("msOther", r.slice(1)));
+  if (!eye) return notify("go", t("msOk", tg.name), true);
   target = null; // the card at the top takes over: the confirm card would cover it
   renderConfirm();
-  $("ptMsg").textContent = "";
   arrive(tg.name, before && before.centre ? before.centre.seq : null, m);
-};
+}
 $("ptSync").onclick = async () => {
   if (!target) return;
-  const p = target.get(A.jdOf(new Date()));
+  const tg = target, p = tg.get(A.jdOf(new Date()));
   const r = await send(":SY" + A.fmtDec(p.dec) + "." + A.fmtRa(p.ra) + "#");
-  $("ptMsg").textContent = r === "1" ? t("syncOk", target.name) : lockText() || refusedText("ptRefused");
+  notify("sync", r === "1" ? t("syncOk", tg.name) : lockText() || refusedText("ptRefused"), r === "1");
 };
 $("ptCancel").onclick = () => {
   target = null;
@@ -441,15 +442,15 @@ function renderArrStart() {
 }
 $("arrStart").onclick = () => {
   $("arrStart").disabled = true;
-  emit("ready:start", { msg: $("arrMsg"), done: (ok) => {
+  emit("ready:start", (ok) => { // a refusal: its own alert (ses.js)
     $("arrStart").disabled = false;
     if (ok) arrStarted = true;
     if (ok === "dark") { // its dark run first (cap on): the Camera page asks to uncap and start the session after it
-      $("arrMsg").textContent = t("arrDarkRun");
+      notify("jobDark", t("arrDarkRun"), true);
       location.hash = "#camera";
-    } else if (ok) $("arrMsg").textContent = t("arrStarted");
+    } else if (ok) notify("sesTitle", t("arrStarted"), true);
     renderArrStart();
-  } });
+  });
 };
 function arrEnd() {
   arrN++;
@@ -457,9 +458,10 @@ function arrEnd() {
   if (centreRun) postJson("/api/cam/frame", { centre: false }); // our leased Centre: not left to its lease
   centreRun = 0;
 }
-// One frame into the card (the centre's last offset beside it, when it has one).
+// One frame into the card (the centre's last offset beside it, when it has one; why it was skipped stays under it).
 async function arrFrame(my, label, c) {
-  $("arrMsg").textContent = [c ? centreText(c) : "", t("arrTaking")].filter(Boolean).join(" · ");
+  const skip = c && c.state === "skipped" ? centreText(c) : "";
+  $("arrMsg").textContent = [skip, t("arrTaking")].filter(Boolean).join(" · ");
   let f = await oneFrame();
   if (f.error === "busy" && my === arrN) { // the Centre's solve job may hold the camera a moment longer: once more
     await sleep(2000);
@@ -467,7 +469,8 @@ async function arrFrame(my, label, c) {
   }
   if (my !== arrN) return f.url && URL.revokeObjectURL(f.url);
   arrBusy(false);
-  $("arrMsg").textContent = [c ? centreText(c) : "", f.url ? "" : t("arrNoFrame", errText(f.error))].filter(Boolean).join(" · ");
+  $("arrMsg").textContent = skip;
+  notify("ptCamView", f.url ? "" : t("arrNoFrame", errText(f.error)));
   if (!f.url) return;
   if (arrUrl) URL.revokeObjectURL(arrUrl);
   arrUrl = f.url;
@@ -487,12 +490,17 @@ async function arrCentre(my, seq0, src, run, m) {
     if (my !== arrN) return null;
     if (stopped(m)) return void ($("arrMsg").textContent = t("fail", errText("stopped")));
     const s = await getJson("/api/cam/frame" + (run ? "?centre=" + run : ""));
+    if (my !== arrN) return null;
+    if (stopped(m)) continue; // the answer was on its way when the user stopped: as above
     const c = s && s.centre;
     const ours = c && seq0 !== null && c.seq !== seq0 && c.source === src;
     if (ours) {
       last = c;
       $("arrMsg").textContent = centreText(c) || t("arrCentring");
-      if (ARR_END.includes(c.state)) return c;
+      if (ARR_END.includes(c.state)) { // a failure, or the end of the button's own Centre
+        if (c.state === "failed" || (run && c.state === "done")) notify("frCentre", centreText(c), c.state === "done");
+        return c;
+      }
     } else if (!last && Date.now() - t0 > (run ? 20000 : quiet)) return null;
     if (Date.now() - t0 > 300000) return last;
   }
@@ -514,7 +522,11 @@ async function arrive(label, seq0, m) {
     const st = S.xu ? S.xu.state : -1;
     if (st === 2) seen = true;
     else if (st === 1 && (seen || Date.now() - t0 > 4000)) break;
-    else if (st === 0 && (seen || Date.now() - t0 > 4000)) return void ($("arrMsg").textContent = t("msStopped"), arrBusy(false));
+    else if (st === 0 && (seen || Date.now() - t0 > 4000)) {
+      $("arrMsg").textContent = "";
+      arrBusy(false);
+      return notify("go", t("msStopped"));
+    }
     if (Date.now() - t0 > 600000) return void arrBusy(false);
   }
   setText($("arrH"), t("arrTitle", label));
@@ -534,10 +546,14 @@ $("arrCentre").onclick = async () => {
   const tg = targetOf(), label = tg ? tg.label : "", my = ++arrN, m = stopMark();
   arrBusy(true);
   $("arrMsg").textContent = "";
+  notify("frCentre", "");
   const s0 = await getJson("/api/cam/frame");
   const r = await postJson("/api/cam/frame", { centre: true, lease: true, time: utcNow() }); // Motus's target
   if (my !== arrN) return;
-  if (r.status !== 202) return void ($("arrMsg").textContent = t("ctFailed", errText(r.j.error ?? r.status)), arrBusy(false));
+  if (r.status !== 202) {
+    arrBusy(false);
+    return notify("frCentre", t("ctFailed", errText(r.j.error ?? r.status)));
+  }
   centreRun = r.j.run || 0;
   const c = await arrCentre(my, s0 && s0.centre ? s0.centre.seq : null, "page", centreRun, m);
   centreRun = 0;

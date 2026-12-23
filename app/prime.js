@@ -3,14 +3,14 @@
 // (by its id, pid.js); the prm push says when anything changed (n) and carries the take countdown and the last
 // Stellarium move. An Iris before this rule answers 404: the page acts as the controlling phone.
 import { t, errText } from "./text.js";
-import { $, on, emit, ask, closeAsk, fetchApi, postJson } from "./ui.js";
+import { $, on, emit, ask, closeAsk, notify, fetchApi, postJson } from "./ui.js";
 import { onLink } from "./lx.js";
 import { pushed } from "./push.js";
 
 // A watcher until Iris answers (no clock set or other command goes out as one); an Iris before this rule (404): prime.
 const P = { role: "watch", has: false, live: false, take: 0, mine: false, stel: null };
 let n = -1; // the push's change counter last seen
-let note = ""; // after a take: refused or busy
+let withdrawing = false; // our own Cancel of a take: its end is not a refusal
 let asking = false; // the prime's prompt is open
 let seenStel = 0; // the Stellarium notice dismissed (its n)
 let known = false; // Iris has told this phone its role (a push alone never opens the prompt)
@@ -23,8 +23,7 @@ export const refusedText = (key = "refused") => (watching() ? t("fail", errText(
 function apply(j) {
   const wasMine = P.mine;
   Object.assign(P, j);
-  if (wasMine && !P.mine) note = P.role === "watch" ? " " + t("prRefused") : "";
-  if (P.role === "prime") note = "";
+  if (wasMine && !P.mine && !withdrawing) notify("prTake", P.role === "watch" ? t("prRefused") : "");
   const want = known && P.role === "prime" && P.take > 0;
   if (!want) dismissed = false;
   if (want && !asking && !dismissed) prompt();
@@ -58,10 +57,12 @@ async function prompt() {
 }
 
 async function act(body) {
+  withdrawing = !!body.cancel;
+  notify("prTake", "");
   const r = await postJson("/api/prime", body);
-  note = r.status === 409 && r.j.error === "busy" ? " " + t("prBusy") : "";
+  if (!(r.status >= 200 && r.status < 300)) notify("prTake", r.status === 409 && r.j.error === "busy" ? t("prBusy") : t("fail", errText(r.j.error ?? (r.status || "network"))));
   await refresh();
-  if (body.cancel) note = ""; // withdrawn, not refused
+  withdrawing = false;
 }
 
 // The banner lines app.js shows: [text, button, action].
@@ -69,7 +70,7 @@ export function primeBanner() {
   if (!known) return [];
   if (P.role === "watch") {
     if (P.mine) return [[t("prWait", P.take), t("cancel"), () => act({ cancel: true })]];
-    return [[t(P.live ? "prWatch" : "prWatchAway") + note, t("prTake"), () => act({ take: true })]];
+    return [[t(P.live ? "prWatch" : "prWatchAway"), t("prTake"), () => act({ take: true })]];
   }
   const s = P.stel;
   if (!s || s.n === seenStel) return [];

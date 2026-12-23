@@ -111,6 +111,68 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
+// ---- Alert boxes: the outcome of what the user just did, at the top of the screen on every page ----
+// Progress, states a poll repaints, hints and empty lists stay in their place; only a tap's own answer (or the end of a job
+// it started) comes here, so a repaint never raises one. src names the subject and is shown first ("Motors: Saved."): a text
+// key, or a ready text. One box per src: a new text replaces it, "" takes it away (the same action starts again). A failure
+// stays until it is tapped away, at most NOTE_MAX of them: the oldest goes first. Beside them stands one success (ok), the
+// newest; it leaves after NOTE_MS that count only while it can be read. While the confirm box asks, no alert shows: the
+// ones up and the ones raised meanwhile come (back) with the answer.
+const NOTE_MS = 5000, NOTE_MAX = 3;
+const notes = new Map(); // src -> {box, ok}, oldest first
+let noteTimer = 0;
+export function notify(src, text, ok = false) {
+  const drop = (k) => { if (notes.has(k)) notes.get(k).box.remove(); notes.delete(k); };
+  drop(src);
+  if (text) {
+    const same = [...notes.keys()].filter((k) => notes.get(k).ok === ok);
+    if (same.length >= (ok ? 1 : NOTE_MAX)) drop(same[0]);
+    notes.set(src, { ok, box: el("div", { class: "card" + (ok ? " ok" : "") }, el("span", { class: "mk", "aria-hidden": "true" }, ok ? "✓" : "!"),
+      el("p", null, el("b", null, t(src) + ":"), " " + text), el("button", { type: "button", "aria-label": t("close"), onclick: () => notify(src, "") }, "✕")) });
+  }
+  showNotes();
+}
+function showNotes() {
+  const asking = !$("ask").hidden;
+  $("alerts").hidden = asking;
+  clearTimeout(noteTimer);
+  if (asking) return;
+  for (const n of notes.values()) if (!n.box.isConnected) { // two live regions: a failure interrupts, a success waits
+    $(n.ok ? "alertsOk" : "alertsNo").prepend(n.box);
+    $("alerts").scrollTop = 0;
+  }
+  const done = [...notes.keys()].find((k) => notes.get(k).ok);
+  if (done && !document.hidden) noteTimer = setTimeout(() => notify(done, ""), NOTE_MS);
+}
+on("ask", showNotes);
+document.addEventListener("visibilitychange", showNotes);
+
+// ---- The end of a long job on Iris ----
+// One rule for all: an end is said once, when this page started that run (runStart, once Iris accepted it) or saw it going
+// (runSeen). runEnd() takes it from an answer that was asked for after that; no answer is no end (ask again), nor is a
+// result with the id of the one before the run (was). own: the user's STOP or Cancel here ended it, so "stopped" is not news.
+const runs = new Map(); // job -> {at, was, own}
+export const runStart = (job, m = stops, was) => runs.set(job, { at: performance.now(), was, own: stopped(m) });
+export const runSeen = (job, was) => { if (runs.has(job)) runs.get(job).was = was; else runStart(job, stops, was); }; // while it goes, the last result is the run before
+export const runOpen = (job) => runs.has(job);
+export const runOwn = (job, own = true) => { if (runs.has(job)) runs.get(job).own = own; };
+export function runEnd(job, asked, id) { // asked: performance.now() before the request. The run ({own}), or null: not its end
+  const r = runs.get(job);
+  if (!r || asked < r.at || (id !== undefined && id === r.was)) return null;
+  runs.delete(job);
+  return r;
+}
+const STOP_ENDS = ["check", "af", "cal", "bench"]; // the docked STOP ends these; sessions, darks, stacks and updates run on
+for (const ev of ["stop", "trackOff"]) on(ev, () => STOP_ENDS.forEach((job) => runOwn(job))); // trackOff: the bar's Stop tracking
+// The user's Stop of what the camera does (a session, dark run, stack or sky test): Iris's answer.
+export async function stopCam() {
+  const jobs = ["light", "dark", "restack", "bench"];
+  jobs.forEach((job) => runOwn(job));
+  const r = await postJson("/api/cam/session", { stop: true });
+  if (r.status !== 200) jobs.forEach((job) => runOwn(job, false));
+  return r;
+}
+
 // Element builder: el("li", {class: "x", onclick}, "text", child). Text always as text nodes.
 export function el(tag, attrs, ...kids) {
   const e = document.createElement(tag);

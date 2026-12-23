@@ -4,7 +4,7 @@
 // with another page in front) and the docked bar offers STOP (S.mountRun, app.js).
 import { t, getLang, errText } from "./text.js";
 import { link } from "./lx.js";
-import { $, S, L, on, el, ask, fetchApi, postJson } from "./ui.js";
+import { $, S, L, on, el, ask, notify, fetchApi, postJson, stopMark, runStart, runSeen, runOpen, runEnd } from "./ui.js";
 import { wantPush } from "./push.js";
 import { watching } from "./prime.js";
 import { adjustSub, adjustGo } from "./adjust.js";
@@ -13,21 +13,45 @@ import { utcNow } from "./cam.js";
 
 const AXES = ["RA", "DEC"];
 let d = null, timer = 0; // the last GET body; null until read
-let startedAt = 0; // a start was accepted: poll on for a while even before the GET says "run"
+let idleAt = 0; // since when a run this page follows (ui.js runStart) is over with no result of its own yet
 let saving = 0; // until when a queued Save is waited for (ms; 0: none)
 const COLD_C = 10; // below this the camera temperature goes with a high load
 const shown = () => S.page === "adjust" && adjustSub() === "check";
 const running = () => !!d && d.state === "run";
 
+// A run's identity: a stopped or lost one is over before Iris has read its result, "last" is the run before it until then.
+const keyOf = (run) => (run ? JSON.stringify([run.utc, run.kind, run.why, run.sg]) : "");
+const NO_RESULT_MS = 30000;
+
 async function load() {
+  const asked = performance.now();
+  let got = false;
   try {
     const r = await fetchApi("/api/mount/check", { cache: "no-store" });
     if (r.status === 404) d = { motus: false }; // an Iris before the check
-    else if (r.ok) d = await r.json();
+    else if (r.ok) {
+      d = await r.json();
+      got = true;
+    }
   } catch (e) { /* no reply: keep the last */ }
+  if (got && !running()) ended(asked);
   update();
 }
+function ended(asked) {
+  let run = d.last || { why: "nomount" }, end = runEnd("check", asked, keyOf(d.last)); // none any more: Iris restarted
+  if (!end && runOpen("check")) {
+    idleAt = S.xu && S.xu.state > 1 && S.xu.state < 6 ? asked : idleAt || asked; // Iris reads the result once the mount rests
+    if (asked - idleAt < NO_RESULT_MS) return;
+    run = { why: "nomount" }; // no result came
+    end = runEnd("check", asked);
+  }
+  if (end && !watching() && (run.ok || !end.own)) notify("jobCheck", sumText(run), !!run.ok && !run.v.some((v) => v >= 2 && v <= 4)); // a high, low or near-stall load stays to be read
+}
 function update() {
+  if (running()) {
+    runSeen("check", keyOf(d.last));
+    idleAt = 0;
+  }
   S.mountRun = running();
   wantPush("mchk", shown() && !!d && d.motus === true);
   S.mountMotus = d ? d.motus : null; // guide.js: no hint when the board cannot check
@@ -35,7 +59,7 @@ function update() {
   saved();
   clearTimeout(timer);
   // motus null (or nothing read): Iris does not know yet, asked again while on Adjust.
-  const soon = running() || saving || Date.now() - startedAt < 5000 ? 1000 : S.page === "adjust" && (!d || d.motus == null) ? 3000 : 0;
+  const soon = running() || saving || runOpen("check") ? 1000 : S.page === "adjust" && (!d || d.motus == null) ? 3000 : 0;
   if (soon) timer = setTimeout(() => { if (!document.hidden) load(); }, soon);
 }
 // Save only queues :XKB#: it is saved once the GET's baseline is the last run's.
@@ -44,13 +68,14 @@ function saved() {
   const run = d.last, done = !!run && [0, 1].every((i) => !run.v[i] || isBaseRun(run, d.base, i));
   if (!d.baseErr && !done && Date.now() < saving) return;
   saving = 0;
-  $("mcMsg").textContent = d.baseErr ? (d.baseErr === "refused" ? t("mcSaveRefused") : t("fail", errText(d.baseErr))) : done ? t("mcSaved") : errText("pending");
+  notify("jobCheck", d.baseErr ? (d.baseErr === "refused" ? t("mcSaveRefused") : t("fail", errText(d.baseErr))) : done ? t("mcSaved") : errText("pending"), !d.baseErr && done);
 }
 
 const when = (utc) => (utc ? new Date(utc * 1000).toLocaleString(getLang(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "-");
 const verdict = (v) => t("mcV_" + (v >= 1 && v <= 7 ? v : 0));
 const whyText = (why) => (why && t("mcWhy_" + why) !== "mcWhy_" + why ? t("mcWhy_" + why) : "");
 const failText = (run) => [t("mcFailed"), whyText(run.why)].filter(Boolean).join(" ");
+const sumText = (run) => (run.ok ? AXES.map((n, i) => run.v[i] ? n + " " + verdict(run.v[i]) : "").filter(Boolean).join(" · ") : failText(run));
 
 function axisCard(run, i) {
   const name = AXES[i], v = run.v[i];
@@ -102,14 +127,17 @@ function render() {
   const runs = d.runs || [];
   $("mcHistT").hidden = $("mcHist").hidden = !runs.length;
   $("mcHist").replaceChildren(...runs.map((r) => el("li", null, el("span", { class: "name" }, when(r.utc) + " · " + t("mcKind_" + r.kind),
-    el("span", { class: "meta" }, r.ok ? AXES.map((n, i) => r.v[i] ? n + " " + verdict(r.v[i]) : "").filter(Boolean).join(" · ") : failText(r))))));
+    el("span", { class: "meta" }, sumText(r))))));
 }
 
 async function post(body) {
-  $("mcMsg").textContent = "";
-  const r = await postJson("/api/mount/check", body);
-  if (!r.j.ok) $("mcMsg").textContent = t("fail", errText(r.j.error ?? r.status));
-  else if (body.start) startedAt = Date.now();
+  notify("jobCheck", "");
+  const m = stopMark(), before = keyOf(d && d.last), r = await postJson("/api/mount/check", body);
+  if (!r.j.ok) notify("jobCheck", t("fail", errText(r.j.error ?? r.status)));
+  else if (body.start) {
+    idleAt = 0;
+    runStart("check", m, before);
+  }
   await load();
   return !!r.j.ok;
 }
@@ -133,7 +161,7 @@ function front() {
 on("page", front);
 on("adsub", front);
 on("linkUp", front);
-on("show", () => { if (S.page === "adjust" || running()) load(); });
+on("show", () => { if (S.page === "adjust" || running() || runOpen("check")) load(); });
 on("xu", () => { if (shown()) controls(); });
 on("prime", () => { if (shown()) controls(); });
 on("lang", () => { if (d) render(); });

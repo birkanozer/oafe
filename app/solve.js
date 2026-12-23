@@ -8,7 +8,7 @@
 // this page stops reading their status (a phone that locks), and hiding the page (lock, app switch, close) stops them at once; another page of the app does not.
 import { t, getLang, errText } from "./text.js";
 import { link, send } from "./lx.js";
-import { $, S, L, on, emit, el, fillGrid, fmtDeg, getJson, postJson, stopMark, stopped, lockText, sleep, lingering, ask } from "./ui.js";
+import { $, notify, S, L, on, emit, el, fillGrid, fmtDeg, getJson, postJson, stopMark, stopped, lockText, sleep, lingering, ask } from "./ui.js";
 import { watching, refusedText } from "./prime.js";
 import { wantPush } from "./push.js";
 import * as A from "./astro.js";
@@ -28,8 +28,7 @@ let job = ""; // what this page runs now: "run", "test", "sync" ("" none)
 // started), af {state, text}, first {alt, az} (the first polar error), end "done"|"failed", at (failed stage), err.
 let run = null;
 let cat = null, cam = null, opt = null; // GET /api/catalog, /api/cam, /api/optics: the readiness row and the advice
-let testMsg = "";
-let msg = ""; // the card's own line (a refusal, a check, the optics switch) when no run message stands
+let testMsg = ""; // the bright-star test: where it goes, then its result
 let readyKey = "", idleTimer = 0;
 const busy = () => !!st && ["exposing", "solving", "moving"].includes(st.state);
 const amin = (v) => (v < 0 ? "−" : "") + Math.abs(v).toFixed(1) + "′";
@@ -84,12 +83,12 @@ function readiness() {
 }
 async function startTracking() {
   if (lingering()) return; // just after a STOP: a second tap starts nothing (the bar waits the same time)
-  msg = (await send(":MT1#")) === "1" ? "" : lockText() || refusedText();
+  notify("trackStart", (await send(":MT1#")) === "1" ? "" : lockText() || refusedText());
   render();
 }
 // Motus's stored site sent back (setup.js, as the banner's one tap): Motus counts it as set since this boot.
 async function useSite() {
-  msg = (await confirmSite()) ? "" : refusedText();
+  notify("site", (await confirmSite()) ? "" : refusedText());
   render();
 }
 function renderReady() {
@@ -132,8 +131,7 @@ function renderOptics() {
   if (a.use >= 0) {
     b.textContent = t("alOptSwitch", presetName(a.p));
     b.onclick = async () => {
-      if (await postOptics({ preset: a.use }, $("alMsg"))) opt = (await getJson("/api/optics")) || opt;
-      msg = $("alMsg").textContent;
+      if (await postOptics({ preset: a.use })) opt = (await getJson("/api/optics")) || opt;
       render();
     };
   }
@@ -191,7 +189,6 @@ function renderStages() {
 
 // ---- the pointing model card (st.pm, firmware/iris/src/core/Pointing.hpp pmBody) ----
 const PM_TERMS = { A: "IH, ID", B: "IH, ID, MA, ME", C: "IH, ID, CH, NP, MA, ME" };
-let pmNote = "";
 function renderPm() {
   const pm = st && st.pm;
   $("pmCard").hidden = !pm; // an Iris before the model
@@ -207,12 +204,12 @@ function renderPm() {
   fillGrid($("pmGrid"), rows);
   $("pmToggle").textContent = t(off ? "pmBtnOn" : "pmBtnOff");
   $("pmToggle").disabled = $("pmClear").disabled = w || !link.up;
-  $("pmMsg").textContent = w ? t("msNotPrime") : pmNote;
+  $("pmMsg").textContent = w ? t("msNotPrime") : "";
 }
 async function pmAct(a) {
   if (a === "clear" && !(await ask(t("pmAsk"), t("pmClear")))) return;
   const r = await postJson("/api/cam/solve", { pm: a });
-  pmNote = r.status === 200 || r.status === 202 ? "" : t("fail", errText(r.j.error ?? r.status));
+  notify("pmTitle", r.status === 200 || r.status === 202 ? "" : t("fail", errText(r.j.error ?? r.status)));
   await load();
 }
 $("pmToggle").onclick = () => pmAct(st && st.pm && st.pm.state === "off" ? "on" : "off");
@@ -234,12 +231,11 @@ function render() {
   $("slvGo").disabled = !!job || b || !link.up;
   $("alTest").hidden = !(run && run.end === "done") || (!!job && job !== "test");
   $("alTest").disabled = !!job || L.moving();
+  $("alTestMsg").setAttribute("aria-live", job === "test" ? "polite" : "off"); // the result stays here to read; its alert box has announced it
   $("alTestMsg").textContent = testMsg;
   renderStages();
   renderPm();
-  $("alMsg").textContent = msg || !run ? msg : run.end === "done" ? t("alDone")
-    : run.end === "failed" ? t("alFailed", t(NAMES[run.final && run.final.state === "failed" && run.err !== "lease" ? AT[run.final.polarAt || "none"] || 1 : run.at]), errText(run.err !== "lease" && run.final && run.final.state === "failed" ? run.final.error : run.err))
-    : job === "run" ? t("alRunning") : "";
+  $("alMsg").textContent = job === "run" ? t("alRunning") : "";
   for (const id of ["slvExp", "alAfRange", "alAfStep"]) $(id).placeholder = t("auto");
   // The measured scale differs from the optics' by 1-30 % (more: likely solved with other optics): offer to correct
   // the camera lens setting with it. Iris's guide calibration uses the same 30 % (core/Optics kOpticsScaleOfferMax):
@@ -273,6 +269,7 @@ async function settle(m, r) {
     const s = await getJson(leased("/api/cam/solve", r));
     if (s) st = s;
     render();
+    if (stopped(m) || !job) return null; // while the answer was on its way: this end is the user's own
     if (s && !["exposing", "solving", "moving"].includes(s.state) && s.sync !== "busy") return s;
   }
 }
@@ -291,19 +288,26 @@ function stopJobs() {
 }
 
 // ---- the automatic run ----
-function fail(err) {
+// own: a STOP or Cancel from this page, which needs no alert.
+function fail(err, own) {
   if (!run || run.end) return;
-  run.at = curStage();
-  run.end = "failed";
-  run.err = err;
+  const r = run;
+  r.at = curStage();
+  r.end = "failed";
+  r.err = err;
   job = "";
   render();
-  if (run.linked) // Iris's own end of its job (its STOP reason)
-    setTimeout(async () => {
-      await load();
-      if (st && st.polar && !busy() && !run.final) run.final = st;
-      render();
-    }, 2500);
+  const say = () => { // Iris's own reason and stage once they are read
+    const f = err !== "lease" && r.final && r.final.state === "failed" ? r.final : null;
+    if (!own && r === run) notify("alAuto", t("alFailed", t(NAMES[f ? AT[f.polarAt || "none"] || 1 : r.at]), errText(f ? f.error : err)));
+  };
+  if (!r.linked || r.final) return say();
+  setTimeout(async () => { // Iris's own end of its job (its STOP reason)
+    await load();
+    if (st && st.polar && !busy() && !r.final) r.final = st;
+    render();
+    say();
+  }, 2500);
 }
 // Autofocus first (the focus motor only). True: go on.
 async function autofocus(m) {
@@ -316,6 +320,7 @@ async function autofocus(m) {
     await sleep(1500);
     if (stopped(m) || !job) return false;
     const a = await getJson(leased("/api/focus/auto", r)); // renews its lease
+    if (stopped(m) || !job) return false;
     if (!a) continue;
     if (a.state === "running") {
       run.af.text = t("agAfSamples", a.samples.length);
@@ -332,8 +337,8 @@ async function autofocus(m) {
 }
 async function startRun() {
   const cf = camFields(), af = afFields(), s = site();
-  if (!cf || !af || !s) return void ((msg = t("slvInvalid")), render());
-  msg = "";
+  if (!cf || !af || !s) return notify("alAuto", t("slvInvalid"));
+  notify("alAuto", "");
   const m = stopMark();
   job = "run";
   run = { m, cur: 0, linked: false, af: null, first: null, end: "", at: 0, err: "" };
@@ -345,25 +350,28 @@ async function startRun() {
   const s0 = await getJson("/api/cam/solve");
   if (!s0) return fail("network");
   const since = s0.iv || 0;
-  if (!(await autofocus(m))) return void (stopped(m) && fail("stopped"));
+  if (!(await autofocus(m))) return void (stopped(m) && fail("stopped", true));
   run.cur = 1;
-  if (stopped(m) || !job) return void fail("stopped");
+  if (stopped(m) || !job) return void fail("stopped", true);
   const r = await startJob("/api/cam/solve", { polar: true, auto: true, align: true, lease: true, since, ...s, time: utcNow(), ...cf }, m);
-  if (stopped(m) || !job) return void fail("stopped");
+  if (stopped(m) || !job) return void fail("stopped", true);
   if (r.status !== 202) return fail(r.j.error ?? r.status);
   run.linked = true;
   const end = await settle(m, r);
-  if (!end) return void fail("stopped");
+  if (!end) return void fail("stopped", true);
   run.final = end;
   job = "";
-  if (end.state === "done") run.end = "done";
+  if (end.state === "done") {
+    run.end = "done";
+    notify("alAuto", t("alDone"), true);
+  }
   else fail(end.error || "stopped");
   render();
 }
 $("alGo").onclick = startRun;
 $("alStop").onclick = () => {
   stopJobs();
-  if (job === "run") fail("stopped");
+  if (job === "run") fail("stopped", true);
   job = "";
   render();
 };
@@ -380,13 +388,16 @@ async function waitSlew(m) {
 }
 $("alTest").onclick = async () => {
   const cf = camFields(), s = S.site;
-  if (!cf || !s) return;
+  if (!cf || !s) return notify("alTest", cf ? t("lkSite") : t("slvInvalid"));
   const minAlt = (S.rows.find((x) => x.key === "minalt") || { value: 0 }).value;
   const best = rank(BODIES.filter((b) => b.type === "star"), { jd: A.jdOf(new Date()), lat: s.lat, lonEast: s.lonEast, minAlt })[0];
-  if (!best) return void ((testMsg = t("esNone")), render());
+  if (!best) return notify("alTest", t("esNone"));
+  notify("alTest", "");
   const m = stopMark(), name = getLang() === "tr" ? best.b.nameTr : best.b.name;
-  const end = (k, ...a) => {
-    testMsg = t(k, ...a);
+  const end = (k, ...a) => { // a result stays on the card too; "alTestStopped" is a STOP or Cancel from here
+    const ok = k === "alTestOff";
+    testMsg = ok ? t(k, ...a) : "";
+    if (k !== "alTestStopped" || (job && !stopped(m))) notify("alTest", t(k, ...a), ok);
     job = "";
     render();
   };
@@ -408,29 +419,32 @@ $("alTest").onclick = async () => {
 // ---- Solve and sync here: a plain solve, then the Sync to it (no polar alignment needed) ----
 $("slvGo").onclick = async () => {
   const cf = camFields();
-  if (!cf) return void ($("slvMsg").textContent = t("slvInvalid"));
+  if (!cf) return notify("slvGo", t("slvInvalid"));
   const m = stopMark();
-  const end = (text) => {
-    $("slvMsg").textContent = text;
+  const end = (text, ok) => { // "": a STOP or Cancel from here
+    $("slvMsg").textContent = "";
+    if (text) notify("slvGo", text, ok);
     job = "";
     render();
   };
   job = "sync";
+  notify("slvGo", "");
   $("slvMsg").textContent = t("slvExposing");
   render();
   const r = await startJob("/api/cam/solve", { lease: true, time: utcNow(), ...cf }, m);
   if (r.status !== 202) return end(t("fail", errText(r.j.error ?? r.status)));
   const sv = await settle(m, r);
-  if (!sv) return end(t("fail", errText("stopped")));
+  if (!sv) return end("");
   if (sv.state !== "done" || !sv.ra) return end(t("slvFailed", errText(sv.error), sv.stars));
-  if (stopped(m) || !job) return end(t("fail", errText("stopped")));
+  if (stopped(m) || !job) return end("");
   const y = await postJson("/api/cam/solve", { sync: true });
   if (y.status !== 202) return end(t("fail", errText(y.j.error ?? y.status)));
   const sy = await settle(m);
-  if (!sy) return end(t("fail", errText("stopped")));
-  end(sy.sync === "ok" ? t("slvSynced", sv.matched, sv.stars) : t("sync_failed") + (sy.syncError ? " (" + errText(sy.syncError) + ")" : ""));
+  if (!sy) return end("");
+  const ok = sy.sync === "ok";
+  end(ok ? t("slvSynced", sv.matched, sv.stars) : t("sync_failed") + (sy.syncError ? " (" + errText(sy.syncError) + ")" : ""), ok);
 };
-$("slvUseScale").onclick = () => useMeasured(st.scale, $("slvAdvMsg")).then(render);
+$("slvUseScale").onclick = () => useMeasured(st.scale).then(render);
 
 // ---- STOP, hiding the page ----
 // The docked STOP ends every job of this page on Iris too (also when the WebSocket is down).
@@ -440,7 +454,8 @@ on("stop", () => { if (job || busy()) stopJobs(); });
 on("hide", () => {
   if (!job) return;
   stopJobs();
-  fail("lease");
+  if (job === "run") fail("lease");
+  else notify(job === "test" ? "alTest" : "slvGo", t("fail", errText("lease")));
   job = "";
 });
 

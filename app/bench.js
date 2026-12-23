@@ -5,7 +5,7 @@
 // waits) and the controlling phone saves the result on the card; a watching phone only shows it. Tests not measured yet
 // (GET /api/images?group=bench "unmeasured") are offered when the page opens again. Pure helpers: benchkit.js.
 import { t, errText } from "./text.js";
-import { $, S, L, on, el, fillGrid, getJson, postJson, fetchApi, stopMark, stopped, sleep, darkCheck } from "./ui.js";
+import { $, notify, S, L, on, el, fillGrid, getJson, postJson, fetchApi, stopMark, stopped, sleep, darkCheck, runStart, runSeen, runEnd, stopCam } from "./ui.js";
 import { send } from "./lx.js";
 import * as A from "./astro.js";
 import { watching } from "./prime.js";
@@ -22,7 +22,8 @@ const mine = new Map(); // "<night>/<id>" -> a result this phone measured but co
 const skipped = new Set(); // tests that could not be measured on this page visit: not tried again by themselves
 const RUNNING = ["checking", "shooting"];
 const running = () => !!st && RUNNING.includes(st.state);
-const say = (s) => { msg = s; render(); };
+const say = (s) => { msg = s; render(); }; // where it is, on the card
+const tell = (s, ok) => { msg = ""; notify("bnTitle", s, ok); render(); }; // how it went: an alert box; "": nothing to say
 
 // ---- checks, render ----
 function ctx() {
@@ -105,10 +106,14 @@ function renderResults() {
 
 // ---- loads ----
 async function loadState() {
-  const was = running();
-  st = (await getJson("/api/cam/bench")) || st;
-  if (running()) saw = true;
-  if (was && !running() && st) ended();
+  const asked = performance.now(), s = await getJson("/api/cam/bench");
+  st = s || st;
+  if (running()) {
+    saw = true;
+    runSeen("bench");
+  }
+  const end = s && !running() && runEnd("bench", asked);
+  if (end) ended(end.own);
   render();
 }
 async function loadList() {
@@ -132,11 +137,12 @@ async function checksLoad() {
   render();
 }
 // The batch ended while this page watched it: a refusal from its checks, else measure what it made.
-async function ended() {
-  if (st.state === "failed" && st.err === "nodark") msg = t("bnFailed", errText("nodark")) + (st.missing ? " (" + st.missing + ")" : "");
-  else if (st.state === "failed" && st.err) msg = t("bnFailed", errText(st.err));
-  else if (st.end === "tracking") msg = errText("trackoff"); // also a STOP before the first exposure: no run, no result
-  else msg = "";
+async function ended(own) {
+  const out = own ? () => say("") : watching() ? say : tell; // a watching phone reads it on the card
+  if (st.state === "failed" && st.err === "nodark") out(t("bnFailed", errText("nodark")) + (st.missing ? " (" + st.missing + ")" : ""));
+  else if (st.state === "failed" && st.err) out(t("bnFailed", errText(st.err)));
+  else if (st.end === "tracking") out(errText("trackoff")); // also a STOP before the first exposure: no run, no result
+  else say("");
   await sleep(1500); // the run's end line reaches the card
   await loadList();
   if (saw) measureAll();
@@ -151,7 +157,7 @@ async function slewEnd(m, my) {
     const s = S.xu ? S.xu.state : -1;
     if (s === 2) seen = true;
     else if (s === 1 && (seen || Date.now() - t0 > 4000)) return true;
-    else if (s === 0 && (seen || Date.now() - t0 > 4000)) return say(t("msStopped")), false;
+    else if (s === 0 && (seen || Date.now() - t0 > 4000)) return tell(t("msStopped")), false;
     if (Date.now() - t0 > 600000) return false;
   }
 }
@@ -161,6 +167,7 @@ async function centreEnd(seq0, src, run, m, my) {
     await sleep(1000);
     if (my !== flow || stopped(m)) return null;
     const c = ((await getJson("/api/cam/frame" + (run ? "?centre=" + run : ""))) || {}).centre;
+    if (stopped(m)) return null;
     const ours = !!c && c.seq !== seq0 && c.source === src;
     if (ours && ["done", "failed", "skipped"].includes(c.state)) return c;
     if ((!ours && Date.now() - t0 > 25000) || Date.now() - t0 > 300000) return null; // none came (after the settle time)
@@ -170,23 +177,24 @@ async function start() {
   const m = stopMark(), my = ++flow, loc = $("bnLoc").value, tst = test;
   going = true;
   msg = "";
+  notify("bnTitle", "");
   render();
   try {
     say(t("bnDarkChecking"));
     const c = await darkCheck({ bench: tst });
     if (my !== flow) return;
-    if (!c) return say(t("fail", errText("timeout")));
+    if (!c) return tell(t("fail", errText("timeout")));
     if (c.todo) {
       say("");
-      return void (await benchDarks(tst, c, $("bnMsg")));
+      return void (await benchDarks(tst, c));
     }
     const p = K.fieldOfDate(A.jdOf(new Date()));
     const f0 = await getJson("/api/cam/frame"), seq0 = f0 && f0.centre ? f0.centre.seq : null;
     // A star field, not a typed position: Iris's automatic Centre follows the GoTo.
     await postJson("/api/cam/frame", { mark: "object", ra: +p.ra.toFixed(5), dec: +p.dec.toFixed(5) });
-    if (!(await setTarget(p, m))) return say(stopped(m) ? t("fail", errText("stopped")) : t("ptRefused"));
+    if (!(await setTarget(p, m))) return tell(stopped(m) ? "" : t("ptRefused"));
     const r = await send(":MS#");
-    if (r !== "0") return say(r === null ? t("noReply") : MS_REPLY[r] ? t(MS_REPLY[r]) : t("msOther", r.slice(1)));
+    if (r !== "0") return tell(r === null ? t("noReply") : MS_REPLY[r] ? t(MS_REPLY[r]) : t("msOther", r.slice(1)));
     S.goto = { label: t("bnField"), id: "", name: "", ra: p.ra, dec: p.dec }; // the Camera page's target line
     say(t("bnGoto"));
     if (!(await slewEnd(m, my))) return;
@@ -195,7 +203,7 @@ async function start() {
     if (my !== flow || stopped(m)) return;
     if (!ce || ce.state === "skipped") { // Centre after GoTo is off (or the finder): ours, with a lease
       const q = await postJson("/api/cam/frame", { centre: true, lease: true, time: utcNow() });
-      if (q.status !== 202) return say(t("ctFailed", errText(q.j.error ?? q.status)));
+      if (q.status !== 202) return tell(t("ctFailed", errText(q.j.error ?? q.status)));
       ce = await centreEnd(ce ? ce.seq : seq0, "page", q.j.run || 0, m, my);
       if (my !== flow || stopped(m)) return;
     }
@@ -203,16 +211,17 @@ async function start() {
     const s = await postJson("/api/cam/bench", { test: tst, loc, time: utcNow(), tz: -new Date().getTimezoneOffset() });
     if (s.status !== 202) {
       holdLoop(0);
-      return say(t("fail", errText(s.j.error ?? s.status)) + (s.j.error === "notpointed" ? " " + t("bnCentreAgain") : ""));
+      return tell(t("fail", errText(s.j.error ?? s.status)) + (s.j.error === "notpointed" ? " " + t("bnCentreAgain") : ""));
     }
     $("bnLoc").value = "lat";
     saw = true;
+    runStart("bench", m);
     say(t("bnStarted", K.minutesOf(tst)));
     await loadState();
   } finally {
     going = false;
-    // A STOP, a page change or a locked phone ended it: no progress line left that looks alive.
-    if ((my !== flow || stopped(m)) && [t("bnDarkChecking"), t("bnGoto"), t("bnCentring")].includes(msg)) msg = t("fail", errText("stopped"));
+    // A STOP, a page change or a locked phone ended it: no progress line left that looks alive (the user's own STOP needs no alert).
+    if ((my !== flow || stopped(m)) && [t("bnDarkChecking"), t("bnGoto"), t("bnCentring")].includes(msg)) tell(stopped(m) ? "" : t("fail", errText("stopped")));
     render();
   }
 }
@@ -259,12 +268,14 @@ async function measureAll(manual) {
   const todo = items.filter((it) => it.unmeasured && !mine.has(keyOf(it)) && !skipped.has(keyOf(it)));
   if (!todo.length) return;
   measuring = true;
+  if (manual === true) notify("bnTitle", ""); // else the batch's own failure may still stand there
   try {
     const aborted = (e) => e && e.name === "AbortError"; // a STOP or a page change: the rest waits for the next open
     const failed = await K.measureEach(todo, measureOne, aborted, (i, n) => say(t("bnMeasuring", i + 1, n)));
     for (const f of failed) if (!aborted(f.err)) skipped.add(keyOf(f.it));
-    const f = failed[0], why = f && errText(aborted(f.err) ? "stopped" : f.err.message);
-    msg = !f ? "" : (f.err.save ? t("bnSaveFail", why) : t("bnNoMeasure", why)) + (failed.length > 1 ? " (+" + (failed.length - 1) + ")" : "");
+    const f = failed.find((x) => !aborted(x.err)), why = f && errText(f.err.message);
+    let end = !f ? "" : (f.err.save ? t("bnSaveFail", why) : t("bnNoMeasure", why)) + (failed.length > 1 ? " (+" + (failed.length - 1) + ")" : "");
+    say("");
     await sleep(1500); // Iris appends the lines on its own task
     await loadList();
     // A 202 is only "queued": a result Iris then dropped (logged there) shows as not measured again.
@@ -276,7 +287,9 @@ async function measureAll(manual) {
       lost = stillOpen();
     }
     for (const it of lost) mine.delete(keyOf(it));
-    if (lost.length) msg = t("bnNotSaved", lost.length);
+    if (lost.length) end = t("bnNotSaved", lost.length);
+    // Done is said once all of it went well (the values are on the card); after a STOP or a page change the offer stays.
+    if (end || (!failed.length && (manual === true || st.state !== "failed"))) tell(end || t("done2"), !end);
   } finally {
     measuring = false;
     render();
@@ -292,7 +305,8 @@ $("bnTest").onclick = (e) => {
 };
 $("bnStart").onclick = start;
 $("bnCancel").onclick = async () => {
-  await postJson("/api/cam/session", { stop: true }); // the session's stop ends the batch
+  const r = await stopCam(); // the session's stop ends the batch
+  notify("bnTitle", r.status === 200 ? "" : t("fail", errText(r.j.error ?? r.status)));
   setTimeout(loadState, 500);
 };
 $("bnMeasure").onclick = () => measureAll(true);

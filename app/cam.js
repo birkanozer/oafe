@@ -7,7 +7,7 @@
 // session and the last stack are ses.js, guiding guide.js, the optics dropdown optics.js.
 import { t, errText } from "./text.js";
 import { pid } from "./pid.js";
-import { $, S, on, emit, getJson, postJson, fetchBlob, sleep, gainOpt, liveView } from "./ui.js";
+import { $, notify, S, on, emit, getJson, postJson, fetchBlob, sleep, gainOpt, liveView } from "./ui.js";
 import { pushed, wantPush } from "./push.js";
 import { getOptics } from "./optics.js";
 import { reasonText } from "./guide.js";
@@ -16,7 +16,7 @@ import * as A from "./astro.js";
 let cam = null, f = null, mode = "frame", zoom = 1, timer = 0, ticks = 0;
 let run = 0, centreRun = 0, startAt = 0, starting = false, polling = false;
 let streaming = false, liveTries = 0, liveTimer = 0, fetching = false, shown = 0, viewed = false;
-let noteMsg = "", nudgeMsg = "", lastNudgeErr = "", alertTimer = 0, held = null, nudgeAt = 0;
+let noteMsg = "", lastNudgeErr = "", centreOld = null, centreSaid = null, held = null, nudgeAt = 0;
 const img = $("camImg");
 const showing = () => S.page === "camera" && !document.hidden;
 const camOk = () => !!cam && cam.ok;
@@ -90,9 +90,13 @@ async function poll() {
     startFrame(); // the lease ran out, Live or a session ended it: back on while Frame is shown
   }
   const c = s.centre;
-  if (centreRun && c && !["exposing", "solving", "moving", "settling"].includes(c.state)) centreRun = 0;
+  if (centreRun && c && c.seq !== centreOld && !["exposing", "solving", "moving", "settling"].includes(c.state)) { // this page's own Centre ended
+    centreRun = 0;
+    centreSaid = c.seq;
+    notify("frCentre", centreText(c), c.state === "done");
+  }
   const ne = (s.nudge && s.nudge.error) || "";
-  if (ne && ne !== lastNudgeErr) nudgeMsg = t("frNudgeFail", errText(ne));
+  if (ne && ne !== lastNudgeErr && Date.now() - nudgeAt < 5000) notify("frTitle", t("frNudgeFail", errText(ne))); // this page's nudge, not an old one
   lastNudgeErr = ne;
   // Iris's Keep centred, while its loop runs at the eyepiece (at the finder it stays off: guiding does that job)
   if ($("frKeep") !== document.activeElement && s.loop === "running" && s.keep && !finder()) $("frKeep").checked = !!s.keep.on;
@@ -254,7 +258,7 @@ function renderView() {
   $("frCentre").disabled = cBusy || busy || live;
   for (const b of $("frNudge").querySelectorAll("button")) b.disabled = cBusy || busy;
   if (held && held.b.disabled) release();
-  $("frMsg").textContent = nudgeMsg || centreText(c);
+  $("frMsg").textContent = c && c.seq === centreSaid ? "" : centreText(c); // an end its alert has said is not said again
   $("frKeepMsg").textContent = keepText(f && f.keep);
 }
 
@@ -376,7 +380,7 @@ async function set(body, again) {
   const r = await postJson("/api/cam", body);
   // 409 guiding: finder guiding gives the camera to Live first (the request asked it to); once more after that.
   if (r.status === 409 && r.j.error === "guiding" && !again) return void setTimeout(() => set(body, true), 2500);
-  $("camMsg").textContent = r.status === 202 ? "" : t("fail", errText(r.j.error ?? r.status));
+  notify("camCog", r.status === 202 ? "" : t("fail", errText(r.j.error ?? r.status)));
   setTimeout(load, 400); // applied between frames
 }
 $("camSize").onchange = (e) => set({ framesize: e.target.value });
@@ -396,36 +400,24 @@ for (const [id, k] of [["frExp", "exp"], ["frGain", "gain"]])
     try { localStorage.setItem("oac-frame", JSON.stringify(fset)); } catch (er) { /* not kept */ }
     if (!run) return;
     const r = await postJson("/api/cam/frame", { start: true, exp: fset.exp, gain: fset.gain }); // a running loop takes them
-    noteMsg = r.status === 202 ? "" : t("camLoopFail", errText(r.j.error ?? r.status));
-    renderView();
+    notify("camCog", r.status === 202 ? "" : t("camLoopFail", errText(r.j.error ?? r.status)));
   };
-
-// ---- The alert at the top (the camera button's refusal: ses.js) ----
-export function alertMsg(s) {
-  $("camAlertText").textContent = s;
-  $("camAlert").hidden = false;
-  clearTimeout(alertTimer);
-  alertTimer = setTimeout(() => { $("camAlert").hidden = true; }, 6000);
-}
-$("camAlertX").onclick = () => {
-  clearTimeout(alertTimer);
-  $("camAlert").hidden = true;
-};
 
 // ---- Framing: Centre on target, nudges (hold to repeat), Keep centred ----
 $("frCentre").onclick = async () => {
-  nudgeMsg = "";
+  notify("frCentre", "");
   $("frCentre").disabled = true;
+  centreOld = f && f.centre ? f.centre.seq : null;
   const r = await postJson("/api/cam/frame", { centre: true, lease: true, time: utcNow() }); // Motus's target
   if (r.status === 202) centreRun = r.j.run || 0;
-  else nudgeMsg = t("ctFailed", errText(r.j.error ?? r.status));
+  else notify("frCentre", t("ctFailed", errText(r.j.error ?? r.status)));
   poll();
 };
 async function nudge(b) {
   nudgeAt = Date.now(); // its result comes in the frame status (polled a few seconds after, also in Live)
   const r = await postJson("/api/cam/frame", { nudge: b.dataset.n });
-  if (r.status === 202) nudgeMsg = "";
-  else if (r.j.error !== "rate") nudgeMsg = t("frNudgeFail", errText(r.j.error ?? r.status)); // a repeat inside 250 ms: harmless
+  if (r.status === 202) notify("frTitle", "");
+  else if (r.j.error !== "rate") notify("frTitle", t("frNudgeFail", errText(r.j.error ?? r.status))); // a repeat inside 250 ms: harmless
   renderView();
 }
 function release() {
@@ -445,10 +437,8 @@ for (const b of $("frNudge").querySelectorAll("button")) {
 }
 $("frKeep").onchange = async (e) => {
   const r = await postJson("/api/cam/frame", { keep: e.target.checked });
-  if (r.status !== 200) {
-    e.target.checked = !e.target.checked;
-    nudgeMsg = t("fail", errText(r.j.error ?? r.status));
-  }
+  if (r.status !== 200) e.target.checked = !e.target.checked;
+  notify("frKeep", r.status === 200 ? "" : t("fail", errText(r.j.error ?? r.status)));
   renderView();
 };
 
@@ -523,7 +513,7 @@ on("af", () => {
   if (S.page === "camera") renderView();
 });
 on("xu", () => { if (S.page === "camera") renderTarget(); });
-on("stop", release);
+on("stop", () => { release(); centreRun = 0; }); // a STOP ends the Centre: no alert for it
 on("hide", leave);
 on("show", () => { if (S.page === "camera") load(); });
 on("lang", () => {
